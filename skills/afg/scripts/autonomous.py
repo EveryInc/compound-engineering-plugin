@@ -80,6 +80,9 @@ CHOICES = {"autonomous_landing": ["pull-request", "direct", "upstream"], "autono
 # How work lands is the repository's own rule; a local file may repeat it, never replace it.
 FIXED = ["autonomous_landing", "autonomous_ci", "autonomous_merge_method", "autonomous_checks", "autonomous_ignored_checks"]
 PARK_DAYS = 7
+# What parked work may wait for, and for how long at most.
+UNTIL = re.compile(r"date:([0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))|pr:([1-9][0-9]*)")
+WAIT_DAYS = 30
 # How many recent entries a digest prints of the kinds the owner need not be told, and how much of a long text and a hash.
 DIGEST_RECENT, DIGEST_TEXT, DIGEST_HASH = 5, 160, 12
 JOBS_AT_ONCE = 2
@@ -1712,6 +1715,62 @@ def parked(rows):
     return out
 
 
+def wait_facts(repo, number):
+    """(the PR, what about it would make it due again)"""
+    p = gh_json("pr", "view", str(number), "-R", repo.name, "--json",
+                "state,author,headRefOid,updatedAt,mergeable,reviewDecision,statusCheckRollup")
+    checks = sorted(f"{c.get('name') or c.get('context')} {c.get('status')} {c.get('conclusion') or c.get('state')}" for c in p.get("statusCheckRollup") or [])
+    return p, [p["state"], p["headRefOid"], p["updatedAt"], p.get("mergeable"), p.get("reviewDecision"), checks]
+
+
+def still_to_come(repo, until):
+    m = UNTIL.fullmatch(str(until))
+    return bool(m) and (m[1] > iso(now())[:10] if m[1] else wait_facts(repo, m[2])[0]["state"] == "OPEN")
+
+
+def wait_began(repo, rows, item):
+    """When the wait this item is still in began, however often it was parked since; now when it is in none."""
+    p = None
+    for r in rows:
+        if r.get("item") == item:
+            p = r if r["event"] == "park" and r.get("until") else None if r["event"] in ("answer", "close", "drop") else p
+    began = p and p.get("since", p["at"])
+    return began if p and still_to_come(repo, p["until"]) else iso(now())
+
+
+def lasts(began):
+    return now() - timedelta(days=WAIT_DAYS) < parse_iso(began) <= now()
+
+
+def until_facts(repo, a, kind, number, began):
+    """What about the item would make it due again, or None when it may not wait for this."""
+    m = UNTIL.fullmatch(a.until)
+    if not m or a.needs != "later" or not (kind == "idea" or UNTIL.fullmatch(a.item)) or a.until == a.item or repo.upstream \
+            or not lasts(began) or not still_to_come(repo, a.until) or m[1] and m[1] > iso(parse_iso(began) + timedelta(days=WAIT_DAYS))[:10]:
+        return None
+    pr, facts = wait_facts(repo, number) if kind == "pr" else (None, [])
+    return None if pr and (pr["state"] != "OPEN" or canonical(pr["author"]) == repo.login or pr["updatedAt"] != a.updated) else facts
+
+
+def waiting(repo, rows, main=None):
+    """The parked items that nothing can move yet, for every listing. Whatever changed or cannot be read is due now."""
+    out, held = set(), {k: p for k, p in parked(rows).items() if p.get("until") and k.startswith(("idea:", "pr:"))}
+    if not held or repo.upstream:
+        return out
+    if main is None:
+        load_policy(repo)
+        main = checks_at(repo, repo.tip())[0]
+    for item, p in held.items():
+        try:
+            if main in ("green", "not-run") and p["needs"] == "later" and not asks_owner(rows, item) \
+                    and lasts(p["at"]) and lasts(p.get("since", p["at"])) and still_to_come(repo, p["until"]) \
+                    and (item.startswith("idea:") or wait_facts(repo, item[3:])[1] == p["facts"]):
+                out.add(item)
+        except (Failure, KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
 def cmd_observe(a, repo):
     policy, rows = load_policy(repo), ledger(repo)
     if repo.upstream:
@@ -1721,7 +1780,7 @@ def cmd_observe(a, repo):
                   "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels")
     issues = gh_json("issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
                      "number,title,author,updatedAt,labels")
-    park = parked(rows)
+    park, waits = parked(rows), waiting(repo, rows, state)
 
     def is_parked(item, updated):
         p = park.get(item)
@@ -1734,6 +1793,8 @@ def cmd_observe(a, repo):
 
     for p in prs:
         p["parked"] = is_parked(f"pr:{p['number']}", p["updatedAt"])
+        if f"pr:{p['number']}" in waits:
+            p["waiting"] = True
         p["job"] = next((r["job"] for r in reversed(adopted(rows, p["number"]))), None)
         try:
             p["handling"], error = handling(repo, policy, rows, p), None
@@ -1746,7 +1807,7 @@ def cmd_observe(a, repo):
         i["author"], i["parked"] = canonical(i["author"]), is_parked(f"issue:{i['number']}", i["updatedAt"])
     return emit({"repo": repo.name, "default_branch": repo.default, "tip": repo.tip(), "main": state,
                  "main_failing": failing, "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
-                 "parked_other": [r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
+                 "parked_other": [{**r, "waiting": True} if k in waits else r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
                  "truncated": len(prs) >= 200 or len(issues) >= 200})
 
 
@@ -2582,6 +2643,10 @@ def cmd_park(a, repo):
         updated = gh_json("api", f"repos/{repo.name}/issues/{number}")["updated_at"]
     if updated is not None and a.updated != updated:
         return deny("item-moved", updated=updated)
+    began = wait_began(repo, ledger(repo), a.item) if a.until is not None else None
+    facts = until_facts(repo, a, kind, number, began) if began else []
+    if facts is None:
+        return deny("until-invalid", waits_since=began)
     if a.needs == "authority" and kind == "pr" and not a.instruction:
         try:
             refused, facts = gate(repo, load_policy(repo), ledger(repo), int(number))
@@ -2597,8 +2662,13 @@ def cmd_park(a, repo):
     state, _, _ = checks_at(repo, repo.tip())
     with locked(repo):
         require_lease(repo, a.token)
+        if a.until and asks_owner(ledger(repo), a.item):
+            return deny("owner-decides")
+        # What waits is never waited for, so no two can wait for each other.
+        if a.until and parked(ledger(repo)).get(a.until, {}).get("until"):
+            return deny("until-waits")
         append(repo, "park", item=a.item, updated=updated, main=state, why=a.why, recommend=a.recommend,
-               needs=a.needs, tried=a.tried, instruction=a.instruction)
+               needs=a.needs, tried=a.tried, instruction=a.instruction, **({"until": a.until, "since": began, "facts": facts} if a.until else {}))
     return emit({"parked": a.item})
 
 
@@ -2789,6 +2859,7 @@ def main():
     p.add_argument("--recommend", required=True)
     p.add_argument("--needs", required=True, choices=["authority", "access", "fact", "later"],
                    help="what only a person can supply; later: unfinished work the next run continues")
+    p.add_argument("--until", help="with later, for an idea or another author's PR: date:<YYYY-MM-DD>, at most 30 days after this wait began, or pr:<n> while that PR is open")
     p.add_argument("--tried", required=True, help="how this run tried to settle it, and what that showed")
     p.add_argument("--instruction", help="with authority: the project instruction, quoted, that reserves this for a person")
     p = add("answer", cmd_answer, token=False)

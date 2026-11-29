@@ -122,12 +122,30 @@ def next_step(pr, parks, on_default, ignored=()):
     return "run", "test, review and land it" if on_default else "land what it is stacked on"
 
 
+def waiting(path, rows):
+    """The script's own rule for what nothing can move yet. Unreadable means nothing waits."""
+    here = os.getcwd()
+    try:
+        os.chdir(path)
+        if not any(r.get("until") for r in rows):
+            return set()
+        repo = autonomous.Repo()
+        if not repo.upstream:
+            # Main as last fetched: a board only reads, and `render` says so.
+            repo._tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.default}").stdout.strip()
+        return autonomous.waiting(repo, rows)
+    except (autonomous.Failure, OSError, KeyError, TypeError, ValueError, AttributeError):
+        return set()
+    finally:
+        os.chdir(here)
+
+
 def look(path):
     name, rows = origin(path), [r for r in ledger(path) if isinstance(r, dict) and "event" in r]
     out = {"path": path, "repo": name, "items": [], "unreadable": []}
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
-    jobs = {}
+    waits, jobs = waiting(path, rows), {}
     for r in rows:
         e = r.get("event")
         if e in ("land", "rejected"):
@@ -173,8 +191,9 @@ def look(path):
         kind = item.partition(":")[0]
         if kind == "pr" or kind == "commit" and any(i["id"] == item[7:17] for i in out["items"]):
             continue
-        out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg", "who": "run" if p.get("needs") == "later" else "owner",
-                             "step": p["recommend"], "idle_hours": hours(p["at"])})
+        out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
+                             "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
+                             "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else p["recommend"], "idle_hours": hours(p["at"])})
     state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
@@ -194,7 +213,8 @@ def render(board):
         owner = [i for i in r["items"] if i["who"] == "owner" and i["by"] == "afg"]
         yours = [i for i in r["items"] if i["by"] == "owner"]
         out.append(f"\n## {r['repo'] or r['path']}{'' if r['running'] else ' (no run now)'}\n")
-        for title, items in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours)):
+        for title, items in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours),
+                             ("Waiting (by main as last fetched)", [i for i in r["items"] if i["who"] == "waiting"])):
             if items:
                 out.append(f"\n{title}:\n" + "\n".join(line(i) for i in items) + "\n")
         for u in r["unreadable"]:

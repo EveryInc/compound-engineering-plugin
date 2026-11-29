@@ -15,7 +15,7 @@ Before building on a commit, adopt it and run `test --dry-run` on it: a limit fo
 
 On anyone else's PR, a failed test, a refused guard or an open finding is parked. On an own PR it goes to a fixing worker; adopt the new head and repeat. Fixing review findings needs no second `lfg`; a fix that changes what the job does is a new job. Keep a fix to what the finding says, because widening it costs another full review. When a second round finds something the previous fix broke, cut the change back to the smallest one that does the job, or end it and say what stays unsolved, instead of a third round on the same design.
 
-A PR parked for a person is finished once: tested and reviewed on its head, with the recommendation. Do not `update` or review it again because main moved; bring it up to date when the answer comes, or when it conflicts.
+A PR parked for a person is finished once: tested and reviewed on its head, with the recommendation. Do not `update` or review it again because main moved; bring it up to date when the answer comes, or when it conflicts. A parked commit likewise waits as it is and is rebuilt once, when the owner says yes, not at every landing.
 
 On the pull-request route, when main moves while it is red, `update` the repair PR, start a new `main-red` job for the new tip without `--opens-pr`, and adopt the updated head under it.
 
