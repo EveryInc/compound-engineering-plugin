@@ -87,6 +87,8 @@ JOBS_WITH_ROOM = 4
 BUSY_PER_CPU = 4
 LANES = 3
 MACHINE_WAIT = 2 * 3600
+# What can keep a job from starting now and passes without anyone deciding anything.
+PASSING = {"machine-busy", "allowance-spent", "jobs-at-once"}
 KEYS = {
     "autonomous_profile": "str",
     "autonomous_motions": "list",
@@ -862,9 +864,30 @@ def allowance_reasons(repo, rows):
     return ["allowance-spent"] if len(active_work(rows)) >= given["jobs"] else []
 
 
+def going_now(rows):
+    return [{k: r[k] for k in ("job", "worker", "what", "at") if k in r} for r in active_work(rows)]
+
+
+def allowance_facts(repo, rows):
+    return {"allowance": {**(allowance(repo) or {}), "file": allowance_path(repo)}, "going": going_now(rows)}
+
+
 def deny_allowance(repo, rows, reasons):
-    going = [{k: r[k] for k in ("job", "worker", "what", "at") if k in r} for r in active_work(rows)]
-    return deny(*reasons, allowance={**(allowance(repo) or {}), "file": allowance_path(repo)}, going=going)
+    return deny(*reasons, **allowance_facts(repo, rows))
+
+
+def place_reasons(repo, rows, motion=None):
+    """(why no place is free for a job now, places left), asked the same way by `job` and by whatever waits for one."""
+    going, repair = active_work(rows), motion == "main-red"
+    busy = ["machine-busy"] if not repair and machine_busy() else []
+    reasons, given = allowance_reasons(repo, rows), allowance(repo)
+    # Without an allocator nothing else shares this machine out.
+    places = given["jobs"] if given else JOBS_WITH_ROOM if machine_spare() else JOBS_AT_ONCE
+    # A repair everything else waits for takes one place beyond the limit.
+    spare = repair and not any(r.get("motion") == "main-red" for r in going)
+    if not reasons and given is None and len(going) >= places + spare:
+        reasons = ["jobs-at-once"]
+    return busy + reasons, places - len(going)
 
 
 def jobs_left(policy, rows):
@@ -1398,9 +1421,9 @@ def main_reasons(repo, motion, job, passed, head_state=None):
     return ["main-not-green"]
 
 
-def job_landed(rows, job_id):
+def job_landed(rows, job_id, events=("land",)):
     work = {r.get("sha") or r.get("pr") for r in rows if r["event"] == "adopt" and r["job"] == job_id}
-    return any(r["event"] == "land" and (r.get("sha") or r.get("pr")) in work for r in rows)
+    return any(r["event"] in events and (r.get("sha") or r.get("pr")) in work for r in rows)
 
 
 def job_of(rows, job_id):
@@ -1679,14 +1702,12 @@ def parked(rows):
                     taken[origin] = n, p
     if not taken:
         return out
-    rejected = {r["pr"] for r in rows if r["event"] == "rejected"}
     over = {r["job"] for r in rows if r["event"] == "job-end"}
-    over |= {j for j, pr in {r["job"]: r.get("pr") for r in rows if r["event"] == "adopt"}.items() if pr in rejected}
     for item, (n, p) in taken.items():
-        # Every job that took the idea up since it was last parked is over, and none landed since: it is work again.
+        # Every job that took the idea up since it was last parked is over, and none landed or was rejected since: it is work again.
         since = rows[n:]
         jobs = {r["job"] for r in since if r["event"] == "adopt" and (job_of(rows, r["job"]) or {}).get("origin") == item}
-        if jobs <= over and not any(job_landed(since, j) for j in jobs):
+        if jobs <= over and not any(job_landed(since, j, ("land", "rejected")) for j in jobs):
             out.setdefault(item, p)
     return out
 
@@ -1761,65 +1782,96 @@ def open_own_prs(repo, rows):
     return [p["number"] for p in live if p["number"] in numbers and canonical(p["author"]) == repo.login]
 
 
-def cmd_job(a, repo):
+def job_denials(a, repo, policy, rows, origin, state):
+    """Inside locked(): every (reasons, facts) against this job now, in the order `job` asks."""
+    full, _ = place_reasons(repo, rows, a.motion)
+    if "machine-busy" in full:
+        yield ["machine-busy"], {}
+    if origin.startswith("idea:") and not any(r["event"] == "park" and r["item"] == origin for r in rows):
+        yield ["origin-unknown"], {}
+    if origin.startswith("idea:") and asks_owner(rows, origin):
+        yield ["owner-decides"], {}
+    if origin not in ("internal", "external") and any(r["origin"] == origin for r in unfinished(rows)):
+        yield ["job-unfinished"], {}
+    if jobs_left(policy, rows) == 0:
+        yield ["hourly-cap"], {}
+    reasons = upstream.job_reasons(sys.modules[__name__], repo, policy, rows, a) if repo.upstream else []
+    if reasons:
+        yield reasons, {}
+    full = [x for x in full if x != "machine-busy"]
+    if full:
+        yield full, {"going": going_now(rows)} if full == ["jobs-at-once"] else allowance_facts(repo, rows)
+    # With CI ignored the checks here say whether main is broken, and a repair gets no exception from them.
+    local = policy["autonomous_landing"] == "direct" and policy["autonomous_ci"] == "ignored"
+    if a.motion == "main-red" and state != "red" and not local:
+        yield ["main-not-red"], {}
+    if a.opens_pr:
+        if level_for(policy, a.motion, repo.login, landed_count(repo, rows, a.motion)) == "report":
+            yield ["level-report"], {}
+        live = open_own_prs(repo, rows)
+        # What waits for a person cannot be finished here, so it leaves its place to other work, up to as many again.
+        waiting = {i for i, r in parked(rows).items() if r.get("needs") != "later"}
+        movable = [n for n in live if f"pr:{n}" not in waiting]
+        cap, begun = policy["autonomous_open_pr_cap"], len(unfinished(rows))
+        if len(movable) + begun >= cap or len(live) + begun >= 2 * cap:
+            repairs = [r for r in rows if r["event"] == "adopt" and r.get("pr") in live
+                       and (job_of(rows, r["job"]) or {}).get("motion") == "main-red"]
+            repairs += [r for r in unfinished(rows) if r["motion"] == "main-red"]
+            if a.motion != "main-red" or repairs:
+                yield ["open-pr-cap"], {}
+
+
+def start_job(a, repo):
+    """(reasons, facts): the job when nothing is against it, recorded under the lock that the last check was made in."""
     policy = load_policy(repo)
     if not policy["active"]:
-        return deny(policy["reason"])
+        return [policy["reason"]], {}
     if a.motion not in policy["autonomous_motions"]:
-        return deny("motion-off")
+        return ["motion-off"], {}
     if a.motion in ORIGIN_REQUIRED and (not a.origin or a.motion == "bugs" and (a.origin == "internal" or a.origin.startswith("idea:")) and not repo.upstream):
-        return deny("origin-missing")
+        return ["origin-missing"], {}
     origin = a.origin or "internal"
     trusted = origin_trusted(repo, policy, origin)
     state, _, _ = checks_at(repo, repo.tip())
-    if machine_busy() and a.motion != "main-red":
-        # Asked before the lease, so waiting here does not keep it.
-        return deny("machine-busy")
+    if not a.wait and machine_busy() and a.motion != "main-red":
+        # Asked before the lease, so asking again and again does not keep it.
+        return ["machine-busy"], {}
     with locked(repo):
         require_lease(repo, a.token)
         rows = ledger(repo)
-        if origin.startswith("idea:") and not any(r["event"] == "park" and r["item"] == origin for r in rows):
-            return deny("origin-unknown")
-        if origin.startswith("idea:") and asks_owner(rows, origin):
-            return deny("owner-decides")
-        if origin not in ("internal", "external") and any(r["origin"] == origin for r in unfinished(rows)):
-            return deny("job-unfinished")
-        if jobs_left(policy, rows) == 0:
-            return deny("hourly-cap")
-        reasons = upstream.job_reasons(sys.modules[__name__], repo, policy, rows, a) if repo.upstream else []
-        if reasons:
-            return deny(*reasons)
-        reasons = allowance_reasons(repo, rows)
-        if reasons:
-            return deny_allowance(repo, rows, reasons)
-        # A repair everything else waits for takes one place beyond the limit.
-        spare = a.motion == "main-red" and not any(r.get("motion") == "main-red" for r in active_work(rows))
-        if allowance(repo) is None and len(active_work(rows)) >= (JOBS_WITH_ROOM if machine_spare() else JOBS_AT_ONCE) + spare:
-            # Without an allocator nothing else shares this machine out.
-            return deny("jobs-at-once", going=[{k: r[k] for k in ("job", "worker", "what", "at") if k in r} for r in active_work(rows)])
-        # With CI ignored the checks here say whether main is broken, and a repair gets no exception from them.
-        local = policy["autonomous_landing"] == "direct" and policy["autonomous_ci"] == "ignored"
-        if a.motion == "main-red" and state != "red" and not local:
-            return deny("main-not-red")
-        if a.opens_pr:
-            if level_for(policy, a.motion, repo.login, landed_count(repo, rows, a.motion)) == "report":
-                return deny("level-report")
-            live = open_own_prs(repo, rows)
-            # What waits for a person cannot be finished here, so it leaves its place to other work, up to as many again.
-            waiting = {i for i, r in parked(rows).items() if r.get("needs") != "later"}
-            movable = [n for n in live if f"pr:{n}" not in waiting]
-            cap, begun = policy["autonomous_open_pr_cap"], len(unfinished(rows))
-            if len(movable) + begun >= cap or len(live) + begun >= 2 * cap:
-                repairs = [r for r in rows if r["event"] == "adopt" and r.get("pr") in live
-                           and (job_of(rows, r["job"]) or {}).get("motion") == "main-red"]
-                repairs += [r for r in unfinished(rows) if r["motion"] == "main-red"]
-                if a.motion != "main-red" or repairs:
-                    return deny("open-pr-cap")
+        against = job_denials(a, repo, policy, rows, origin, state)
+        first = next(against, None)
+        if first and a.wait and set(first[0]) <= PASSING:
+            # Nobody waits for a place that what comes later would refuse anyway.
+            first = next((x for x in against if not set(x[0]) <= PASSING), first)
+        if first:
+            return first
         job = secrets.token_hex(6)
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
                red_tip=repo.tip() if a.motion == "main-red" else None, what=a.what,
                opens_pr=a.opens_pr)
-    return emit({"job": job, "motion": a.motion, "origin_trusted": trusted})
+    return [], {"job": job, "motion": a.motion, "origin_trusted": trusted}
+
+
+def cmd_job(a, repo):
+    if not 0 <= a.wait <= MACHINE_WAIT:
+        return deny("wait-invalid")
+    end = now() + timedelta(seconds=a.wait)
+    while True:
+        reasons, facts = start_job(a, repo)
+        if not reasons:
+            return emit(facts)
+        if not set(reasons) <= PASSING or now() >= end:
+            return deny(*reasons, **facts)
+        # Looked at without the lock. Trying again renews the lease and notices what no longer allows the job.
+        again = min(end, now() + timedelta(seconds=300))
+        while True:
+            time.sleep(min(15, max(1, (end - now()).total_seconds())))
+            if now() >= again or not set(place_reasons(repo, ledger(repo), a.motion)[0]) & PASSING:
+                break
+        repo, why = open_repo(a)
+        if why:
+            return deny(*why)
 
 
 def cmd_job_end(a, repo):
@@ -2093,12 +2145,14 @@ def cmd_room(a, repo):
         return deny(policy["reason"])
     end, beat = now() + timedelta(seconds=a.timeout), now()
     while True:
-        going = len(active_work(ledger(repo)))
-        places = JOBS_WITH_ROOM if machine_spare() else JOBS_AT_ONCE
-        if not machine_busy() and going < places:
-            return emit({"room": places - going})
+        rows = ledger(repo)
+        reasons, left = place_reasons(repo, rows)
+        if not reasons:
+            return emit({"room": left})
+        if not set(reasons) <= PASSING:
+            return deny_allowance(repo, rows, [x for x in reasons if x not in PASSING])
         if now() > end:
-            return deny("no-room-yet", going=going)
+            return deny("no-room-yet", going=len(active_work(rows)))
         time.sleep(min(15, max(1, a.timeout)))
         if a.token and (now() - beat).total_seconds() > 300:
             with locked(repo):
@@ -2642,6 +2696,17 @@ def cmd_digest(a, repo):
                             for r in sorted(parked(rows).values(), key=lambda r: r["at"])]})
 
 
+def open_repo(a):
+    """(the repository with nothing read yet, why this command may not run in it)"""
+    repo, why = Repo(), []
+    if upstream.wanted(sys.modules[__name__], repo):
+        gh.read_only = True
+        os.environ["GH_HOST"] = "github.com"
+        repo.beginning = a.cmd == "begin"
+        why = upstream.refuse(a)
+    return repo, why
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2671,6 +2736,7 @@ def main():
     p.add_argument("--origin")
     p.add_argument("--what", required=True)
     p.add_argument("--opens-pr", action="store_true")
+    p.add_argument("--wait", type=int, default=0, help="seconds to wait for a place, up to two hours; any other denial answers at once")
     p = add("adopt", cmd_adopt)
     p.add_argument("--job", required=True)
     subject(p)
@@ -2750,15 +2816,8 @@ def main():
 
     a = ap.parse_args()
     try:
-        repo = Repo()
-        if upstream.wanted(sys.modules[__name__], repo):
-            gh.read_only = True
-            os.environ["GH_HOST"] = "github.com"
-            repo.beginning = a.cmd == "begin"
-            why = upstream.refuse(a)
-            if why:
-                return deny(*why)
-        return a.fn(a, repo)
+        repo, why = open_repo(a)
+        return deny(*why) if why else a.fn(a, repo)
     except (Failure, OSError, KeyError, TypeError, ValueError, AttributeError) as e:
         return emit({"allowed": False, "reasons": ["unreadable"], "error": f"{type(e).__name__}: {e}"}, 3)
 

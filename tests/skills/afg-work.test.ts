@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
@@ -326,6 +327,212 @@ test("room ends when a job could start", () => {
   w.env.AFG_LOAD_LIMIT = "100000"
   for (const _ of [1, 2]) w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"])
   expect(room()).toMatchObject({ reasons: ["no-room-yet"], going: 2 })
+})
+
+describe("a job that waits for a place", () => {
+  const PLAIN = ["--motion", "stack", "--what", "x"]
+  const rows = (w: World) => readFileSync(store(w), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.event === "job")
+  const state = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/state.json")
+  const give = (w: World, jobs: number, expires_at = "2999-01-01T00:00:00Z") =>
+    writeFileSync(path.join(w.repo, ".context/compound-engineering/afg/allowance.json"), JSON.stringify({ version: 1, jobs, expires_at }))
+  const ledgerRow = (w: World, r: any) => appendFileSync(store(w), JSON.stringify({ at: new Date().toISOString().replace(/\.\d+Z/, "Z"), ...r }) + "\n")
+
+  // Runs one command on a clock that only its own sleeps move. `tick` happens during the nth sleep and may
+  // set `busy` or run another command with sub(). Each sleep fails when the store lock is held.
+  function sim(w: World, args: string[], tick = "pass", busy = "True") {
+    const r = spawnSync("python3", ["-c", `
+import sys, os, json, fcntl, subprocess, contextlib, io, types
+from datetime import timedelta
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import autonomous as m
+script, args = sys.argv[1], sys.argv[2:]
+at, n, slept, seen = m.now(), 0, [], []
+busy = ${busy}
+m.now = lambda: at
+m.machine_busy = lambda: busy
+store = os.path.join(os.getcwd(), ".context/compound-engineering/afg")
+def sub(*a):
+    return subprocess.run([sys.executable, script, *a], capture_output=True, text=True)
+def sleep(s):
+    global at, n, busy
+    n += 1
+    at += timedelta(seconds=s)
+    slept.append(s)
+    with open(os.path.join(store, "lock")) as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    seen.append(json.load(open(os.path.join(store, "state.json"))).get("at"))
+    ${tick}
+# Only the script's own clock: subprocess polls a slow child with time.sleep too.
+m.time = types.SimpleNamespace(**{**vars(m.time), "sleep": sleep})
+out = io.StringIO()
+sys.argv = [script, *args]
+with contextlib.redirect_stdout(out):
+    code = m.main()
+print(json.dumps({"code": code, "json": json.loads(out.getvalue()), "slept": slept, "beats": len(set(seen))}))
+`, SCRIPT, ...args], { cwd: w.repo, env: w.env, encoding: "utf8", timeout: 50_000 })
+    try { return JSON.parse(r.stdout) } catch { throw new Error(r.stdout + r.stderr) }
+  }
+  const wait = (w: World, tick?: string, busy?: string, more: string[] = PLAIN, seconds = "7000") =>
+    sim(w, ["job", "--token", w.token, "--wait", seconds, ...more], tick, busy)
+
+  test("starts in the same step once the machine is no longer busy, and keeps the lease meanwhile", () => {
+    const w = new World().begin()
+    const r = wait(w, "busy = n < 100")
+    expect(r.json.job).toBeString()
+    expect(rows(w).map((x) => x.job)).toEqual([r.json.job])
+    expect(r.slept).toHaveLength(100)
+    expect(r.beats).toBeGreaterThanOrEqual(4)
+  })
+
+  test.each([["the machine's limit", null], ["the allowance", 2]])("starts when another job ends under %s, with no second command", (_n, jobs) => {
+    const w = new World().begin()
+    if (jobs) give(w, jobs)
+    const first = w.run(["job", "--token", w.token, ...PLAIN]).json.job
+    w.run(["job", "--token", w.token, ...PLAIN])
+    const r = wait(w, `n == 3 and sub("job-end", "--token", "${w.token}", "--job", "${first}", "--why", "x")`, "False")
+    expect(r.json.job).toBeString()
+    expect(r.slept).toHaveLength(3)
+  })
+
+  test("that never finds one says why and records nothing", () => {
+    const w = new World().begin()
+    const r = wait(w, "pass", "True", PLAIN, "60")
+    expect(r).toMatchObject({ code: 1, json: { reasons: ["machine-busy"] } })
+    expect(r.slept).toEqual([15, 15, 15, 15])
+    expect(rows(w)).toEqual([])
+  })
+
+  test("a repair does not wait for a busy machine", () => {
+    const w = new World().begin()
+    w.fail(w.git(w.repo, "rev-parse", "origin/main"))
+    const r = wait(w, "pass", "True", ["--motion", "main-red", "--what", "x"])
+    expect(r.json.job).toBeString()
+    expect(r.slept).toEqual([])
+  })
+
+  test.each<[string, string, string[], (w: World) => void, string]>([
+    ["a motion that is off", HANDS_OFF, ["--motion", "create", "--what", "x"], () => {}, "motion-off"],
+    ["a missing origin", HANDS_OFF, ["--motion", "bugs", "--what", "x"], () => {}, "origin-missing"],
+    ["an idea nobody parked", HANDS_OFF, [...PLAIN, "--origin", "idea:x"], () => {}, "origin-unknown"],
+    ["a question for the owner", HANDS_OFF, [...PLAIN, "--origin", "idea:x"], (w) => ledgerRow(w, { event: "park", item: "idea:x", needs: "fact" }), "owner-decides"],
+    ["an unfinished job for the same report", HANDS_OFF, [...PLAIN, "--origin", "issue:1"], (w) => { w.w.issues["1"] = { number: 1, user: { login: ME } }; w.save(); ledgerRow(w, { event: "job", job: "j", motion: "stack", origin: "issue:1", opens_pr: true }) }, "job-unfinished"],
+    ["the hourly cap", HANDS_OFF + "autonomous_jobs_per_hour: 1\n", PLAIN, (w) => ledgerRow(w, { event: "job", job: "j", motion: "stack", origin: "internal" }), "hourly-cap"],
+    ["an allowance that expired", HANDS_OFF, PLAIN, (w) => give(w, 3, "2020-01-01T00:00:00Z"), "allowance-expired"],
+    ["a main that is not red", HANDS_OFF, ["--motion", "main-red", "--what", "x"], (w) => give(w, 0), "main-not-red"],
+    ["a level that opens no PR", HANDS_OFF + "autonomous_overrides:\n  - { motion: stack, max: report }\n", [...PLAIN, "--opens-pr"], () => {}, "level-report"],
+    ["the cap on open PRs", HANDS_OFF + "autonomous_open_pr_cap: 1\n", [...PLAIN, "--opens-pr"], (w) => ledgerRow(w, { event: "job", job: "j", motion: "stack", origin: "internal", opens_pr: true }), "open-pr-cap"],
+  ])("does not wait behind a busy and full machine for %s", (_n, policy, args, before, reason) => {
+    const w = new World(policy).begin()
+    for (const job of ["p", "q"]) ledgerRow(w, { event: "job", job, at: new Date(Date.now() - 2 * 3_600_000).toISOString().slice(0, 19) + "Z", motion: "stack", origin: "internal" })
+    before(w)
+    const r = wait(w, "pass", "True", args)
+    expect(r.json.reasons).toEqual([reason])
+    expect(r.slept).toEqual([])
+  })
+
+  test("reads the settings again, so what was turned off meanwhile does not start", () => {
+    const w = new World().begin()
+    const r = wait(w, `
+    if n == 3:
+        busy = False
+        open(".compound-engineering/config.local.yaml", "w").write("autonomous_motions: [bugs]\\n")`)
+    expect(r.json.reasons).toEqual(["motion-off"])
+    expect(r.slept).toHaveLength(3)
+    expect(rows(w)).toEqual([])
+  })
+
+  test("answers within minutes when a setting is turned off while the machine stays busy", () => {
+    const w = new World().begin()
+    const r = wait(w, `n == 3 and open(".compound-engineering/config.local.yaml", "w").write("autonomous_motions: [bugs]\\n")`)
+    expect(r.json.reasons).toEqual(["motion-off"])
+    expect(r.slept.length).toBeLessThanOrEqual(22)
+  })
+
+  test("reads main again, so a repair records the tip it starts from", () => {
+    const w = new World().begin()
+    w.fail(w.git(w.repo, "rev-parse", "origin/main"))
+    give(w, 0)
+    w.write("more.rb", "x\n")
+    const next = w.commit("more", ["more.rb"])
+    w.fail(next)
+    const r = wait(w, `
+    if n == 3:
+        subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], check=True)
+        json.dump({"version": 1, "jobs": 3, "expires_at": "2999-01-01T00:00:00Z"}, open(os.path.join(store, "allowance.json"), "w"))`,
+      "False", ["--motion", "main-red", "--what", "x"])
+    expect(r.json.job).toBeString()
+    expect(rows(w)[0].red_tip).toBe(next)
+  })
+
+  test.each([
+    ["a run that ended", `sub("end", "--token", "TOKEN")`],
+    ["a lease that another run took", `json.dump({"token": "other", "at": m.iso(at)}, open(os.path.join(store, "state.json"), "w"))`],
+  ])("ends on %s and starts nothing", (_n, lose) => {
+    const w = new World().begin()
+    const r = wait(w, `\n    if n == 2:\n        ${lose.replace("TOKEN", w.token)}\n    busy = n < 100`)
+    expect(r.code).toBe(3)
+    expect(r.json.error).toContain("lease-lost")
+    expect(r.slept.length).toBeLessThanOrEqual(22)
+    expect(rows(w)).toEqual([])
+  })
+
+  test("two that wait for the last place do not both take it", async () => {
+    const w = new World().begin()
+    const first = w.run(["job", "--token", w.token, ...PLAIN]).json.job
+    w.run(["job", "--token", w.token, ...PLAIN])
+    const asked = () => w.calls().filter((c) => c[1]?.includes("check-runs")).length
+    const before = asked()
+    const go = async () => {
+      const p = Bun.spawn(["python3", SCRIPT, "job", "--token", w.token, "--wait", "15", ...PLAIN], { cwd: w.repo, env: w.env as any, stdout: "pipe", stderr: "ignore" })
+      const text = await new Response(p.stdout).text()
+      await p.exited
+      return text
+    }
+    const both = [go(), go()]
+    // Each has asked GitHub once, so each is inside its first attempt or waits.
+    for (let i = 0; i < 160 && asked() < before + 2; i++) await Bun.sleep(50)
+    expect(w.run(["job-end", "--token", w.token, "--job", first, "--why", "x"]).code).toBe(0)
+    const answers = (await Promise.all(both)).map((x) => JSON.parse(x))
+    expect(answers.filter((a) => a.job)).toHaveLength(1)
+    expect(answers.filter((a) => a.reasons)).toMatchObject([{ reasons: ["jobs-at-once"], going: [{}, {}] }])
+    expect(rows(w)).toHaveLength(3)
+  })
+
+  test.each(["-1", "7201"])("refuses to wait %s seconds", (seconds) => {
+    const w = new World().begin()
+    expect(w.run(["job", "--token", w.token, "--wait", seconds, ...PLAIN]).json.reasons).toEqual(["wait-invalid"])
+  })
+
+  test("without it, a busy machine is named first and does not renew the lease", () => {
+    const w = new World().begin()
+    const was = JSON.parse(readFileSync(state(w), "utf8"))
+    writeFileSync(state(w), JSON.stringify({ ...was, at: "2020-01-01T00:00:00Z" }))
+    w.env.AFG_LOAD_LIMIT = "0"
+    expect(w.run(["job", "--token", w.token, ...PLAIN, "--origin", "idea:x"]).json.reasons).toEqual(["machine-busy"])
+    expect(JSON.parse(readFileSync(state(w), "utf8")).at).toBe("2020-01-01T00:00:00Z")
+  })
+
+  test.each<[string, number | null, number, boolean]>([
+    ["no allowance and one going", null, 1, true], ["no allowance and two going", null, 2, false],
+    ["an allowance of one and one going", 1, 1, false], ["an allowance of three and two going", 3, 2, true],
+    ["an allowance of three and three going", 3, 3, false], ["an allowance of nothing", 0, 0, false],
+  ])("room and job agree with %s", (_n, jobs, going, free) => {
+    const w = new World().begin()
+    for (let i = 0; i < going; i++) ledgerRow(w, { event: "job", job: `j${i}`, motion: "stack", origin: "internal" })
+    if (jobs !== null) give(w, jobs)
+    const room = w.run(["room", "--token", w.token, "--timeout", "1"]).json
+    if (free) expect(room).toEqual({ room: (jobs ?? 2) - going })
+    else expect(room).toMatchObject({ reasons: ["no-room-yet"], going })
+    expect(Boolean(w.run(["job", "--token", w.token, ...PLAIN]).json.job)).toBe(free)
+  })
+
+  test("room does not wait for an allowance that cannot come back by itself", () => {
+    const w = new World().begin()
+    give(w, 3, "2020-01-01T00:00:00Z")
+    const r = sim(w, ["room", "--token", w.token], "pass", "True")
+    expect(r.json.reasons).toEqual(["allowance-expired"])
+    expect(r.slept).toEqual([])
+  })
 })
 
 test("setup can try a check on the tip, which leaves nothing behind", () => {
@@ -1006,7 +1213,13 @@ describe("a job that takes up a parked idea", () => {
     ["was answered while its second job worked", [...landedOnce, ...takes("b"), answers, ends("b")], false],
     ["was dropped between cycles and not parked again", [...landedOnce, drops, ...takes("b"), ends("b")], false],
     ["was answered, parked again and taken up for nothing", [...landedOnce, answers, parks, ...takes("b"), ends("b")], true],
-    ["had its PR rejected", [parks, ...takes("a", 7), rejects(7)], true],
+    ["had its PR rejected", [parks, ...takes("a", 7), rejects(7)], false],
+    ["had its PR rejected and its job ended", [parks, ...takes("a", 7), rejects(7), ends("a")], false],
+    ["had its PR rejected, reopened and worked on again", [parks, ...takes("a", 7), rejects(7), row("adopt", { job: "a", pr: 7, head: "n" }), ends("a")], false],
+    ["had one PR rejected and its other job ended", [parks, ...takes("a", 7), ...takes("b"), rejects(7), ends("b")], false],
+    ["was parked again after its PR was rejected", [parks, ...takes("a", 7), rejects(7), parks], true],
+    ["was parked again after its PR was closed, which was recorded later", [parks, ...takes("a", 7), parks, rejects(7)], true],
+    ["had its PR rejected, was parked again, and its next job ended with nothing", [parks, ...takes("a", 7), rejects(7), parks, ...takes("b"), ends("b")], true],
     ["had its PR rejected while another job works on it", [parks, ...takes("a", 7), ...takes("b"), rejects(7)], false],
     ["had its PR rejected and the job moved on to another one", [parks, ...takes("a", 7), rejects(7), row("adopt", { job: "a", pr: 8, head: "n" })], false],
     ["had its PR rejected and later landed after all", [parks, ...takes("a", 7), rejects(7), row("land", { pr: 7, merge_sha: "m", head: "a", motion: "stack" })], false],
