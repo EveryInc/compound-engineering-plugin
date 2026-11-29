@@ -183,8 +183,23 @@ describe("merge gate", () => {
     w.commit("base", ["other.rb"])
     w.git(w.repo, "push", "-q", "origin", "main")
     expect(w.gate().reasons).toEqual(["behind", "test-missing", "review-missing"])
-    expect(w.run(["update", "--token", w.token, "--pr", "7"]).json.updated).toBe(7)
+    w.w.prs[7].updated_head = "e".repeat(40)
+    w.save()
+    // The new head comes back, so adopting it needs no second read.
+    expect(w.run(["update", "--token", w.token, "--pr", "7"]).json).toMatchObject({ updated: 7, was: head, head: "e".repeat(40) })
     expect(w.writes()[0]).toContain(`expected_head_sha=${head}`)
+  })
+
+  test("an update that worked is a success when the PR cannot be read afterward", () => {
+    const w = new World()
+    const head = w.ready()
+    w.write("other.rb", "x\n")
+    w.commit("base", ["other.rb"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    w.w.view_fails_after_update = true
+    w.save()
+    expect(w.run(["update", "--token", w.token, "--pr", "7"])).toEqual({ code: 0, json: { updated: 7, was: head } })
+    expect(w.writes()).toHaveLength(1)
   })
 
   test.each([

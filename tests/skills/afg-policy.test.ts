@@ -83,12 +83,27 @@ describe("lease and caps", () => {
     expect(w.run(["heartbeat", "--token", w.token]).code).toBe(3)
     expect(w.run(["begin"]).json.reclaimed).toBe(true)
     expect(w.run(["heartbeat", "--token", w.token]).json.error).toContain("lease-lost")
+    // Forgetting the token is not losing the lease.
+    expect(w.run(["heartbeat"]).json.error).toContain("token-missing")
   })
 
   test("corrupt state denies rather than starting a second run", () => {
     const w = new World().begin()
     writeFileSync(path.join(w.repo, ".context/compound-engineering/afg/state.json"), "{")
     expect(w.run(["begin"]).json.reasons).toEqual(["state-corrupt"])
+  })
+
+  test.each([
+    ["an idle record", { idle: { seen: "s", rows: "r", surveyed: "2026-01-01T00:00:00Z" } }],
+    ["half an idle record", { idle: null }],
+    ["fields this version does not write", { seen: null, rows: "r", left: [] }],
+  ])("a state file with %s and no token starts a run", (_n, state) => {
+    const w = new World().begin()
+    w.run(["end", "--token", w.token])
+    writeFileSync(path.join(w.repo, ".context/compound-engineering/afg/state.json"), JSON.stringify(state))
+    const next = w.run(["begin"]).json
+    expect(next.token).toBeTruthy()
+    expect(w.run(["end", "--token", next.token]).json).toEqual({ ended: true })
   })
 
   test("without an hourly cap a run keeps taking jobs, two at a time", () => {

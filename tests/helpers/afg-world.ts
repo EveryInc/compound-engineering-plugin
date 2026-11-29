@@ -44,7 +44,11 @@ if a[0] == "api":
         if m[1] in w.get("published", []): out({"sha": m[1]})
         print(w.get("commit_error", "gh: No commit found for SHA (HTTP 422)"), file=sys.stderr); sys.exit(1)
     if u == "graphql": out({"data": {"repository": {"mergeQueue": w.get("queue")}}})
-    if u == "-X": sys.exit(0)
+    if u == "-X":
+        m = re.search(r"pulls/(\\d+)/update-branch$", a[3])
+        if m and w["prs"][m[1]].get("updated_head"): w["prs"][m[1]]["headRefOid"] = w["prs"][m[1]]["updated_head"]
+        if m and w.get("view_fails_after_update"): w["view_fails"] = True
+        json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
     if u == "user": out({"login": "${ME}"})
     m = re.search(r"commits/([0-9a-f]+)/check-runs", u)
     if m:

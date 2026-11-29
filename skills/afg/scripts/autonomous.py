@@ -80,6 +80,8 @@ CHOICES = {"autonomous_landing": ["pull-request", "direct", "upstream"], "autono
 # How work lands is the repository's own rule; a local file may repeat it, never replace it.
 FIXED = ["autonomous_landing", "autonomous_ci", "autonomous_merge_method", "autonomous_checks", "autonomous_ignored_checks"]
 PARK_DAYS = 7
+# How many recent entries a digest prints of the kinds the owner need not be told, and how much of a long text and a hash.
+DIGEST_RECENT, DIGEST_TEXT, DIGEST_HASH = 5, 160, 12
 JOBS_AT_ONCE = 2
 JOBS_WITH_ROOM = 4
 BUSY_PER_CPU = 4
@@ -794,7 +796,9 @@ def machine_busy():
 def require_lease(repo, token):
     """Inside locked(): the caller still holds the run, and its lease is renewed."""
     state = read_state(repo)
-    if not token or state.get("token") != token:
+    if not token:
+        raise Failure("token-missing: pass --token with the token `begin` returned")
+    if state.get("token") != token:
         raise Failure("lease-lost: another run holds or took over the lease")
     if parse_iso(state["at"]) + LEASE_TTL < now():
         raise Failure("lease-lost: the lease expired")
@@ -1306,8 +1310,11 @@ def origin_trusted(repo, policy, origin):
     if origin in ("internal", "external"):
         return origin == "internal"
     kind, _, number = origin.partition(":")
+    if kind == "idea":
+        # The run's own found work. `job` refuses one that was never parked.
+        return True
     if kind not in ("issue", "pr") or not number.isdigit():
-        raise Failure(f"origin must be internal, external, issue:N or pr:N, not {origin!r}")
+        raise Failure(f"origin must be internal, external, issue:N, pr:N or idea:SLUG, not {origin!r}")
     return people_on(repo, kind, number) <= set(policy["autonomous_trusted_authors"]) | {repo.login}
 
 
@@ -1633,13 +1640,26 @@ def cmd_heartbeat(a, repo):
     return emit({"held": True})
 
 
+def was_owners(rows, item):
+    """Neither an answer nor parking it again as unfinished work makes the owner's question the run's to settle."""
+    return any(r["event"] == "park" and r["item"] == item and r.get("needs") != "later" for r in rows)
+
+
+def asks_owner(rows, item):
+    """A question for the owner about this item that no answer has closed. Parking it again as `later` does not."""
+    last = next((r for r in reversed(rows) if r["event"] == "answer" and r["item"] == item
+                 or r["event"] == "park" and r["item"] == item and r.get("needs") != "later"), None)
+    return bool(last and last["event"] == "park")
+
+
 def parked(rows):
-    out = {}
-    for r in rows:
+    out, taken = {}, {}
+    for n, r in enumerate(rows):
         if r["event"] == "park":
             out[r["item"]] = r
         elif r["event"] == "answer":
             out.pop(r["item"], None)
+            taken.pop(r["item"], None)
         elif r["event"] in ("land", "rejected"):
             out.pop(f"pr:{r.get('pr')}", None)
             # Earlier attempts at the same job are settled with it.
@@ -1649,9 +1669,25 @@ def parked(rows):
                     out.pop(f"commit:{x['sha']}", None)
         elif r["event"] in ("close", "drop"):
             out.pop(r["item"], None)
+            taken.pop(r["item"], None)
         elif r["event"] == "adopt":
             # Work on it exists now; a job that only started may end with nothing.
-            out.pop((job_of(rows, r["job"]) or {}).get("origin"), None)
+            origin = (job_of(rows, r["job"]) or {}).get("origin")
+            if not (origin or "").startswith("idea:") or not was_owners(rows, origin):
+                p = out.pop(origin, None)
+                if p and origin.startswith("idea:"):
+                    taken[origin] = n, p
+    if not taken:
+        return out
+    rejected = {r["pr"] for r in rows if r["event"] == "rejected"}
+    over = {r["job"] for r in rows if r["event"] == "job-end"}
+    over |= {j for j, pr in {r["job"]: r.get("pr") for r in rows if r["event"] == "adopt"}.items() if pr in rejected}
+    for item, (n, p) in taken.items():
+        # Every job that took the idea up since it was last parked is over, and none landed since: it is work again.
+        since = rows[n:]
+        jobs = {r["job"] for r in since if r["event"] == "adopt" and (job_of(rows, r["job"]) or {}).get("origin") == item}
+        if jobs <= over and not any(job_landed(since, j) for j in jobs):
+            out.setdefault(item, p)
     return out
 
 
@@ -1731,7 +1767,7 @@ def cmd_job(a, repo):
         return deny(policy["reason"])
     if a.motion not in policy["autonomous_motions"]:
         return deny("motion-off")
-    if a.motion in ORIGIN_REQUIRED and (not a.origin or a.motion == "bugs" and a.origin == "internal" and not repo.upstream):
+    if a.motion in ORIGIN_REQUIRED and (not a.origin or a.motion == "bugs" and (a.origin == "internal" or a.origin.startswith("idea:")) and not repo.upstream):
         return deny("origin-missing")
     origin = a.origin or "internal"
     trusted = origin_trusted(repo, policy, origin)
@@ -1742,6 +1778,10 @@ def cmd_job(a, repo):
     with locked(repo):
         require_lease(repo, a.token)
         rows = ledger(repo)
+        if origin.startswith("idea:") and not any(r["event"] == "park" and r["item"] == origin for r in rows):
+            return deny("origin-unknown")
+        if origin.startswith("idea:") and asks_owner(rows, origin):
+            return deny("owner-decides")
         if origin not in ("internal", "external") and any(r["origin"] == origin for r in unfinished(rows)):
             return deny("job-unfinished")
         if jobs_left(policy, rows) == 0:
@@ -1810,9 +1850,9 @@ def cmd_worker_end(a, repo):
     return emit({"ended": a.worker})
 
 
-def local_commits_own(repo, sha, beside=()):
-    """A local commit on top of the tip, made by this account and published by nobody."""
-    base = repo.tip()
+def local_commits_own(repo, sha, beside=(), base=None):
+    """A local commit on top of the tip, or of an earlier one, made by this account and published by nobody."""
+    base = base or repo.tip()
     if git("merge-base", "--is-ancestor", base, sha, check=False).returncode != 0 or sha == base:
         return False
     me = git("config", "user.email").stdout.strip().lower()
@@ -1898,8 +1938,18 @@ def subject_of(a, repo, policy, rows):
     if not recorded and local_commits_own(repo, a.sha):
         return None, None, ["not-adopted"]
     if not recorded or not local_commits_own(repo, a.sha, tended(repo, a.sha, job_of(rows, recorded["job"]))):
-        return None, None, ["author-not-trusted"]
+        # Refused either way. Its own work on a tip that has since moved is not a question of whose it is.
+        return None, None, ["base-moved" if recorded and not repo.upstream and on_earlier_tip(repo, a.sha) else "author-not-trusted"]
     return f"direct:{a.sha}", a.sha, []
+
+
+def on_earlier_tip(repo, sha):
+    """Whether this is an own commit on a point of the default branch that its tip has moved past."""
+    tip = repo.tip()
+    if git("merge-base", "--is-ancestor", tip, sha, check=False).returncode == 0:
+        return False
+    base = git("merge-base", tip, sha, check=False).stdout.strip()
+    return bool(base) and local_commits_own(repo, sha, base=base)
 
 
 def is_own(a, repo, policy, rows):
@@ -2289,7 +2339,20 @@ def cmd_update(a, repo):
         require_lease(repo, a.token)
         gh("api", "-X", "PUT", f"repos/{repo.name}/pulls/{a.pr}/update-branch", "-f", f"expected_head_sha={facts['head']}")
         append(repo, "update", pr=a.pr, head=facts["head"])
-    return emit({"updated": a.pr, "was": facts["head"]})
+    # GitHub moves the head a moment later. Without it the caller reads the PR again, often too early.
+    head = None
+    for _ in range(1 if os.environ.get("AFG_NO_WAIT") else 15):
+        try:
+            head = pr_view(repo, a.pr)["headRefOid"]
+        except (Failure, KeyError, TypeError):
+            # The update is made and recorded. Not seeing its head does not undo that.
+            break
+        if head != facts["head"]:
+            break
+        head = None
+        if not os.environ.get("AFG_NO_WAIT"):
+            time.sleep(1)
+    return emit({"updated": a.pr, "was": facts["head"], **({"head": head} if head else {})})
 
 
 def merge_method(repo, policy):
@@ -2495,15 +2558,18 @@ def cmd_drop(a, repo):
         if a.item not in parked(rows):
             return deny("not-parked")
         parks = [(n, r) for n, r in enumerate(rows) if r["event"] == "park" and r["item"] == a.item]
-        # Neither an answer nor parking it again as unfinished work makes it the run's to settle.
-        if any(r.get("needs") != "later" for _, r in parks):
+        if was_owners(rows, a.item):
             return deny("owner-decides")
         # Parked after a landing means that landing did not finish it.
-        if not any(r["event"] == "land" and a.landed in (r.get("sha"), r.get("merge_sha")) and n > parks[-1][0]
-                   for n, r in enumerate(rows)) \
-                or git("merge-base", "--is-ancestor", a.landed, repo.tip(), check=False).returncode != 0:
+        # A digest prints the first characters of a hash; only those of a single recorded landing name one.
+        named = {h for r in rows if r["event"] == "land" for h in (r.get("sha"), r.get("merge_sha"))
+                 if h and (h == a.landed or len(a.landed) >= DIGEST_HASH and h.startswith(a.landed))}
+        landed = named.pop() if len(named) == 1 else None
+        if not landed or not any(r["event"] == "land" and landed in (r.get("sha"), r.get("merge_sha")) and n > parks[-1][0]
+                                 for n, r in enumerate(rows)) \
+                or git("merge-base", "--is-ancestor", landed, repo.tip(), check=False).returncode != 0:
             return deny("landing-unrecorded")
-        append(repo, "drop", item=a.item, landed=a.landed, why=a.why)
+        append(repo, "drop", item=a.item, landed=landed, why=a.why)
     return emit({"dropped": a.item})
 
 
@@ -2549,12 +2615,26 @@ def cmd_digest(a, repo):
     def brief(r, *names):
         return {k: r[k] for k in names if k in r}
 
-    return emit({"since": iso(cutoff),
-                 **{k: [r for r in rows if r["event"] == k] for k in ("land", "rejected", "close", "update", "answer", "drop")},
-                 # A run's token lets whoever reads it act as that run.
-                 "run": [brief(r, "at", "reclaimed", "under_allowance") for r in rows if r["event"] == "run"],
-                 "job": [brief(r, "at", "job", "motion", "what", "origin") for r in rows if r["event"] == "job"],
-                 "skills": {r["job"]: r["via"] for r in rows if r["event"] == "adopt" and r.get("via")},
+    def of(*kinds):
+        return [r for r in rows if r["event"] in kinds]
+
+    def clip(v):
+        return v[:DIGEST_TEXT] + "..." if isinstance(v, str) and len(v) > DIGEST_TEXT else [clip(x) for x in v] if isinstance(v, list) else v
+
+    out = {k: of(k) for k in ("rejected", "close", "update", "answer", "drop")}
+    # A few facts each, because every landing is printed, with the start of the hash, which `drop --landed` takes.
+    out["land"] = of("land") if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in of("land")]
+    # A run's token lets whoever reads it act as that run.
+    out["run"] = [brief(r, "at", "reclaimed", "under_allowance") for r in of("run")]
+    out["job"] = [brief(r, "at", "job", "motion", "what", "origin") for r in of("job")]
+    skills = {r["job"]: r["via"] for r in of("adopt") if r.get("via")}
+    # What the owner must decide or be told is never left out or cut.
+    left_out, told = {}, ("land", "close", "rejected", "answer", "drop")
+    if not a.full:
+        left_out = {k: len(v) - DIGEST_RECENT for k, v in {**out, "skills": skills}.items() if k not in told and len(v) > DIGEST_RECENT}
+        out = {k: v if k in told else [{n: clip(x) for n, x in r.items()} for r in v[-DIGEST_RECENT:]] for k, v in out.items()}
+        skills = dict(list(skills.items())[-DIGEST_RECENT:])
+    return emit({"since": iso(cutoff), **out, "left_out": left_out, "skills": skills,
                  # Guards changed without a person, told afterward.
                  "guards": [r for r in rows if r["event"] == "receipt" and r.get("kind") == "guard" and r["ok"]],
                  "prepared": upstream.waiting(sys.modules[__name__], repo, ledger(repo)) if repo.upstream and "problem" not in repo.upstream else [],
@@ -2660,9 +2740,11 @@ def main():
     add("decisions", cmd_decisions, token=False)
     p = add("drop", cmd_drop)
     p.add_argument("--item", required=True)
-    p.add_argument("--landed", required=True, help="the recorded landing that finished or replaced it")
+    p.add_argument("--landed", required=True, help="the recorded landing that finished or replaced it: its hash, or the start a digest prints")
     p.add_argument("--why", required=True)
-    add("digest", cmd_digest, token=False).add_argument("--hours", type=int, default=24)
+    p = add("digest", cmd_digest, token=False)
+    p.add_argument("--hours", type=int, default=24)
+    p.add_argument("--full", action="store_true", help="every entry of the window, untrimmed")
 
     upstream.add_commands(sys.modules[__name__], add)
 

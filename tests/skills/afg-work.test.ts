@@ -480,6 +480,29 @@ describe("a review after a rebase", () => {
   ])("is asked again when %s", (_n, files, change, review, reason, back) => {
     expect(moved(files as Record<string, string>, change as string, review, !!back).reasons).toEqual([reason])
   })
+  test("a commit the tip moved past says so to every step, and nothing is recorded for it", () => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"]).json.job
+    w.git(w.repo, "checkout", "-q", "--detach", "origin/main")
+    w.write("app.rb", "two\n")
+    const sha = w.commit("work", ["app.rb"])
+    w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha])
+    w.run(["test", "--token", w.token, "--sha", sha])
+    const clean = w.reviewJson(sha), refusal = w.reviewJson(sha, { verdict: "Not ready" })
+    w.git(w.repo, "checkout", "-q", "main")
+    w.write("docs/a.md", "x\n")
+    w.commit("other", ["docs"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    const before = readFileSync(store(w), "utf8")
+    for (const cmd of [["test", "--sha", sha], ["direct", "--sha", sha, "--job", job]])
+      expect(w.run([cmd[0]!, "--token", w.token, ...cmd.slice(1)]).json.reasons).toEqual(["base-moved"])
+    for (const said of [clean, refusal]) expect(w.run(["review", "--token", w.token, "--sha", sha], said).json.reasons[0]).toBe("base-moved")
+    expect(readFileSync(store(w), "utf8")).toBe(before)
+    w.w.published = [sha]
+    w.save()
+    expect(w.run(["test", "--token", w.token, "--sha", sha]).json.reasons).toEqual(["author-not-trusted"])
+  })
+
   test("is asked again when the same lines go elsewhere in the file, which patch-id does not see", () => {
     const at = (n: number) => "same\n".repeat(n) + "new\n" + "same\n".repeat(60 - n)
     expect(moved({ "docs/a.md": "x\n" }, at(40), {}, false, at(10), "same\n".repeat(60)).reasons).toEqual(["review-missing"])
@@ -866,6 +889,144 @@ describe("a finished parked item", () => {
   })
 })
 
+describe("a job that takes up a parked idea", () => {
+  const park = (w: World, needs: string) =>
+    w.run(["park", "--token", w.token, "--item", "idea:x", "--why", "x", "--recommend", "y", "--needs", needs, "--tried", "z"])
+  const job = (w: World, motion = "stack") => w.run(["job", "--token", w.token, "--motion", motion, "--what", "y", "--origin", "idea:x"]).json
+  const adopt = (w: World, id: string) => {
+    w.git(w.repo, "checkout", "-q", "-b", "work", "origin/main")
+    w.write("app.rb", "two\n")
+    expect(w.run(["adopt", "--token", w.token, "--job", id, "--sha", w.commit("change", ["app.rb"])])).toMatchObject({ code: 0 })
+  }
+  const items = (w: World) => w.run(["digest"]).json.parked.map((r: any) => r.item)
+  const answer = (w: World) => w.run(["answer", "--item", "idea:x", "--situation", "s", "--choice", "do it", "--reason-from", "none", "--scope", "once"])
+
+  test("starts as trusted work, and adopting it clears the idea", () => {
+    const w = new World().begin()
+    park(w, "later")
+    const started = job(w)
+    expect(started.origin_trusted).toBe(true)
+    expect(started.job).toBeString()
+    expect(items(w)).toEqual(["idea:x"])
+    adopt(w, started.job)
+    expect(items(w)).toEqual([])
+    // Later work on it names the same origin.
+    expect(job(w).origin_trusted).toBe(true)
+  })
+
+  test.each(["authority", "access", "fact"])("keeps an idea that asked the owner for %s, even parked again as later", (needs) => {
+    const w = new World().begin()
+    park(w, "later")
+    const started = job(w)
+    expect(started.job).toBeString()
+    park(w, needs)
+    park(w, "later")
+    adopt(w, started.job)
+    expect(items(w)).toEqual(["idea:x"])
+    answer(w)
+    expect(items(w)).toEqual([])
+  })
+
+  test("does not start while its question for the owner is open", () => {
+    const w = new World().begin()
+    park(w, "authority")
+    park(w, "later")
+    expect(job(w).reasons).toEqual(["owner-decides"])
+    answer(w)
+    expect(job(w).job).toBeString()
+  })
+
+  test("gives the idea back when the job ends without landing, unless another took it up or the owner spoke", () => {
+    const end = (w: World, id: string) => w.run(["job-end", "--token", w.token, "--job", id, "--why", "x"])
+    const w = new World().begin()
+    park(w, "later")
+    const first = job(w).job
+    adopt(w, first)
+    const second = job(w).job
+    w.git(w.repo, "checkout", "-q", "-b", "more", "origin/main")
+    w.write("app.rb", "three\n")
+    w.run(["adopt", "--token", w.token, "--job", second, "--sha", w.commit("more", ["app.rb"])])
+    end(w, first)
+    expect(items(w)).toEqual([])
+    end(w, second)
+    expect(items(w)).toEqual(["idea:x"])
+    answer(w)
+    expect(items(w)).toEqual([])
+  })
+
+  test("does not give back an idea that was dropped meanwhile", () => {
+    const w = new World().begin()
+    park(w, "later")
+    const id = job(w).job
+    adopt(w, id)
+    park(w, "later")
+    const tip = w.git(w.repo, "rev-parse", "origin/main")
+    appendFileSync(store(w), JSON.stringify({ event: "land", at: "2026-01-01T00:00:00Z", sha: tip, head: tip, merge_sha: tip, motion: "stack" }) + "\n")
+    expect(w.run(["drop", "--token", w.token, "--item", "idea:x", "--landed", tip, "--why", "done there"]).json.dropped).toBe("idea:x")
+    w.run(["job-end", "--token", w.token, "--job", id, "--why", "x"])
+    expect(items(w)).toEqual([])
+  })
+
+  test("does not give it back once its work landed", () => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    park(w, "later")
+    const id = job(w).job
+    adopt(w, id)
+    const sha = w.head()
+    w.run(["test", "--token", w.token, "--sha", sha])
+    w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha))
+    expect(w.run(["direct", "--token", w.token, "--sha", sha, "--job", id]).json.landed).toBe(sha)
+    w.run(["job-end", "--token", w.token, "--job", id, "--why", "x"])
+    expect(items(w)).toEqual([])
+  })
+
+  // One ledger per story: each job takes the idea up, then lands, ends, or has its PR rejected.
+  const row = (event: string, o: any = {}) => ({ event, at: new Date().toISOString().replace(/\.\d+Z/, "Z"), ...o })
+  const parks = row("park", { item: "idea:x", needs: "later", why: "x", recommend: "y" })
+  const takes = (job: string, pr?: number) => [row("job", { job, origin: "idea:x", motion: "stack" }), row("adopt", { job, ...(pr ? { pr, head: job } : { sha: job, head: job }) })]
+  const lands = (sha: string) => row("land", { sha, head: sha, merge_sha: sha, motion: "stack" })
+  const ends = (job: string) => row("job-end", { job })
+  const answers = row("answer", { id: "1", item: "idea:x", scope: "once" })
+  const drops = row("drop", { item: "idea:x", landed: "a" })
+  const rejects = (pr: number) => row("rejected", { pr, motion: "stack", head: "h" })
+  const landedOnce = [parks, ...takes("a"), lands("a"), parks]
+  test.each<[string, any[], boolean]>([
+    ["landed a part, was parked again, and its next job ended with nothing", [...landedOnce, ...takes("b"), ends("b")], true],
+    ["is being worked on again", [...landedOnce, ...takes("b")], false],
+    ["landed in its second cycle", [...landedOnce, ...takes("b"), lands("b"), ends("b")], false],
+    ["had nothing land in its third cycle", [...landedOnce, ...takes("b"), lands("b"), parks, ...takes("c"), ends("c")], true],
+    ["landed in its third cycle after two that did not", [parks, ...takes("a"), ends("a"), parks, ...takes("b"), ends("b"), parks, ...takes("c"), lands("c")], false],
+    ["landed a part and its own job took it up again for nothing", [...landedOnce, row("adopt", { job: "a", sha: "a2", head: "a2" }), ends("a")], true],
+    ["had two jobs since, of which one landed", [...landedOnce, ...takes("b"), ...takes("c"), lands("b"), ends("b"), ends("c")], false],
+    ["had two jobs since, of which one still works", [...landedOnce, ...takes("b"), ...takes("c"), ends("c")], false],
+    ["had two jobs since that both ended", [...landedOnce, ...takes("b"), ...takes("c"), ends("b"), ends("c")], true],
+    ["was parked again while its first job worked, which ended before the second", [parks, ...takes("a"), parks, ends("a"), ...takes("b"), ends("b")], true],
+    ["was parked again while its first job worked, which landed after it", [parks, ...takes("a"), parks, ...takes("b"), lands("a"), ends("b")], true],
+    ["was answered between cycles and not parked again", [...landedOnce, answers, ...takes("b"), ends("b")], false],
+    ["was answered while its second job worked", [...landedOnce, ...takes("b"), answers, ends("b")], false],
+    ["was dropped between cycles and not parked again", [...landedOnce, drops, ...takes("b"), ends("b")], false],
+    ["was answered, parked again and taken up for nothing", [...landedOnce, answers, parks, ...takes("b"), ends("b")], true],
+    ["had its PR rejected", [parks, ...takes("a", 7), rejects(7)], true],
+    ["had its PR rejected while another job works on it", [parks, ...takes("a", 7), ...takes("b"), rejects(7)], false],
+    ["had its PR rejected and the job moved on to another one", [parks, ...takes("a", 7), rejects(7), row("adopt", { job: "a", pr: 8, head: "n" })], false],
+    ["had its PR rejected and later landed after all", [parks, ...takes("a", 7), rejects(7), row("land", { pr: 7, merge_sha: "m", head: "a", motion: "stack" })], false],
+  ])("is settled by what happened since it was last parked: it %s", (_n, rows, back) => {
+    const w = new World().begin()
+    appendFileSync(store(w), rows.map((r) => JSON.stringify(r) + "\n").join(""))
+    expect(items(w)).toEqual(back ? ["idea:x"] : [])
+  })
+
+  test("is refused for an idea nobody parked", () => {
+    expect(job(new World().begin()).reasons).toEqual(["origin-unknown"])
+  })
+
+  test("does not stand in for the report a bug needs", () => {
+    const w = new World().begin()
+    park(w, "later")
+    expect(job(w, "bugs").reasons).toEqual(["origin-missing"])
+  })
+})
+
 test("a digest leaves out what a reader does not need", () => {
   const w = new World().begin()
   w.run(["park", "--token", w.token, "--item", "idea:x", "--why", "x", "--recommend", "y", "--needs", "later", "--tried", "a long account"])
@@ -936,4 +1097,74 @@ describe("recorded decisions", () => {
     answer(w, ...stated)
     expect(w.gate().reasons).toEqual(before)
   })
+})
+
+const store = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString().replace(/\.\d+Z/, "Z")
+
+test.each([["pull requests", true], ["commits", false]])("a busy day's digest of %s is short, counts what it leaves out, and keeps what the owner must see", (_n, prs) => {
+  const w = new World().begin()
+  const rows = Array.from({ length: 60 }, (_, n) => {
+    const job = `j${n}`, sha = n.toString(16).padStart(40, "a")
+    return [
+      { event: "job", at: ago(1), job, motion: "stack", what: "w".repeat(400), opens_pr: true },
+      { event: "adopt", at: ago(1), job, pr: n + 1, head: sha, sha, via: ["lfg", "ce-work", "ce-code-review", "ce-commit-push-pr"], trees: ["/some/where/a/worktree"], refs: ["refs/heads/work"] },
+      { event: "land", at: ago(1), ...(prs ? { pr: n + 1 } : { sha }), motion: "stack", head: sha, by: "script", merge_sha: sha },
+    ]
+  }).flat()
+  appendFileSync(store(w), rows.map((r) => JSON.stringify(r) + "\n").join(""))
+  const d = w.run(["digest"]).json
+  expect(JSON.stringify(d, null, 2).length).toBeLessThan(9000)
+  expect(d.land).toHaveLength(60)
+  expect(d.land[59]).toEqual({ motion: "stack", by: "script", merge_sha: "a".repeat(12), ...(prs ? { pr: 60 } : {}) })
+  expect(d.left_out).toEqual({ job: 55, skills: 55 })
+  expect(d.skills.j59).toHaveLength(4)
+  const full = w.run(["digest", "--full"]).json
+  expect([full.land.length, full.job.length, full.left_out]).toEqual([60, 60, {}])
+  expect(full.job[0].what).toHaveLength(400)
+  for (let i = 0; i < 7; i++)
+    w.run(["park", "--token", w.token, "--item", `idea:${i}`, "--why", "x".repeat(300), "--recommend", "y", "--needs", "fact", "--tried", "z"])
+  const { parked } = w.run(["digest"]).json
+  expect(parked).toHaveLength(7)
+  expect(parked[0].why).toHaveLength(300)
+})
+
+test("a digest never drops or cuts what the owner is told: landings, closes, rejections, decisions and dropped ideas", () => {
+  const w = new World().begin()
+  const long = "x".repeat(400)
+  const sha = (n: number) => `${n}`.repeat(40)
+  for (let n = 1; n < 8; n++) {
+    const rows = [
+      { event: "land", sha: sha(n), head: sha(n), merge_sha: sha(n), motion: "stack", by: "script" },
+      { event: "close", item: `issue:${n}`, how: "fixed", comment: long },
+      { event: "rejected", pr: n, motion: "stack", head: sha(n) },
+      { event: "answer", id: `${n}`, item: "idea:x", choice: long, reason: long, scope: "once" },
+      { event: "drop", item: `idea:${n}`, landed: sha(n), why: long },
+    ]
+    appendFileSync(store(w), rows.map((r) => JSON.stringify({ at: ago(1), ...r }) + "\n").join(""))
+  }
+  const d = w.run(["digest"]).json
+  expect([d.land, d.close, d.rejected, d.answer, d.drop].map((x) => x.length)).toEqual([7, 7, 7, 7, 7])
+  expect([d.close[0].comment, d.answer[0].choice, d.answer[0].reason, d.drop[0].why]).toEqual([long, long, long, long])
+  expect(d.land[0].merge_sha).toBe(sha(1).slice(0, 12))
+  expect(d.left_out).toEqual({})
+})
+
+test.each([["a commit", false], ["a pull request", true]])("the landing a digest prints for %s clears the idea it finished", (_n, pr) => {
+  const w = new World().begin()
+  w.run(["park", "--token", w.token, "--item", "idea:x", "--why", "x", "--recommend", "y", "--needs", "later", "--tried", "z"])
+  const tip = w.git(w.repo, "rev-parse", "origin/main")
+  const row = { event: "land", at: new Date().toISOString().replace(/\.\d+Z/, "Z"), motion: "stack", by: "script", merge_sha: tip, ...(pr ? { pr: 7, head: "b".repeat(40) } : { head: tip, sha: tip }) }
+  appendFileSync(store(w), JSON.stringify(row) + "\n")
+  const { merge_sha } = w.run(["digest"]).json.land[0]
+  const drop = (landed: string) => w.run(["drop", "--token", w.token, "--item", "idea:x", "--landed", landed, "--why", "done there"]).json
+  // Too short, or the start of two landings, names none.
+  expect(drop(tip.slice(0, 11)).reasons).toEqual(["landing-unrecorded"])
+  const twin = tip.slice(0, 12) + "0".repeat(28)
+  const plain = readFileSync(store(w), "utf8")
+  appendFileSync(store(w), JSON.stringify({ ...row, pr: 8, sha: undefined, merge_sha: twin }) + "\n")
+  expect(drop(merge_sha).reasons).toEqual(["landing-unrecorded"])
+  writeFileSync(store(w), plain)
+  expect(drop(merge_sha).dropped).toBe("idea:x")
+  expect(JSON.parse(readFileSync(store(w), "utf8").trim().split("\n").at(-1)!).landed).toBe(tip)
 })
