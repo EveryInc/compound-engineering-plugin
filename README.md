@@ -4,6 +4,9 @@
 
 # Compound Engineering
 
+[![Every Frontier: Shipped](https://frontier.every.to/badge/shipped.svg)](https://frontier.every.to/experiments/compound-engineering?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_badge)
+[![Subscribe to Every](https://frontier.every.to/badge/subscribe.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_subscribe)
+
 **AI skills that make each unit of engineering work easier than the last.**
 
 [![Build Status](https://github.com/EveryInc/compound-engineering-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/EveryInc/compound-engineering-plugin/actions/workflows/ci.yml)
@@ -125,18 +128,16 @@ The point is leverage, not ceremony. A good brainstorm makes the plan sharper. A
 
 ## The loop
 
-The core loop is six steps: **brainstorm** the requirements, **plan** the implementation, **work** through the plan, **simplify** what you wrote, **review** the result, then **compound** the learning -- and repeat with better context.
+The core loop is four steps: **brainstorm** the requirements, **plan** the implementation, **work** through the plan (which simplifies and reviews what it wrote before opening the PR), then **compound** the learning -- and repeat with better context.
 
 | Skill | Purpose |
 |-------|---------|
 | [`/ce-brainstorm`](docs/guides/ce-brainstorm.md) | Interactive Q&A to think through a feature or problem and write a requirements-only unified plan before planning |
 | [`/ce-plan`](docs/guides/ce-plan.md) | Enrich feature ideas or requirements-only plans into implementation-ready plans |
-| [`/ce-work`](docs/guides/ce-work.md) | Execute implementation-ready plans natively or through a qualified cross-model author while retaining host verification, commits, and shipping |
-| [`/ce-simplify-code`](docs/guides/ce-simplify-code.md) | Refine the freshly written code and prune useless tests and comments before review |
-| [`/ce-code-review`](docs/guides/ce-code-review.md) | Report-only multi-agent review against the plan before merging; local apply is explicit |
+| [`/ce-work`](docs/guides/ce-work.md) | Execute implementation-ready plans natively or through a qualified cross-model author, then simplify, review, commit, and ship |
 | [`/ce-compound`](docs/guides/ce-compound.md) | Capture the learning into `docs/solutions/` so the next loop starts smarter |
 
-Each cycle compounds. `/ce-compound` writes learnings that the next `/ce-brainstorm` and `/ce-plan` read as grounding. Brainstorms sharpen plans, plans inform future plans, reviews catch more issues, patterns get documented. That return arrow is the whole point.
+Each cycle compounds. `/ce-compound` writes learnings that the next `/ce-plan` reads as grounding. Brainstorms sharpen plans, plans inform future plans, reviews catch more issues, patterns get documented. That return arrow is the whole point.
 
 <img src="assets/demo/compound-loop.gif" alt="A ce-compound run writes a learning about an env-var trap; 18 days later, on unrelated work, a ce-plan run finds that learning and carries its constraints into the new plan" width="100%">
 
@@ -158,10 +159,10 @@ After installing, run `/ce-setup` in any project. It reports optional tool capab
 /ce-brainstorm make background job retries safer
 /ce-plan
 /ce-work
-/ce-simplify-code
-/ce-code-review
 /ce-compound
 ```
+
+`/ce-work` simplifies and reviews its own diff before opening the PR, so there is no separate simplify or review step. Run `/ce-simplify-code` or `/ce-code-review` on their own for code that did not come through `/ce-work`.
 
 **Autonomous** -- hand off a feature and let the agent run the whole pipeline:
 
@@ -180,9 +181,9 @@ Starting from a bug instead of a feature? Use [`/ce-debug`](docs/guides/ce-debug
 
 | Group | Skills | What it covers |
 |-------|--------|----------------|
-| [Core loop](docs/guides/README.md#the-core-loop) | `ce-brainstorm` `ce-plan` `ce-work` `ce-simplify-code` `ce-code-review` `ce-compound` | The six steps of every iteration |
+| [Core loop](docs/guides/README.md#the-core-loop) | `ce-brainstorm` `ce-plan` `ce-work` `ce-compound` | The four steps of every iteration |
 | [Around the loop](docs/guides/README.md#around-the-loop) | `ce-strategy` `ce-product-pulse` `ce-sweep` `ce-retro` `ce-compound-refresh` | Anchors and feeds that keep the loop grounded |
-| [On demand](docs/guides/README.md#on-demand) | `ce-ideate` `ce-bakeoff` `ce-pov` `ce-debug` `ce-explain` `ce-doc-review` `ce-optimize` `ce-prototype` | Reached for when a specific need arises |
+| [On demand](docs/guides/README.md#on-demand) | `ce-ideate` `ce-bakeoff` `ce-pov` `ce-debug` `ce-explain` `ce-simplify-code` `ce-code-review` `ce-doc-review` `ce-optimize` `ce-prototype` | Reached for when a specific need arises |
 | [Git workflow](docs/guides/README.md#git-workflow) | `ce-commit` `ce-commit-push-pr` `ce-babysit-pr` `ce-resolve-pr-feedback` `ce-worktree` | Committing, shipping, and shepherding PRs |
 | [Autonomous](docs/guides/README.md#autonomous-pipeline) | `lfg` | The whole pipeline, hands-off |
 | [Testing & design](docs/guides/README.md#frontend-design) | `ce-test-browser` `ce-test-xcode` `ce-polish` `ce-dogfood` | Verifying and polishing what you built |
@@ -381,15 +382,15 @@ omp plugin link "$PWD"
 
 Run `/reload-plugins` or start a new omp session after installing so the skills load. omp's native deterministic command is `/skill:<name>` (for example, `/skill:ce-plan`); ordinary `/skill-name` prompts can also model-route to visible skills, but manual-only or hidden skills require the native form. See [`docs/specs/omp.md`](docs/specs/omp.md) for details.
 
-### Antigravity CLI (`agy`)
+### Antigravity (App, CLI, and IDE)
 
-Google has replaced the consumer Gemini CLI with [Antigravity CLI](https://antigravity.google) (`agy`), which still runs on Gemini models. Install Compound Engineering directly from GitHub — no clone step required:
+Install Compound Engineering directly from GitHub with [Antigravity CLI](https://antigravity.google) (`agy`) — no clone step required:
 
 ```bash
 agy plugin install https://github.com/EveryInc/compound-engineering-plugin
 ```
 
-Verify with `agy plugin list`. The repository root is the plugin package (`plugin.json` plus `skills/`).
+Verify with `agy plugin list`. Antigravity reads `.antigravity-plugin/plugin.json` alongside root `skills/` and stages the plugin into `~/.gemini/config/plugins/compound-engineering/`, which automatically syncs across the Antigravity App, CLI, and IDE.
 
 For a local checkout or pinned release:
 
@@ -398,7 +399,7 @@ git clone https://github.com/EveryInc/compound-engineering-plugin
 agy plugin install ./compound-engineering-plugin
 ```
 
-The bundled `.agy/` directory remains a compatibility entry point (`agy plugin install ./compound-engineering-plugin/.agy`). `agy` also loads `GEMINI.md` workspace context from the checkout.
+The bundled `.agy/` directory remains a compatibility entry point (`agy plugin install ./compound-engineering-plugin/.agy`). For workspace-scoped installs in the Antigravity App or IDE, place the plugin directory under `.agents/plugins/`.
 
 See [`.agy/INSTALL.md`](.agy/INSTALL.md) for pinning, local development, uninstall, and legacy Gemini import.
 
@@ -456,3 +457,5 @@ Open an issue or send a PR, and we'll fold in what moves the plugin in the right
 ## License
 
 [MIT](LICENSE)
+
+[![Every Frontier. Made by Every's Frontier team. Subscribe to Every](https://frontier.every.to/badge/strip.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_footer)
