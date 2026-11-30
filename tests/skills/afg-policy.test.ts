@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, World } from "../helpers/afg-world"
 
@@ -85,6 +86,24 @@ describe("lease and caps", () => {
     expect(w.run(["heartbeat", "--token", w.token]).json.error).toContain("lease-lost")
     // Forgetting the token is not losing the lease.
     expect(w.run(["heartbeat"]).json.error).toContain("token-missing")
+  })
+
+  test("the ledger keeps a hash of the token, and a run already recorded with a plain one changes nothing", () => {
+    const w = new World().begin()
+    const ledger = path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+    const run = JSON.parse(readFileSync(ledger, "utf8"))
+    expect(run).toEqual({ event: "run", at: run.at, token_hash: createHash("sha256").update(w.token).digest("hex").slice(0, 12), reclaimed: false, under_allowance: false })
+    // The hash is not the token.
+    expect(w.run(["heartbeat", "--token", run.token_hash]).json.error).toContain("lease-lost")
+    const old = "0123456789abcdef"
+    appendFileSync(ledger, JSON.stringify({ event: "run", at: run.at, token: old, reclaimed: true, under_allowance: true }) + "\n")
+    expect(w.run(["heartbeat", "--token", old]).json.error).toContain("lease-lost")
+    const d = w.run(["digest", "--full"]).json
+    expect(d.run).toEqual([{ at: run.at, reclaimed: false, under_allowance: false }, { at: run.at, reclaimed: true, under_allowance: true }])
+    // What the older row says about its allowance still decides.
+    expect(w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"]).json.reasons).toEqual(["allowance-missing"])
+    expect(w.run(["end", "--token", w.token]).json).toEqual({ ended: true })
+    expect(w.run(["begin"]).json.mode).toBe("act")
   })
 
   test("corrupt state denies rather than starting a second run", () => {

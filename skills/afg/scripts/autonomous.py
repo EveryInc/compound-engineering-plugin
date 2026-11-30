@@ -1572,7 +1572,7 @@ def cmd_begin(a, repo):
             reclaimed = True
         token = secrets.token_hex(8)
         settle(repo, ledger(repo))
-        append(repo, "run", token=token, reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
+        append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
                            "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
     for block in git("worktree", "list", "--porcelain").stdout.split("\n\n"):
@@ -2750,7 +2750,7 @@ def cmd_digest(a, repo):
     out = {k: of(k) for k in ("rejected", "close", "update", "answer", "drop")}
     # A few facts each, because every landing is printed, with the start of the hash, which `drop --landed` takes.
     out["land"] = of("land") if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in of("land")]
-    # A run's token lets whoever reads it act as that run.
+    # Ledgers from before the hash hold a run's token, which lets whoever reads it act as that run.
     out["run"] = [brief(r, "at", "reclaimed", "under_allowance") for r in of("run")]
     out["job"] = [brief(r, "at", "job", "motion", "what", "origin") for r in of("job")]
     skills = {r["job"]: r["via"] for r in of("adopt") if r.get("via")}
