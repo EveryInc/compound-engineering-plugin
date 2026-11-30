@@ -29,7 +29,12 @@ function park(w: World, item: string, until: string, needs = "later") {
 /** What waits, by observe and by the board. */
 function waits(w: World, item: string) {
   const o = w.run(["observe"]).json
-  if (item.startsWith("pr:")) return o.prs.find((p: any) => `pr:${p.number}` === item).waiting === true
+  if (item.startsWith("pr:")) {
+    const p = o.prs.find((x: any) => `pr:${x.number}` === item)
+    // One that is due says neither.
+    expect(p.parked).toBe(p.waiting === true)
+    return p.waiting === true
+  }
   const seen = o.parked_other.find((r: any) => r.item === item).waiting === true
   const r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: path.join(w.root, "ce") }, encoding: "utf8" })
   const b = JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0].items.find((i: any) => i.id === item)

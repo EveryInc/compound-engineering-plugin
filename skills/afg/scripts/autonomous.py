@@ -1794,7 +1794,8 @@ def cmd_observe(a, repo):
     for p in prs:
         p["parked"] = is_parked(f"pr:{p['number']}", p["updatedAt"])
         if f"pr:{p['number']}" in waits:
-            p["waiting"] = True
+            # Both words mean skip it; one without the other reads as a fault.
+            p["parked"] = p["waiting"] = True
         p["job"] = next((r["job"] for r in reversed(adopted(rows, p["number"]))), None)
         try:
             p["handling"], error = handling(repo, policy, rows, p), None
