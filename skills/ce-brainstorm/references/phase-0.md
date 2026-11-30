@@ -49,9 +49,11 @@ Keep the interaction brief. Confirm understanding and present concise next-step 
 
 #### 0.3 Assess Scope
 
-**Which problem is meant.** Read the request against what a light repo scan turns up. When it fits more than one distinct problem and only one is meant, the whole run can go to the wrong one: its questions, approaches, and requirements. Several outcomes the user wants together are not this case; the coherent-work gate below handles them. Before going further, state the two or three likeliest readings, each with the sign in the request or the repo that points to it. Then say which reading you will proceed on and why. Ask the user to choose instead, as your first question, only when a user is present to answer and nothing in the request or the repo favors one reading. With no user present, do not ask: proceed on the likeliest reading and record it, with the readings set aside, as an assumption in the result. Skip this when the request has one plausible reading, or when the work is small enough that every reading leads to about the same result.
+**Which problem is meant.** Read the request against what a light repo scan turns up. A request may fit more than one distinct problem when only one is meant. Then the run's questions, approaches, and requirements can all go to the wrong problem. This check does not apply when the request has one plausible reading, or when every reading would lead to about the same small piece of work. It also does not cover several outcomes the user wants together; the coherent-work gate below handles those.
 
-Then classify the work, for the reading you chose:
+When the check applies, state the two or three likeliest readings before going further, each with the sign in the request or the repo that points to it. Then say which reading you will proceed on and why. Ask the user to pick a reading only when a user is present to answer and nothing in the request or the repo favors one; make that your first question. With no user present, do not ask. Proceed on the likeliest reading, and record it, together with the readings you did not choose, as an assumption in whatever this run writes or returns.
+
+Then use the request, the light repo scan, and the chosen reading, if there was a choice, to classify the work:
 - **Lightweight** - small, well-bounded, low ambiguity
 - **Standard** - normal feature or bounded refactor with some decisions to make
 - **Deep** - cross-cutting, strategic, or highly ambiguous
