@@ -146,5 +146,4 @@ An agent answers what it is asked. A user who says "make the pattern resize to t
 
 - U1-U3 landed in one PR, with the eval results and the brainstorm-over-ideate rationale in the PR body.
 - All checks in the Verification Contract pass.
-- No mention of any outside project or person as inspiration anywhere in the change.
 - No experimental or abandoned prose left in the diff.
