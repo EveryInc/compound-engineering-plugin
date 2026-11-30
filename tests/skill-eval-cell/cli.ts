@@ -12,9 +12,6 @@ export type FlagSpec = { values: readonly string[]; booleans: readonly string[] 
 
 const ALWAYS_ACCEPTED = ["--", "--help", "-h"]
 
-// `arg` and `flag` only look up names they are asked for, so anything else on the
-// command line is silently dropped: `"--ref <sha>"` as one token once ran the pre
-// arm on the current worktree. Refuse every argument a script does not read.
 export function argErrors(args: readonly string[], spec: FlagSpec): string[] {
   const errors: string[] = []
   for (let i = 0; i < args.length; i++) {
@@ -29,7 +26,6 @@ export function argErrors(args: readonly string[], spec: FlagSpec): string[] {
   return errors
 }
 
-/** Print usage and exit 0 on --help, or exit 2 with the errors and usage on a bad command line. */
 export function checkArgs(spec: FlagSpec, usage: string): void {
   if (flag("--help") || flag("-h")) {
     console.log(usage)
