@@ -38,7 +38,7 @@ Each entry teaches its concept to a reader with no access to anything else: no c
 - Links to PRs, issues, channels, or roadmap milestones
 - Version-specific claims ("currently uses X; migrating to Y")
 
-Cross-references between entries within `CONCEPTS.md` are fine — they resolve internally. General programming vocabulary (caches, queues, jobs, sessions) and everyday domain English need no redefinition either. But if an entry leans on another *project-specific* term to make sense, that term must be defined here too — an undefined project-specific sibling is itself a candidate to add.
+Cross-references between entries within `CONCEPTS.md` are fine — they resolve internally (see "Per entry" for how to write them). General programming vocabulary (caches, queues, jobs, sessions) and everyday domain English need no redefinition either. But if an entry leans on another *project-specific* term to make sense, that term must be defined here too — an undefined project-specific sibling is itself a candidate to add.
 
 ## What earns a slot — and what keeps one
 
@@ -52,17 +52,17 @@ Removing an entry acts only on positive contrary evidence, and uncertainty leave
 
 ## The coherence neighborhood
 
-The neighborhood of an entry is its cluster siblings plus the terms it cross-references or that reference it. It bounds a capture-time pass: act only on evidence already in hand, never audit the whole file, and flag for a refresh anything whose judgment would need investigation this run did not do.
+The neighborhood of an entry is its cluster siblings plus the terms it cross-references (its bolded terms) or that reference it. It bounds a capture-time pass: act only on evidence already in hand, never audit the whole file, and flag for a refresh anything whose judgment would need investigation this run did not do.
 
 ## Per entry
 
 The definition is one sentence: what the term means in this domain, and what makes it distinct from neighbors. A term with non-obvious behavioral rules (lifecycle, cancellation semantics, ownership invariants) earns a second paragraph for those rules, never for elaborating the definition itself.
 
+An entry carries its own relationships. When a term depends on, owns, or is counted against another defined term, its definition or rules paragraph says how, and bolds that term the first time the entry names it: "Invoice: A request for payment for an **Order**, sent to its **Customer** after delivery." Bold only terms this file defines. The bold marks the link; the sentence must state the relationship, so a list of bolded names is not enough. A reader who lands on one entry should learn how it connects to its neighbors without reading anything else.
+
 When dropped synonyms exist, list them as an aliases line directly under the definition: *Avoid: Booking, appointment*. Entities typically need more depth than value types; status concepts may need transition notes.
 
-## Relationships (optional)
-
-When relationships between entries carry meaning a reader needs (ownership, cardinality, lifecycle dependencies that span entries), capture them in a `## Relationships` section near the top of the file or its cluster. Skip it when entries stand on their own without structural context. Relationships are a lift for domains where structure is part of what makes terms meaningful, not a routine section.
+Do not add a separate `## Relationships` section. Every relationship has an entry at each end, so it always has a home in a definition, and a statement kept apart from both entries drifts from them and is missed by a reader who lands on either one. A file that already has such a section stays valid: leave it in place, and write the relationships of any entry you add or refine into that entry.
 
 ## Organization
 
@@ -82,19 +82,19 @@ One line per concept the project no longer has and nothing replaced: what the te
 ## Booking
 
 ### Reservation
-A future commitment to seat a Party at a specified date and time.
+A future commitment to seat one **Party** at a specified date and time, which holds that Party but gets a **Table** only through a **Seating** once the Party arrives.
 *Avoid:* Booking, appointment
 
-A Reservation owns its Party but does not own a Table — Tables are acquired only when the Party arrives, through a Seating. Lifecycle: Booked, Seated, Completed, No-Show. Cancellation before a Seating is non-destructive; cancellation after a Seating is recorded as a No-Show.
+Lifecycle: Booked, Seated, Completed, No-Show. Cancellation before a Seating is non-destructive; cancellation after a Seating is recorded as a No-Show.
 
 ### Party
-The guests committed to a Reservation. Each Reservation has exactly one Party. Party size is the count promised at booking, not the count who arrive.
+The guests committed to exactly one **Reservation**, sized by the count promised at booking rather than the count who arrive.
 
 ### Table
-A physical seating unit with fixed capacity. Tables are shared resources — they do not belong to Reservations and are allocated only on the day-of through Seatings.
+A physical seating unit with fixed capacity, shared across **Reservations** rather than owned by one, and given to a **Party** only on the day through a **Seating**.
 
 ### Seating
-The act of placing a Party at a Table once the Party arrives. A Reservation has at most one Seating; a Table accumulates many Seatings across its lifetime.
+The placement of an arrived **Party** at a **Table**; each **Reservation** has at most one Seating, while a Table accumulates many across its lifetime.
 ```
 
 ## Vocabulary capture during a refresh
