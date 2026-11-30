@@ -29,4 +29,4 @@ For each resolved term: if missing, add it; if present but new precision surface
 
 **Domain entities, named processes, and status concepts with project-specific meaning only.** Not file paths, class names, function signatures, or implementation decisions — `CONCEPTS.md` is a glossary, not a spec or catch-all.
 
-Follow the format set by existing entries. When the term depends on, owns, or is counted against a term the file already defines, its definition says how and bolds that term; put the relationship in the entry, not in a separate relationships section. Apply edits silently. (If Phase 3 skipped the doc, still run this against the resolved dialogue.)
+Follow the format set by existing entries. When the new entry relates to a term the file already defines (one owns, contains, limits, or depends on the other), its definition or rules paragraph says how and bolds that term, even if older entries are not bolded. Put the relationship in the entry, not in a relationships section; leave any existing relationships section as it is. Apply edits silently. (If Phase 3 skipped the doc, still run this against the resolved dialogue.)
