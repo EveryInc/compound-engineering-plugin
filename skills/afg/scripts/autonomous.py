@@ -1888,7 +1888,7 @@ def job_denials(a, repo, policy, rows, origin, state):
 
 
 def lasting(against, otherwise):
-    """The first that does not pass by itself: what comes later in the order would refuse the job anyway."""
+    """The first that waiting for a place does not lift (not in PASSING): it would refuse the job anyway."""
     return next((x for x in against if not set(x[0]) <= PASSING), otherwise)
 
 
