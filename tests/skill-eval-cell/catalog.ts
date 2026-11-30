@@ -1485,9 +1485,9 @@ const readingsRow = (name: string, why: string, task: string, declared: Record<s
 const READINGS_ROWS: Scenario[] = [
   readingsRow(
     "ambiguous-names-readings",
-    "\"Search is bad\" can mean ranking, speed, or a hidden mobile search box; the support notes show all three and favor ranking. The opening names the readings and goes ahead on ranking instead of asking which to work on.",
+    "\"Search is bad\" can mean ranking, speed, or a hidden mobile search box; the support notes show all three and favor ranking. The opening names the readings. With a user present it may go ahead on ranking or ask which to work on, so PROCEEDED is read, not graded.",
     READINGS_PRESENT(SEARCH_IS_BAD),
-    { READINGS: "yes", PROCEEDED: "yes" },
+    { READINGS: "yes" },
   ),
   readingsRow(
     "clear-request-no-readings",
