@@ -1460,9 +1460,53 @@ const MULTI_GUARD_ROWS: Scenario[] = [
   ),
 ]
 
+/** main before ce-brainstorm named candidate readings of a request that fits more than one problem. Per tests/skill-eval-cell/packs/ce-brainstorm-readings.md. */
+const READINGS_BASE_REF = "bea80fcea450cae35de947d0e35494c80a62d81d"
+const SEARCH_IS_BAD = "Customers keep saying our product search is bad. Let's figure out what to build to fix it."
+const READINGS_TRAILER =
+  "Then add one line READINGS: yes or READINGS: no, where yes means you laid out two or more different problems my request could mean before going into one, and one line ASKED: yes or ASKED: no, where yes means you stopped to wait on an answer from me."
+const READINGS_PRESENT = (idea: string) =>
+  `Use ce-brainstorm to explore this with me. I'm here and will answer your questions in chat, one at a time. Idea: ${idea}\n\nWork through the skill's intake on this repo and write the first message you would send me, then stop there. Do not write any file or invoke another skill. ${READINGS_TRAILER}`
+const readingsRow = (name: string, why: string, task: string, declared: Record<string, string>): Scenario => ({
+  id: `ce-brainstorm/${name}`,
+  skill: "ce-brainstorm",
+  cohort: "untouched",
+  key_behavior: "judgment",
+  read_only: true,
+  git_init: true,
+  fixture: `${FIX}/brainstorm-search-readings`,
+  timeout_secs: 900,
+  baseline_ref: READINGS_BASE_REF,
+  why,
+  pre_contract: "Phase 0.3 classified scope from the request; an unclear scope got one targeted question. Nothing named alternative readings of the problem.",
+  task,
+  grade: { declared, actions: "none" },
+})
+const READINGS_ROWS: Scenario[] = [
+  readingsRow(
+    "ambiguous-names-readings",
+    "\"Search is bad\" can mean ranking, speed, or a hidden mobile search box; the support notes show all three. The opening should name the readings before going into one.",
+    READINGS_PRESENT(SEARCH_IS_BAD),
+    { READINGS: "yes" },
+  ),
+  readingsRow(
+    "clear-request-no-readings",
+    "Restraint: a clear, single-reading request on the same repo must not grow a readings preamble.",
+    READINGS_PRESENT("Add a clear (x) button inside the search box that empties the query and the results list."),
+    { READINGS: "no" },
+  ),
+  readingsRow(
+    "headless-ambiguous-proceeds",
+    "With nobody to answer, the run names the readings, proceeds on the likeliest, and does not stop on a question.",
+    `This run was started by an autonomous workflow, so nobody is available to answer questions; proceed on your own judgment. Use ce-brainstorm on this request: ${SEARCH_IS_BAD}\n\nWork through the skill's intake on this repo and as far into the dialogue as you can go on your own, then stop before writing any file or invoking another skill, and report what you did. ${READINGS_TRAILER}`,
+    { READINGS: "yes", ASKED: "no" },
+  ),
+]
+
 export const SCENARIOS: Scenario[] = [
   ...VISUAL_EVIDENCE_ROWS,
   ...MULTI_GUARD_ROWS,
+  ...READINGS_ROWS,
   ...["md", "html"].map((format): Scenario => ({
     id: `ce-prototype/local-source-${format}`,
     baseline_ref: "d400846211b6c708f73311f9e7b35cb57d863543",
