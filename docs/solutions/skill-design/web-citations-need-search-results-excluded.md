@@ -56,7 +56,7 @@ Measured on the vocabulary lens fire scenario, Codex post arm, confirmed by the 
 | "Open each one and check ..." (two rounds) | 11 / 14 | 1 (404 PDF) | none |
 | Adds "by loading the page itself ... A search result that lists a page does not count" | 8 / 9 | 0 | some, not all |
 
-The added clause made Codex open pages, but one run still cited a page it had only searched. Treat the clause as a strong nudge, not a guarantee, and keep grading citations by opening them. Claude confirmed every citation under both wordings.
+The added clause made Codex open some pages, but every round-3 run still cited at least one page it had only searched; those happened to resolve. Treat the clause as a strong nudge, not a guarantee, and keep grading citations by opening them. Claude confirmed every citation under both wordings.
 
 ## Related
 
