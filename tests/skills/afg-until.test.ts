@@ -204,7 +204,9 @@ test("the board fetches nothing, and says which main it used", () => {
   const w = world()
   park(w, "idea:a", `date:${day(3)}`)
   const old = w.git(w.repo, "rev-parse", "origin/main")
-  w.git(w.repo, "push", "-q", path.join(w.root, "origin.git"), "pr7:refs/heads/main")
+  // Moved from the other side: a push by path also moves origin/main here on some git versions.
+  w.git(path.join(w.root, "origin.git"), "fetch", "-q", w.repo, "+pr7:refs/heads/main")
+  expect(w.git(path.join(w.root, "origin.git"), "rev-parse", "main")).not.toBe(old)
   expect(w.git(w.repo, "rev-parse", "origin/main")).toBe(old)
   spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: path.join(w.root, "ce") } })
   expect(w.git(w.repo, "rev-parse", "origin/main")).toBe(old)
