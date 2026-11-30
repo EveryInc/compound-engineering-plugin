@@ -625,25 +625,25 @@ describe("guards", () => {
   })
 })
 
-test.each([
-  ["stack", [], ["lfg"]],
-  ["stack", ["ce-optimize"], ["lfg"]],
-  ["stack", ["lfg"], null],
-  ["climb", ["ce-optimize"], null],
-  ["climb", ["ce-work", "ce-simplify-code"], ["ce-optimize", "lfg"]],
+test.each<[string, string[], string[] | null, string[]]>([
+  ["stack", [], ["lfg"], []],
+  ["stack", ["ce-optimize"], ["lfg"], []],
+  ["stack", ["lfg"], null, ["lfg"]],
+  ["climb", ["ce-optimize"], null, ["ce-optimize"]],
+  ["climb", ["ce-work", "ce-simplify-code"], ["ce-optimize", "lfg"], []],
   // The plugin's own name for a callee is that callee. Nothing else is.
   ["stack", ["compound-engineering:lfg", "compound-engineering:ce-work"], null, ["compound-engineering:ce-work", "lfg"]],
   ["stack", ["compound-engineering:lfg", "lfg"], null, ["lfg"]],
   ["climb", ["compound-engineering:ce-optimize"], null, ["ce-optimize"]],
-  ["stack", ["compound-engineering:ce-optimize"], ["lfg"]],
-  ["stack", ["compound-engineering:ce-work"], ["lfg"]],
-  ["stack", ["compound-engineering:"], ["lfg"]],
-  ["stack", ["compound-engineering:compound-engineering:lfg"], ["lfg"]],
-  ["stack", ["compound-engineering:lfg "], ["lfg"]],
-  ["stack", ["Compound-Engineering:lfg"], ["lfg"]],
-  ["stack", ["other:lfg"], ["lfg"]],
-  ["stack", ["my-compound-engineering:lfg"], ["lfg"]],
-])("a %s job built through %p", (motion, via, callees, recorded = via) => {
+  ["stack", ["compound-engineering:ce-optimize"], ["lfg"], []],
+  ["stack", ["compound-engineering:ce-work"], ["lfg"], []],
+  ["stack", ["compound-engineering:"], ["lfg"], []],
+  ["stack", ["compound-engineering:compound-engineering:lfg"], ["lfg"], []],
+  ["stack", ["compound-engineering:lfg "], ["lfg"], []],
+  ["stack", ["Compound-Engineering:lfg"], ["lfg"], []],
+  ["stack", ["other:lfg"], ["lfg"], []],
+  ["stack", ["my-compound-engineering:lfg"], ["lfg"], []],
+])("a %s job built through %p", (motion, via, callees, recorded) => {
   const w = new World(HANDS_OFF + "autonomous_motions: [stack, climb]\n").begin()
   w.noVia = true
   const job = w.run(["job", "--token", w.token, "--motion", motion as string, "--what", "x", "--opens-pr"]).json.job
