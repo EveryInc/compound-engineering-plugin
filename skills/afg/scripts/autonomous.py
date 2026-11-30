@@ -2005,7 +2005,9 @@ def unpublished(repo, sha):
 def cmd_adopt(a, repo):
     """Record exactly what a worker produced for a job."""
     if a.sha:
-        if not SHA.match(a.sha) or not local_commits_own(repo, a.sha, tended(repo, a.sha, job_of(ledger(repo), a.job))):
+        if not SHA.match(a.sha):
+            return deny("sha-invalid")
+        if not local_commits_own(repo, a.sha, tended(repo, a.sha, job_of(ledger(repo), a.job))):
             return deny("author-not-trusted")
         job = job_of(ledger(repo), a.job)
         if repo.upstream and job and job["motion"] == "tend":

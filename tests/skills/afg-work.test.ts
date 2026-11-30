@@ -847,6 +847,24 @@ describe("direct landing", () => {
     expect(w.run(["direct", "--token", w.token, "--sha", head, "--job", job]).json.reasons).toEqual(["author-not-trusted"])
   })
 
+  test.each([
+    ["shortened", (s) => s.slice(0, 12)],
+    ["in capitals", (s) => s.toUpperCase()],
+    ["named by its branch", () => "work"],
+  ] as [string, (s: string) => string][])("a commit %s is refused as no commit hash, and nothing is recorded", (_n, as) => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"]).json.job
+    w.git(w.repo, "checkout", "-q", "-b", "work", "origin/main")
+    w.write("app.rb", "two\n")
+    const sha = w.commit("work", ["app.rb"])
+    const ledger = path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+    const before = readFileSync(ledger, "utf8")
+    const refused = { code: 1, json: { allowed: false, reasons: ["sha-invalid"] } }
+    expect(w.run(["test", "--token", w.token, "--sha", as(sha)])).toEqual(refused)
+    expect(w.run(["adopt", "--token", w.token, "--job", job, "--sha", as(sha)])).toEqual(refused)
+    expect(readFileSync(ledger, "utf8")).toBe(before)
+  })
+
   test("a dry run says what would refuse the commit later, and an own commit that is not adopted is called that", () => {
     const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n")
     const d = direct(w)
