@@ -23,7 +23,7 @@ Show the lens in your first reply, before any question. It is not an offer and a
 
 ## Citations
 
-Cite only links you opened in this run. Open each one and check that the page is the project, paper, or system you named. When a link does not open, or the page is something else, remove that example and its link without comment; another example you can confirm may take its place. When none can be confirmed, the term stands without an example. When no web tool is reachable, cite nothing and say once that the examples could not be checked.
+Cite only links you opened in this run. Open each one by loading the page itself, and check that it is the project, paper, or system you named. A search result that lists a page does not count as opening it. When a link does not open, or the page is something else, remove that example and its link without comment; another example you can confirm may take its place. When none can be confirmed, the term stands without an example. When no web tool is reachable, cite nothing and say once that the examples could not be checked.
 
 This rule covers the lens's citations. The blindspot map handles its own unchecked items as `references/blindspot-pass.md` says.
 
