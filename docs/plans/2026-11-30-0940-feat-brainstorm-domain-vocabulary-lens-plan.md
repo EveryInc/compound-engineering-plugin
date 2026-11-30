@@ -45,7 +45,7 @@ An agent answers what it is asked. A user who says "make the pattern resize to t
 
 **Flow and landing**
 
-- R6. The lens is not a blocking offer. It is shown in chat before the first substantive question about what is being built. On a run with no user present it still runs. When the blindspot pass also fires, the lens comes first and the blindspot offer stays the only question. When the lens shows the work is larger than its tier, the tier may rise, never fall.
+- R6. The lens is not a blocking offer. It is shown in the first reply, before any question. On a run with no user present it still runs. When the blindspot pass also fires, the lens comes first and the blindspot offer stays the only question. When the lens shows the work is larger than its tier, the tier may rise, never fall.
 - R7. When `CONCEPTS.md` defines the concept under a project label, the lens shows both names, and written requirements use the project label. A term the user rejects as not what they mean is dropped. Confirmed links that shaped a requirement go in the Product Contract's Sources section.
 
 ### Key Decisions
@@ -73,7 +73,7 @@ An agent answers what it is asked. A user who says "make the pattern resize to t
 ### Key Technical Decisions
 
 - KTD1. **One new reference, `skills/ce-brainstorm/references/domain-vocabulary.md`, owns the lens.** SKILL.md has about 250 bytes of headroom, and the lens content runs about 3 KB. The reference states the condition, the output, the citation rule, and how it meets the blindspot pass and `CONCEPTS.md`.
-- KTD2. **Trigger lives in `phase-0.md` 0.3 as a vocabulary tripwire beside the unfamiliarity tripwire; the run point lives in `dialogue.md` 1.3, after the visual-probe paragraph.** This mirrors how the other tripwires load their references at 0.3 and act in 1.3. Placing it in 1.3, not 1.1, keeps it on the Phase 0.2 already-clear path, which skips 1.1. Placing it after the visual-probe paragraph keeps that wording inside the first 3,000 characters that `tests/skills/ce-brainstorm-visual-probes.test.ts` inspects.
+- KTD2. **Trigger lives in `phase-0.md` 0.3 as a vocabulary tripwire beside the unfamiliarity tripwire, and it places the lens in the first reply, whichever phase that reply comes from; `dialogue.md` 1.3 carries a pointer after the visual-probe paragraph.** Keying on the first reply, not a phase, keeps the lens on the Phase 0.2 already-clear path, which can skip 1.1 and 1.3. The pointer's placement keeps the visual-probe wording inside the first 3,000 characters that `tests/skills/ce-brainstorm-visual-probes.test.ts` inspects.
 - KTD3. **SKILL.md changes at most one execution-table cell** to name the vocabulary tripwire beside the existing two, if bytes allow. No prose there is compressed to make room.
 - KTD4. **The trigger is written as the deciding property with one example shape under it, and the no-fire clause comes last.** Echo-matched phrases like "I don't know" belong to the blindspot trigger, not this one.
 - KTD5. **Validation is a hand-run, evaluator-owned pack, `tests/skill-eval-cell/packs/ce-brainstorm-domain-vocabulary.md`, run with `bun run test:skill-eval-cell`.** The pre arm uses `--ref origin/main` and the post arm uses the working tree, on Claude and Codex. Citation accuracy needs a grader that opens links, which the catalog's deterministic grades cannot do.
@@ -97,6 +97,7 @@ An agent answers what it is asked. A user who says "make the pattern resize to t
   2. Write the reference per KTD1 and KTD4: the condition and its no-fire side (R1, R2), the output shape (R3, R4), the citation rule (R5), timing and blindspot interplay (R6), and landing (R7).
   3. Add the vocabulary tripwire to 0.3 per KTD2.
   4. Add the 1.3 pointer per KTD2, saying an earlier read of the reference does not count as running the lens.
+  5. Open citations by loading the page itself; a search result that lists a page does not count (added after the eval showed Codex citing search results it never opened).
 - **Patterns to follow:** the Unfamiliarity tripwire paragraph in `phase-0.md`, `blindspot-pass.md`'s Trigger and "Building the map" sections.
 - **Test scenarios:** Test expectation: none for new unit tests -- the behavior is model-interpreted and is proved by U3; existing guards (`bun run test:skill-guards`, `tests/codex-skill-prompt-budget.test.ts`) must stay green.
 - **Verification:** guards pass; SKILL.md stays under 8,000 bytes.
