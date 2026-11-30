@@ -49,25 +49,23 @@ Keep the interaction brief. Confirm understanding and present concise next-step 
 
 #### 0.3 Assess Scope
 
-**Which problem is meant.** Read the request against what a light repo scan turns up. A request may fit more than one distinct problem when only one is meant. Then the run's questions, approaches, and requirements can all go to the wrong problem. This check does not apply when the request has one plausible reading, or when every reading would lead to about the same small piece of work. It also does not cover several outcomes the user wants together; the coherent-work gate below handles those.
-
-When the check applies, state the two or three likeliest readings before going further, each with the sign in the request or the repo that points to it. Then say which reading you will proceed on and why. Ask the user to pick a reading only when a user is present to answer and nothing in the request or the repo favors one; make that your first question. With no user present, do not ask. Proceed on the likeliest reading, and record it, together with the readings you did not choose, as an assumption in whatever this run writes or returns.
-
-Then use the request, the light repo scan, and the chosen reading, if there was a choice, to classify the work:
+Use the feature description plus a light repo scan to classify the work:
 - **Lightweight** - small, well-bounded, low ambiguity
 - **Standard** - normal feature or bounded refactor with some decisions to make
 - **Deep** - cross-cutting, strategic, or highly ambiguous
 
-If the size of the work is still unclear, ask one targeted question to settle it and then proceed; when it stays uncertain, take the heavier tier.
+If the size of the work is unclear, ask one targeted question to settle it and then proceed; when it stays uncertain, take the heavier tier.
 
 **Lightweight ends in chat.** The result is a paragraph in the synthesis: what is being built, the one or two decisions made, and where they go next (`ce-plan`'s prompt, the commit message). No file is written, and Phase 1.1's scout, Phase 2's approach generation, and Phase 2.6's verifier do not run. A file is written only when the dialogue produced a decision that a downstream consumer needs recorded under a stable ID, or when the user asks for one; then Phase 3 (write the plan) writes it from the dialogue's decisions, and the Ready for Planning Check covers what the dialogue established.
 
-**Coherent-work gate.** Before entering Phase 1, check whether the request contains more than one independently plannable product outcome: each has its own user value or acceptance boundary and could be delivered without completing the others. Shared actors, one end-to-end outcome, or coverage across named devices/providers do not by themselves justify a split.
+**Coherent-work gate.** Before entering Phase 1, read the request against what the repo scan turned up and check two things. First, whether the request contains more than one independently plannable product outcome: each has its own user value or acceptance boundary and could be delivered without completing the others. Shared actors, one end-to-end outcome, or coverage across named devices/providers do not by themselves justify a split. Second, whether the request fits more than one distinct problem when only one is meant. Then the run's questions, approaches, and requirements can all go to the wrong problem. A request with one plausible reading passes this second check, and so does one whose readings would all lead to about the same small piece of work.
 
-When this check finds multiple coherent areas:
+When the request fits several problems and only one is meant, state the two or three likeliest readings before going further, each with the sign in the request or the repo that points to it. Then say which reading you will proceed on and why. Ask the user to pick a reading only when a user is present to answer and nothing in the request or the repo favors one. With no user present, do not ask: proceed on the likeliest reading and record it, with the readings you did not choose, as an assumption in whatever this run writes or returns. Readings you did not choose are not surrounding work, so steps 3 to 5 below do not apply to them.
+
+When the request contains multiple coherent areas the user wants:
 
 1. Propose a plain-language breakdown and state only relationships supported now: which areas depend on or enable others, share a product rule, or can proceed independently.
-2. Ask which one area this brainstorm should own. If the user already chose one, carry it forward instead of asking again.
+2. Ask which one area this brainstorm should own. If the user already chose one, carry it forward instead of asking again. With no user present, do not ask: take the area the evidence favors and record that choice as an assumption.
 3. Treat that area as the sole source of Requirements, Flows, Acceptance Examples, and later Implementation Units. Other areas remain contextual candidates, not scope.
 4. Preserve the current broader understanding for Phase 3's **How This Work Fits Together** section. Mark tentative relationships as tentative; later brainstorms may revise, split, merge, or discard them.
 5. Carry the boundary into the Goal Capsule: name the current area in its objective and state that the surrounding areas are not active scope.
