@@ -25,6 +25,10 @@ A case a stated condition already covers is not a finding; answer it with the co
 - A contract that several paths depend on lives in a reference every one of those paths reads.
 - A blocking question offers at most three explicit options and no explicit "Other", because Codex's question tool renders no more and adds its own.
 
+## Cited sources
+
+- A rule that requires the agent to open or check a web page before citing it also says that a search result listing the page does not count as opening it. Without that clause Codex cites pages it only saw in search results, dead links included (`docs/solutions/skill-design/web-citations-need-search-results-excluded.md`).
+
 ## Handoffs
 
 - When a skill changes what it accepts, rejects, emits, or returns, every caller and callee changes in the same diff, or a parity test pins both sides. Each invocation of another skill says how control resumes.
