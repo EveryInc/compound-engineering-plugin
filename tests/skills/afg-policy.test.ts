@@ -122,6 +122,13 @@ describe("lease and caps", () => {
     expect(r.stderr).toContain("a".repeat(40))
   })
 
+  test("an error about a value does not print a token given as that value", () => {
+    const w = new World().begin()
+    const r = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x", "--origin", w.token])
+    expect(r).toMatchObject({ code: 3, json: { allowed: false, reasons: ["unreadable"] } })
+    expect(r.json.error === "Failure: origin must be internal, external, issue:N, pr:N or idea:SLUG, not '<token>'").toBe(true)
+  })
+
   test("the ledger keeps a hash of the token, and a run already recorded with a plain one changes nothing", () => {
     const w = new World().begin()
     const ledger = path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")

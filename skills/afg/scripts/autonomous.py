@@ -2795,12 +2795,17 @@ def open_repo(a):
     return repo, why
 
 
+def without_token(text):
+    """The text with nothing shaped like a run's token in it."""
+    # A longer run can hold the token with other text beside it. A whole commit hash is not one.
+    return re.sub(r"(?i)(?<![0-9a-f])(?![0-9a-f]{40}(?![0-9a-f]))[0-9a-f]{%d,}" % TOKEN_HEX, "<token>", text)
+
+
 class Parser(argparse.ArgumentParser):
-    """Every refusal of the arguments, with nothing shaped like a run's token in it. Subcommands inherit it."""
+    """Subcommands inherit it."""
 
     def error(self, message):
-        # A longer run can hold the token with other text beside it. A whole commit hash is not one.
-        super().error(re.sub(r"(?i)(?<![0-9a-f])(?![0-9a-f]{40}(?![0-9a-f]))[0-9a-f]{%d,}" % TOKEN_HEX, "<token>", message))
+        super().error(without_token(message))
 
 
 def main():
@@ -2916,7 +2921,7 @@ def main():
         repo, why = open_repo(a)
         return deny(*why) if why else a.fn(a, repo)
     except UNREADABLE as e:
-        return emit({"allowed": False, "reasons": ["unreadable"], "error": f"{type(e).__name__}: {e}"}, 3)
+        return emit({"allowed": False, "reasons": ["unreadable"], "error": without_token(f"{type(e).__name__}: {e}")}, 3)
 
 
 if __name__ == "__main__":
