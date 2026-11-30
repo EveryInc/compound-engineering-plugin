@@ -6,6 +6,10 @@ Mechanical contracts (frontmatter, paths, greppable invariants, parity, script b
 
 Any change to how a skill routes, what it loads and when, what it asks, when it stops, what it commits or publishes, or how it degrades — on any harness. A pure removal still needs one when a removed line had provenance you overrode. Skip for changes that cannot alter behavior (typo, path, formatting) and say so. When the eval is required but a capability it needs is unavailable — no fresh-context subagent, or one of the two hosts unreachable — record that as the exact skip reason (which capability, on which host) and finish; run the part that is available (a single-host eval is evidence, labeled as single-host). Convenience is not a capability gap.
 
+## Read-back before the eval
+
+Before paying for a behavioral eval of changed prose, check that agents read the text the way you meant it. Give several fresh agents, spread across the models and harnesses you have, the edited text and one realistic prompt, but not your intended reading. Ask each to say in its own words what it would do and why, then compare the answers with your intent. Common misreadings are a soft numeric target read as a hard cap, an offer read as a mandate, and a habit read as license to change things nobody asked about. When you find one, fix the prose and read it back again before running the eval. The read-back produces only the agents' own descriptions, not anything they did, so it never replaces the behavioral eval and never counts as one. In the PR, report the misreadings it caught separately from the eval results.
+
 ## How
 
 Inject the current on-disk skill (and any references the scenario needs) into a **fresh** agent, then grade what it does. Plugin skills cache at session start, so invoking the edited skill in the authoring session tests stale content — do not test through in-session Skill-tool or typed-agent dispatch, and do not edit the plugin cache.

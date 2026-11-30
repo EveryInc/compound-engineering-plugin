@@ -18,7 +18,7 @@ tags:
   - protocol
   - judgment
   - skill-eval
-last_updated: 2026-11-09
+last_updated: 2026-11-30
 ---
 
 # Portable Agent Skill Authoring
@@ -389,6 +389,8 @@ Prioritize:
 
 Do not imply a full model-by-harness suite for every edit. Choose fixtures tied to the biggest gotchas in the change.
 
+Check how changed prose reads before paying for a behavioral eval of it. Several fresh agents, spread across the available models and harnesses, each get the edited text and a realistic prompt, but not the author's intended reading, and say in their own words what they would do. Compare their answers with the intent. This catches misreadings early and cheaply: a soft numeric target read as a hard cap, an offer read as a mandate, a habit read as license to change things nobody asked about. Fix the prose and read it back again before running the eval. The read-back produces only the agents' descriptions, not their actions, so it does not replace a behavioral eval and does not count as one. `ce-skill-work`'s `references/evaluate.md` carries the procedure.
+
 Use fresh context for behavioral prose evaluation. Verify that every callable copy of each workflow skill matches the frozen source in the actual host workspace, including sibling skills reached through native invocation. Record the resolved paths and content hashes. A fresh session can still load an older project-local copy after reading an updated bundle; some harnesses also cache skills at session start. Keep historical source being reviewed separate from the workflow skills executing the review.
 
 For side-effecting skills, evaluate in layers:
@@ -465,6 +467,7 @@ Measure the outcome the skill exists to improve, not proxy volume:
 - [ ] Unproven enhancements are considerations.
 - [ ] The smallest supported change is preferred.
 - [ ] Mechanical contracts are tested deterministically.
+- [ ] Changed prose was read back by fresh agents on more than one model before the behavioral eval.
 - [ ] Targeted behavioral fixtures cover the biggest portability risks.
 - [ ] Both weaker-model insurance and strong-model regression are considered.
 
