@@ -72,4 +72,6 @@ On the fire request the pre-change skill grounds in the repo and asks about fit 
 
 **Shape.** Claude gives three to four ranked terms (made-to-measure, pattern grading, ease, parametric drafting) and two or three adjacent fields, each with what carries over and where it breaks. Codex gives two terms (made-to-measure, grading) and two adjacent fields. It never surfaced ease, the term that most changes what gets built after those two, and its analogies drift toward weaker parallels (eyewear, dental CAD). After v3, Codex opened some cited pages (shown as URL entries in its `web search` lines) but still cited one it had only searched. One Claude v2 run said it had no confirmed example for a term, which the lens says to omit without comment.
 
+**Antigravity and OpenCode** (v3 text, one cell per arm and scenario): the fire lens was present post and absent pre on both. Both nofire cells declined, and OpenCode said why: the request already uses the field's terms. Citations: Antigravity 5 / 5, OpenCode 5 / 5. OpenCode showed the fixture's project labels next to the field terms.
+
 **Not exercised.** No-web-tool degradation (both hosts had web access). Requirements written with the lens's terms, since cells stop before the first answer. The non-software route, where the lens does not run.
