@@ -49,12 +49,14 @@ Keep the interaction brief. Confirm understanding and present concise next-step 
 
 #### 0.3 Assess Scope
 
-Use the feature description plus a light repo scan to classify the work:
+**Which problem is meant.** Read the request against what a light repo scan turns up. When it fits more than one distinct problem and only one is meant, the whole run can go to the wrong one: its questions, approaches, and requirements. Several outcomes the user wants together are not this case; the coherent-work gate below handles them. Before going further, state the two or three likeliest readings, each with the sign in the request or the repo that points to it. Then say which reading you will proceed on and why. Ask the user to choose instead, as your first question, only when a user is present to answer and nothing in the request or the repo favors one reading. With no user present, do not ask: proceed on the likeliest reading and record it, with the readings set aside, as an assumption in the result. Skip this when the request has one plausible reading, or when the work is small enough that every reading leads to about the same result.
+
+Then classify the work, for the reading you chose:
 - **Lightweight** - small, well-bounded, low ambiguity
 - **Standard** - normal feature or bounded refactor with some decisions to make
 - **Deep** - cross-cutting, strategic, or highly ambiguous
 
-If the scope is unclear, ask one targeted question to disambiguate and then proceed; when it stays uncertain, take the heavier tier.
+If the size of the work is still unclear, ask one targeted question to settle it and then proceed; when it stays uncertain, take the heavier tier.
 
 **Lightweight ends in chat.** The result is a paragraph in the synthesis: what is being built, the one or two decisions made, and where they go next (`ce-plan`'s prompt, the commit message). No file is written, and Phase 1.1's scout, Phase 2's approach generation, and Phase 2.6's verifier do not run. A file is written only when the dialogue produced a decision that a downstream consumer needs recorded under a stable ID, or when the user asks for one; then Phase 3 (write the plan) writes it from the dialogue's decisions, and the Ready for Planning Check covers what the dialogue established.
 
