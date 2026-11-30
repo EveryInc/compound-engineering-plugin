@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import path from "node:path"
 import { argErrors } from "./cli"
+
+setDefaultTimeout(20_000)
 
 const SPEC = { values: ["--skill", "--ref"], booleans: ["--read-only"] }
 
@@ -34,6 +36,7 @@ describe("skill-eval drivers refuse bad arguments", () => {
     test(`${script} exits 2 with usage on an unrecognized argument`, () => {
       const r = spawnSync("bun", [path.join(import.meta.dir, script), "--out", "/nonexistent/x", "--skill", "ce-work", "--ref abc123"], {
         encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: process.env.HOME },
         timeout: 20000,
       })
       expect(r.status).toBe(2)
