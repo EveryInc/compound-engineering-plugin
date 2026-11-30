@@ -55,7 +55,6 @@ Phase 0 classifies domain, tier, and whether the request bundles several wanted 
 - KTD2. Default is proceed-and-say-why; ask only with a present user and no evidence favoring a reading; headless proceeds and records as an assumption. (session-settled: user-directed — chosen over always asking the user to pick: asking on every fork stalls runs and over-questions)
 - KTD3. Eval through catalog rows in `tests/skill-eval-cell/catalog.ts` with `baseline_ref` set to `bea80fcea450cae35de947d0e35494c80a62d81d` (main before this change) and `declared` grading (`READINGS`, `PROCEEDED`, `ASKED`), plus a pack doc in `tests/skill-eval-cell/packs/` recording hosts and results. Rows: ambiguous with a user present, clear request, ambiguous with nobody present.
 - KTD4. The SKILL.md Execution Flow row for Phase 0.1-0.4 names the new check in the gate's description, so the always-loaded body points to it (7,771 of 8,000 bytes).
-- KTD5. No mention of any outside project or person as inspiration anywhere. (session-settled: user-directed — chosen over attribution: the change stands on its own evidence)
 
 ### Assumptions
 
