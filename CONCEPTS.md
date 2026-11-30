@@ -54,6 +54,9 @@ The chained progression of Skills that carries a piece of work from strategy and
 ### Visual probe
 A disposable, display-only decision sketch used during brainstorming for one shape, layout, or relationship question. The user looks at it and answers in chat. It is not a prototype or a spec: a decision a rough sketch cannot settle — anything turning on real finish or motion — goes to an experience prototype instead.
 
+### Vocabulary lens
+A brainstorming step that gives the user the established terms of a field they described in everyday words, so they can ask an agent for the field's existing solutions by name. It runs only when the request shows that gap, never on every brainstorm. Each term carries its plain meaning, the words of the request it names, and a real example whose link was opened in that run. Two or three adjacent fields that solved the same problem under other names follow the terms. It asks nothing, unlike the offers made during brainstorming.
+
 ### Experience prototype
 A throwaway prototype of the product, built so a human can experience it — by driving it, or by seeing it at real finish — and decide how something should work, feel, or read before that choice is encoded in a plan and code. Modality, fidelity, and medium all follow one rule: do not fake the dimension being tested. Throwaway means unmaintained and unshipped rather than discarded — a scratch prototype is left in place as a best-effort reference for what gets built next, alongside the decisions, though an in-app overlay run is undone and leaves nothing behind. Distinct from a visual probe (rough, one decision) and from polish (a feature that already works). Isolated web runs may add live annotation; visual probes, overlays, and yielded media stay on chat.
 
