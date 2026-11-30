@@ -81,6 +81,8 @@ Product-tier triggers additional Phase 1.2 questions and additional Product Cont
 
 **Unfamiliarity tripwire.** If the user signals they lack working knowledge of the domain or the territory the topic touches — "I know nothing about X", "never touched the auth modules", "I don't know what's possible / what I should be asking" — read `references/blindspot-pass.md` now. Loading it here only prepares you; that reference decides when the offer is made (territory-scoped, before the first substantive question into the flagged territory), the shape of the map, and how mapped decisions re-enter the dialogue.
 
+**Vocabulary tripwire.** If the opening request describes what is being built in everyday words while its field has established names the request never uses, read `references/domain-vocabulary.md` now. That file decides whether the gap is really there; when it is, the lens goes in your first reply, before any question, whichever phase that reply comes from.
+
 #### 0.4 Surface the Workflow Spine
 
 For **Standard and Deep** scope, use the platform's task-tracking capability when available (`TaskCreate`/`TaskUpdate`/`TaskList` in Claude Code, `update_plan` in Codex, or the equivalent on other harnesses). Skip it entirely for Lightweight and on the Phase 0.1b non-software route. Create it here, not earlier — 0.1b and 0.1c exit before this point, and the tier is unknown until 0.3.
