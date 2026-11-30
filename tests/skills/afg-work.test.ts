@@ -428,6 +428,8 @@ print(json.dumps({"code": code, "json": json.loads(out.getvalue()), "slept": sle
     const r = wait(w, "pass", "True", args)
     expect(r.json.reasons).toEqual([reason])
     expect(r.slept).toEqual([])
+    // A repair is never refused for a busy machine, so without waiting it hears first that no place is free.
+    if (!args.includes("main-red")) expect(sim(w, ["job", "--token", w.token, ...args]).json.reasons).toEqual([reason])
   })
 
   test("reads the settings again, so what was turned off meanwhile does not start", () => {
@@ -503,13 +505,30 @@ print(json.dumps({"code": code, "json": json.loads(out.getvalue()), "slept": sle
     expect(w.run(["job", "--token", w.token, "--wait", seconds, ...PLAIN]).json.reasons).toEqual(["wait-invalid"])
   })
 
-  test("without it, a busy machine is named first and does not renew the lease", () => {
+  test.each<[string, string[], string]>([
+    ["nothing else against it", [], "machine-busy"],
+    ["no free place either", [], "machine-busy"],
+    ["a lasting refusal", ["--origin", "idea:x"], "origin-unknown"],
+  ])("without it, a busy machine with %s records nothing and does not renew the lease", (name, more, reason) => {
     const w = new World().begin()
+    if (name.startsWith("no free")) give(w, 0)
     const was = JSON.parse(readFileSync(state(w), "utf8"))
     writeFileSync(state(w), JSON.stringify({ ...was, at: "2020-01-01T00:00:00Z" }))
+    const ledger = readFileSync(store(w), "utf8")
     w.env.AFG_LOAD_LIMIT = "0"
-    expect(w.run(["job", "--token", w.token, ...PLAIN, "--origin", "idea:x"]).json.reasons).toEqual(["machine-busy"])
+    expect(w.run(["job", "--token", w.token, ...PLAIN, ...more]).json.reasons).toEqual([reason])
     expect(JSON.parse(readFileSync(state(w), "utf8")).at).toBe("2020-01-01T00:00:00Z")
+    expect(readFileSync(store(w), "utf8")).toBe(ledger)
+  })
+
+  test("without it, an open PR list that cannot be read leaves a busy machine as the answer", () => {
+    const w = new World(HANDS_OFF + "autonomous_open_pr_cap: 1\n").begin()
+    w.w.prs = null
+    w.save()
+    const job = () => w.run(["job", "--token", w.token, ...PLAIN, "--opens-pr"])
+    expect(job().code).toBe(3)
+    w.env.AFG_LOAD_LIMIT = "0"
+    expect(job()).toMatchObject({ code: 1, json: { reasons: ["machine-busy"] } })
   })
 
   test.each<[string, number | null, number, boolean]>([

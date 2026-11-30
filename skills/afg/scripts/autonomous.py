@@ -158,6 +158,10 @@ class Failure(Exception):
     pass
 
 
+# What a read raises when a fact is missing, malformed or out of reach.
+UNREADABLE = (Failure, OSError, KeyError, TypeError, ValueError, AttributeError)
+
+
 def emit(obj, code=0):
     sys.stdout.write(json.dumps(obj, indent=2, sort_keys=True) + "\n")
     return code
@@ -1845,7 +1849,7 @@ def open_own_prs(repo, rows):
 
 
 def job_denials(a, repo, policy, rows, origin, state):
-    """Inside locked(): every (reasons, facts) against this job now, in the order `job` asks."""
+    """Every (reasons, facts) against this job now, in the order `job` asks. It records nothing, but none means yes only inside locked()."""
     full, _ = place_reasons(repo, rows, a.motion)
     if "machine-busy" in full:
         yield ["machine-busy"], {}
@@ -1883,6 +1887,11 @@ def job_denials(a, repo, policy, rows, origin, state):
                 yield ["open-pr-cap"], {}
 
 
+def lasting(against, otherwise):
+    """The first that does not pass by itself: what comes later in the order would refuse the job anyway."""
+    return next((x for x in against if not set(x[0]) <= PASSING), otherwise)
+
+
 def start_job(a, repo):
     """(reasons, facts): the job when nothing is against it, recorded under the lock that the last check was made in."""
     policy = load_policy(repo)
@@ -1896,8 +1905,12 @@ def start_job(a, repo):
     trusted = origin_trusted(repo, policy, origin)
     state, _, _ = checks_at(repo, repo.tip())
     if not a.wait and machine_busy() and a.motion != "main-red":
-        # Asked before the lease, so asking again and again does not keep it.
-        return ["machine-busy"], {}
+        # Asked before the lease, so asking again and again does not keep it. Refused whatever this reads: only the reason can differ.
+        busy = ["machine-busy"], {}
+        try:
+            return lasting(job_denials(a, repo, policy, ledger(repo), origin, state), busy)
+        except UNREADABLE:
+            return busy
     with locked(repo):
         require_lease(repo, a.token)
         rows = ledger(repo)
@@ -1905,7 +1918,7 @@ def start_job(a, repo):
         first = next(against, None)
         if first and a.wait and set(first[0]) <= PASSING:
             # Nobody waits for a place that what comes later would refuse anyway.
-            first = next((x for x in against if not set(x[0]) <= PASSING), first)
+            first = lasting(against, first)
         if first:
             return first
         job = secrets.token_hex(6)
@@ -2891,7 +2904,7 @@ def main():
     try:
         repo, why = open_repo(a)
         return deny(*why) if why else a.fn(a, repo)
-    except (Failure, OSError, KeyError, TypeError, ValueError, AttributeError) as e:
+    except UNREADABLE as e:
         return emit({"allowed": False, "reasons": ["unreadable"], "error": f"{type(e).__name__}: {e}"}, 3)
 
 
