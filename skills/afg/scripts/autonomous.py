@@ -114,6 +114,7 @@ OK_CONCLUSIONS = {"success", "neutral", "skipped"}
 NOT_CI = {"issues", "issue_comment", "schedule", "workflow_dispatch", "discussion", "discussion_comment", "label",
           "milestone", "watch", "fork", "gollum", "public", "page_build", "pull_request_review_comment"}
 SHA = re.compile(r"^[0-9a-f]{40}$")
+TOKEN_HEX = 16
 
 # Changes a human always lands. Matched against old and new paths, lowercased.
 HARD_PATHS = [
@@ -1574,7 +1575,7 @@ def cmd_begin(a, repo):
                 return deny("locked", last_renewed=state["at"], expires=iso(parse_iso(state["at"]) + LEASE_TTL),
                             holder={"began": state.get("began"), "worktree": state.get("worktree")})
             reclaimed = True
-        token = secrets.token_hex(8)
+        token = secrets.token_hex(TOKEN_HEX // 2)
         settle(repo, ledger(repo))
         append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
@@ -2792,8 +2793,16 @@ def open_repo(a):
     return repo, why
 
 
+class Parser(argparse.ArgumentParser):
+    """Every refusal of the arguments, with nothing shaped like a run's token in it. Subcommands inherit it."""
+
+    def error(self, message):
+        # A longer run can hold the token with other text beside it. A whole commit hash is not one.
+        super().error(re.sub(r"(?i)(?<![0-9a-f])(?![0-9a-f]{40}(?![0-9a-f]))[0-9a-f]{%d,}" % TOKEN_HEX, "<token>", message))
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def add(name, fn, token=True, dry=False):

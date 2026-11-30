@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { cleanup, HANDS_OFF, ME, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -86,6 +86,40 @@ describe("lease and caps", () => {
     expect(w.run(["heartbeat", "--token", w.token]).json.error).toContain("lease-lost")
     // Forgetting the token is not losing the lease.
     expect(w.run(["heartbeat"]).json.error).toContain("token-missing")
+  })
+
+  // Each form is refused while it is parsed, before anything else is read.
+  test.each([
+    ["an option the command lacks", "autonomous.py", (t) => ["gate", "--token", t, "--pr", "7"]],
+    ["joined to that option", "autonomous.py", (t) => ["gate", `--token=${t}`, "--pr", "7"]],
+    ["an abbreviation", "autonomous.py", (t) => ["gate", "--tok", t, "--pr", "7"]],
+    ["a joined abbreviation", "autonomous.py", (t) => ["policy", `--tok=${t}`]],
+    ["an ambiguous abbreviation", "autonomous.py", (t) => ["room", `--t=${t}`]],
+    ["run into the option", "autonomous.py", (t) => ["gate", "--pr", "7", `--token${t}`]],
+    ["run into other text", "autonomous.py", (t) => ["gate", "--pr", "7", `abc${t}`]],
+    ["in the place of the command", "autonomous.py", (t) => ["--token", t, "gate", "--pr", "7"]],
+    ["a stray value", "autonomous.py", (t) => ["heartbeat", "--token", "x", t]],
+    ["a number", "autonomous.py", (t) => ["gate", "--pr", t]],
+    ["a choice", "autonomous.py", (t) => ["job", "--motion", t, "--what", "x"]],
+    ["a flag's value", "autonomous.py", (t) => ["end", `--help=${t}`]],
+    ["an upstream command", "autonomous.py", (t) => ["judge", "--job", "j", "--number", t]],
+    ["the board", "board.py", (t) => ["--token", t]],
+  ] as [string, string, (t: string) => string[]][])("a usage error never prints the token: %s", (_n, script, form) => {
+    const at = path.join(path.dirname(SCRIPT), script)
+    const usage = (t: string) => {
+      const r = spawnSync("python3", [at, ...form(t)], { cwd: path.dirname(SCRIPT), env: { PATH: process.env.PATH }, encoding: "utf8" })
+      return { code: r.status, out: r.stdout, err: r.stderr }
+    }
+    const shown = usage("<token>")
+    expect(shown).toMatchObject({ code: 2, out: "" })
+    expect(shown.err).toContain("<token>")
+    // The same message and exit code, with the value gone and, where text runs into it, the hex beside it.
+    expect(usage("0123456789abcdef")).toEqual({ ...shown, err: shown.err.replace("abc<token>", "<token>") })
+  })
+
+  test("a usage error still prints a whole commit hash", () => {
+    const r = spawnSync("python3", [SCRIPT, "gate", "--pr", "7", "--sha", "a".repeat(40)], { env: { PATH: process.env.PATH }, encoding: "utf8" })
+    expect(r.stderr).toContain("a".repeat(40))
   })
 
   test("the ledger keeps a hash of the token, and a run already recorded with a plain one changes nothing", () => {
