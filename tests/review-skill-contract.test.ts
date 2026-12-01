@@ -1657,6 +1657,21 @@ describe("cross-model peer skip legibility", () => {
     })
   }
 
+  test.each([
+    ["ce-code-review", "adversarial"],
+    ["ce-doc-review", "<reviewer-name>"],
+  ])("%s passes the derived Cursor identity through launch and fold-in", async (skill, reviewer) => {
+    const src = await readRepoFile(`skills/${skill}/references/cross-model-review.md`)
+    expect(src).toMatch(/^\| .*--emit-target cursor-model "<model-id>".* \| `cursor-model` \|$/m)
+    expect(src).toContain("A request for Gemini alone binds `antigravity`.")
+    expect(src).toContain("only for a specific Cursor model named in conversation")
+    expect(src).toContain("CROSS_MODEL_MODEL_OVERRIDE_TARGET=cursor-model")
+    expect(src).toContain(`--label "${reviewer}-<target>"`)
+    expect(src).toContain(`--result-path "<run-dir>/${reviewer}-<target>.json"`)
+    const result = src.split("\n").find((line) => line.includes('result "<job-id>" --path'))
+    expect(result).toContain(`${reviewer}-<target>.json`)
+  })
+
   // Same bug class as the route-token check above, one argument to the left: the
   // first worker positional is a peer-key, so a caller that reads its name and
   // reconstructs a provider name (`anthropic`) fail-closes both jobs. Wherever a
