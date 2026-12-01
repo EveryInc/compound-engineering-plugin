@@ -84,7 +84,7 @@ The codex worker treats its own editorial request the same way. When the account
 
 ## Step 2 — Provider model + reasoning tier (defined in the script)
 
-Editorial model IDs and flags live in `scripts/cross-model-adversarial-review.sh`. Codex, Claude Opus, and Antigravity use high reasoning, native Grok uses extra-high, and Cursor routes use their advertised presets or configured default. A lower editorial tier requires an eval showing it finds the same issues.
+Editorial model IDs and flags live in `scripts/cross-model-adversarial-review.sh`. Codex, Claude Opus, and Antigravity use high reasoning, native Grok uses extra-high, and Cursor routes use their advertised presets or configured default. No other route inherits a harness-configured default model. A lower editorial tier requires an eval showing it finds the same issues.
 
 The script always uses the adversarial persona brief; fold-in forces `reviewer` to `adversarial-<target>`.
 

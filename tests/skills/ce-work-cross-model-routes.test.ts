@@ -531,7 +531,7 @@ describe("ce-work fixed write routes", () => {
     expect(flagValue(argv(f), "--model")).toBe(base)
   })
 
-  test.each(["Bad/Id", "COMPOSER-2.5", "cursor-grok-4.7", "auto-smart"])(
+  test.each(["Bad/Id", "COMPOSER-2.5", "cursor-grok-4.7", "auto-smart", "composer", "grok", "auto", "AUTO"])(
     "shell, controller and worker authorization refuse target derivation for %s", (model) => {
       const f = fixture()
       const emitted = spawnSync("bash", [SCRIPT, "--emit-target", "cursor-model", model], { encoding: "utf8" })

@@ -31,7 +31,7 @@ The peer reviews the **current work tree** against `git diff <base-ref>`. Review
 |---|---|---|
 | `claude` | Allowed (a read permission, which acpx approves) | Reads and searches; read-only shell commands such as `git diff`. Web tools are denied |
 | `codex` | Allowed | Reads anywhere and shell commands, including writes: its adapter does not enforce read-only mode |
-| `grok-cursor`, `cursor`, `composer` | Allowed | Reads and searches anywhere |
+| `grok-cursor`, `cursor`, `composer`, `cursor-model` | Allowed | Reads and searches anywhere |
 | `grok-cli` | Small diff: refused (it reads through acpx, which rejects paths outside the repository). Large diff: allowed, through its own read tool | Reads inside the repository; web fetch and web search, which its ACP server cannot disable. On a large diff its own tools also write without asking |
 | `opencode` | Allowed (its config allows external-directory reads) | Reads anywhere; edits, web, and subagents are denied in its config |
 | `antigravity` | Allowed (a read permission, which acpx approves) | Reads and searches. Shell commands and edits ask permission and are denied. It loads skills only from its private per-run home and the repository's `.agents/skills` and `.gemini/skills` |
