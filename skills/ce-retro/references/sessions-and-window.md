@@ -91,7 +91,7 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 "$PY" "$SKILL_DIR/scripts/retro-state.py" extract --out "<this run's scratch directory>" "<session-id>" "<session-id>"
 ```
 
-It takes full ids or unique prefixes from `sessions.jsonl` and writes each session's extracts, its subagents' included, to `extracts/<session-id>/`, named after each session file. It prints each session's file count and size, and the files it could not extract or that came back unrecognized.
+It takes full ids or unique prefixes from `sessions.jsonl` and writes each session's extracts, its subagents' included, to `extracts/<session-id>/`, named after each session file. It prints each session's file count and size, the files it could not extract or that came back unrecognized, and under `no_transcript` the sessions that have no transcript file to extract. Coverage names those as present but not read.
 
 To read one session file directly, as the current session, run the bundled extractors on it, each in its own call, into the scratch directory. Name the output after the session file, never the session id: a Claude subagent transcript shares its parent's session id, so id-named outputs overwrite each other.
 

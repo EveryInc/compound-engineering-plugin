@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -523,6 +524,24 @@ describe("retro-state ledger", () => {
 
     expect(run(env, main, ["extract", "--out", out, "top-1"]).code).toBe(EXIT_INVALID)
     expect(existsSync(path.join(out, "escape.jsonl.skeleton.txt"))).toBe(false)
+  })
+
+  test("an Antigravity conversation without a transcript is reported, not dropped", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "agy")
+    antigravityStore(store, [
+      { id: "aaaa7777", workspace: main, steps: agySteps },
+      { id: "bbbb8888", workspace: main, parent: "aaaa7777", steps: agySteps },
+    ])
+    for (const id of ["aaaa7777", "bbbb8888"]) rmSync(path.join(store, "brain", id), { recursive: true })
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.json.warnings.join(" ")).toContain("aaaa7777 has no transcript file")
+    const ex = run(env, main, ["extract", "--out", out, "aaaa7777"])
+    expect(ex.code).toBe(0)
+    expect(ex.json.no_transcript.sort()).toEqual(["aaaa7777", "bbbb8888"])
   })
 
   test("an Antigravity store without workspace columns is a warning, not zero sessions", () => {

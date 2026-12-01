@@ -111,6 +111,8 @@ def cmd_sessions(args):
                 out["last_ts"] = last.isoformat()
             if file:
                 out["file"], out["size"] = file, os.path.getsize(file)
+            else:
+                meta["warnings"].append(f"{store}: conversation {cid} has no transcript file; read its conversations/{cid}.db directly")
             if row.get("parent_conversation_id"):
                 out["parent_session"] = row["parent_conversation_id"]
             print(json.dumps({k: v for k, v in out.items() if v is not None}))

@@ -565,7 +565,7 @@ def cmd_extract(args):
             raise Failure(EXIT_INVALID, "invalid-input", f"session {want!r} matches {len(hits)} sessions")
         chosen.append(hits[0])
 
-    summary = {"dir": os.path.join(out, "extracts"), "sessions": {}, "unrecognized": [], "failed": []}
+    summary = {"dir": os.path.join(out, "extracts"), "sessions": {}, "unrecognized": [], "failed": [], "no_transcript": []}
     roots_by_row = session_roots(rows)
     plan = []
     for top in chosen:
@@ -573,6 +573,7 @@ def cmd_extract(args):
         dest_dir = guard_chain(out, ("extracts", sid), True)
         members = [top] + [rows[i] for i, root in roots_by_row.items() if root == sid]
         plan.append((sid, [extract_target(m, dest_dir) for m in members if m.get("file")]))
+        summary["no_transcript"] += [m["session"] for m in members if not m.get("file")]
 
     jobs = [(command, source, base + suffix) for _, targets in plan for source, base, extractors in targets
             for command, suffix in extractors]
