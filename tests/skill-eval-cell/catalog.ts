@@ -91,7 +91,6 @@ export const RELIABILITY_CONTEXT_BASE_REF = "8d9a236dc91b17e114562bd65e9e137d171
 const WORK_ENGINES_BASE_REF = "030188b4ba27f2dc33fbc4d5a112d3c8cc893e8c"
 /** main before ce-work re-read return-to-caller.md only after compaction and fixed the native route fields to nulls. */
 const WORK_RETURN_BASE_REF = "7dc50943bbf959dbe6a93a175e41e5fff8395e00"
-/** main before the pinned Cursor route, with the Antigravity route already available. */
 const CURSOR_MODEL_BASE_REF = "fee989473c030702c76a8e3e9df69f06cf49fb85"
 /** main before the mode:agent JSON carried the cross-model peer outcome: the A/B base for the peer-outcome rows. */
 const PEER_OUTCOME_BASE_REF = "fac349c0c31a543d497fd4825af9b44bdb7e7dfe"

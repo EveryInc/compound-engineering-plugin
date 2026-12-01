@@ -134,8 +134,7 @@ route_target() {
     grok-cli|grok-cursor) printf 'grok' ;;
     opencode) printf 'opencode' ;;
     pi) printf 'pi' ;;
-    # The fixed targets above are available without model input.
-    *) if [ "$1" = cursor-model ]; then cursor_model_target "${CROSS_MODEL_MODEL_OVERRIDE:-}"; fi ;;
+    cursor-model) cursor_model_target "${CROSS_MODEL_MODEL_OVERRIDE:-}" ;;
   esac
 }
 
@@ -483,9 +482,8 @@ acpx_node_startup_line() {   # <stderr-log>
 
 # --- model-identity receipt ---------------------------------------------------
 # "Which model ran" comes from the adapter's _meta report, recorded as the
-# served id. For a Cursor pin, match the requested base id. Other routes prefer
-# the requested family because Claude can also report auxiliary Haiku usage.
-# Without a match, record the heaviest model and warn about a mismatched pin.
+# served id. Non-Cursor routes match the requested family because Claude can
+# also report auxiliary Haiku usage.
 MODEL_ACTUAL="unverified"
 extract_model_receipt() {   # <route>; reads $PEERLOG, sets MODEL_ACTUAL
   local requested family served m tokens most=-1 heaviest=""
@@ -1283,21 +1281,10 @@ run_fixed_route() {
 if [ "$FIXED_ROUTE" = cursor-model ]; then
   # Keep the exclusive claim for the whole round, including after worker exit.
   # The host removes it with the private round directory.
-  py="$(resolve_python)" || skip "cannot claim target $TARGET before egress: no working Python 3 interpreter"
-  "$py" - "$RUN_DIR/.claim-$TARGET" <<'PY' 2>/dev/null
-import os
-import sys
-
-try:
-    os.close(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-except FileExistsError:
-    sys.exit(3)
-PY
-  case "$?" in
-    0) ;;
-    3) skip "duplicate target $TARGET in this run" ;;
-    *) skip "could not claim target $TARGET in this run; skipping before egress" ;;
-  esac
+  if mkdir "$RUN_DIR/.claim-$TARGET" 2>/dev/null; then :
+  elif [ -e "$RUN_DIR/.claim-$TARGET" ]; then skip "duplicate target $TARGET in this run"
+  else skip "could not claim target $TARGET in this run; skipping before egress"
+  fi
 fi
 
 run_fixed_route

@@ -152,8 +152,7 @@ route_target() {
     grok-cli|grok-cursor) printf 'grok' ;;
     opencode) printf 'opencode' ;;
     pi) printf 'pi' ;;
-    # The fixed targets above are available without model input.
-    *) if [ "$1" = cursor-model ]; then cursor_model_target "${CROSS_MODEL_MODEL_OVERRIDE:-}"; fi ;;
+    cursor-model) cursor_model_target "${CROSS_MODEL_MODEL_OVERRIDE:-}" ;;
   esac
 }
 
@@ -501,9 +500,8 @@ acpx_node_startup_line() {   # <stderr-log>
 
 # --- model-identity receipt ---------------------------------------------------
 # "Which model ran" comes from the adapter's _meta report, recorded as the
-# served id. For a Cursor pin, match the requested base id. Other routes prefer
-# the requested family because Claude can also report auxiliary Haiku usage.
-# Without a match, record the heaviest model and warn about a mismatched pin.
+# served id. Non-Cursor routes match the requested family because Claude can
+# also report auxiliary Haiku usage.
 MODEL_ACTUAL="unverified"
 extract_model_receipt() {   # <route>; reads $PEERLOG, sets MODEL_ACTUAL
   local requested family served m tokens most=-1 heaviest=""
@@ -601,8 +599,6 @@ adapter_argv() {
   printf '%s\0' --file "$PROMPT_FILE"
 }
 
-# Routes with a known receipt field in the prompt result's _meta. Cursor
-# support is established by a receipt on this run.
 route_receipt_supported() {
   case "$1" in
     codex|claude|grok-cli) printf 'true' ;;
@@ -808,7 +804,6 @@ for p in $CANDIDATES; do
   case "$p" in
     codex|claude|grok|cursor|composer|opencode|antigravity|pi) ;;
     cursor-*)
-      # A derived target is eligible only for its explicitly fixed model.
       [ "$FIXED_ROUTE" = cursor-model ] || continue
       [ "$p" = "$FIXED_TARGET" ] || { log "target '$p' does not match fixed route '$FIXED_ROUTE' target '$FIXED_TARGET'; skipping"; continue; }
       key=cursor-model

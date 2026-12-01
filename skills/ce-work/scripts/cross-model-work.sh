@@ -609,7 +609,6 @@ if [ "${1:-}" = "--check-model" ]; then
   if [ "$ROUTE" = antigravity ]; then
     GEMINI_HOME_DIR="$(acpx_antigravity_home "$CHECK_DIR")" || { echo "cannot prepare a private Antigravity home" >&2; exit 2; }
   fi
-  # Match the Cursor dispatch account without forwarding ambient credentials.
   MIN_ENV=(env)
   if [ "$ROUTE" = cursor-model ]; then
     build_acpx_environment "$ROUTE"
