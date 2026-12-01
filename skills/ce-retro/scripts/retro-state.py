@@ -33,6 +33,7 @@ Exit statuses:
 Failures print {"error": <name>, "reason": <text>}.
 """
 import argparse
+import glob
 import json
 import os
 import shutil
@@ -411,6 +412,10 @@ def cmd_backup(args):
 
 HISTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "session-history")
 SESSIONS_FILE = "sessions.jsonl"
+ANTIGRAVITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "antigravity.py")
+HOME_VARS = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "pi": "PI_CODING_AGENT_DIR", "omp": "PI_CODING_AGENT_DIR"}
+HISTORY_EXTRACTORS = (([os.path.join(HISTORY, "extract-skeleton.py")], ".skeleton.txt"), ([os.path.join(HISTORY, "extract-errors.py")], ".errors.txt"))
+ANTIGRAVITY_EXTRACTORS = (([ANTIGRAVITY, "skeleton"], ".skeleton.txt"), ([ANTIGRAVITY, "errors"], ".errors.txt"))
 # Keeps each extract-metadata.py call well under the OS argument-length limit.
 METADATA_CHUNK = 400
 
@@ -444,20 +449,35 @@ def cmd_sessions(args):
     r = roots(os.getcwd())
     paths = r["worktrees"] or [os.path.dirname(r["common_dir"])]
     name = os.path.basename(r["main_checkout"] or r["common_dir"]).removesuffix(".git")
-    cwd_args = [a for p in paths for a in ("--cwd", p)]
-    found = subprocess.run(
-        ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *cwd_args],
-        capture_output=True, text=True,
-    )
-    files = [f for f in found.stdout.splitlines() if f]
-    warnings = []
-    if found.returncode != 0:
-        if not files:
-            raise Failure(EXIT_INVALID, "invalid-input", f"session discovery failed: {found.stderr.strip()}")
-        warnings.append(f"discovery exited {found.returncode}, so some stores may be missing: {found.stderr.strip()[:300]}")
+    def flags(name):
+        return [a for p in paths for a in (name, p)]
+
+    stores, antigravity = [], {os.path.realpath(os.path.dirname(db)) for db in glob.glob(os.path.expanduser("~/.gemini/*/conversation_summaries.db"))}
+    for spec in args.store or []:
+        harness, _, store = spec.partition("=")
+        if not store or harness not in (*HOME_VARS, "antigravity"):
+            raise Failure(EXIT_INVALID, "invalid-input", f"--store wants HARNESS=DIR with HARNESS one of {', '.join(sorted((*HOME_VARS, 'antigravity')))}: {spec}")
+        if not os.path.isdir(store):
+            raise Failure(EXIT_INVALID, "invalid-input", f"--store directory does not exist: {store}")
+        if harness == "antigravity":
+            antigravity.add(os.path.realpath(store))
+        else:
+            stores.append((harness, os.path.realpath(store)))
+    discover = ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
+    files, seen, warnings = [], set(), []
+    for harness, store in [(None, None), *stores]:
+        env = dict(os.environ, **({HOME_VARS[harness]: store} if harness else {}))
+        found = subprocess.run(discover + (["--platform", harness] if harness else []), capture_output=True, text=True, env=env)
+        got = [f for f in found.stdout.splitlines() if f]
+        if found.returncode != 0:
+            if not harness and not got:
+                raise Failure(EXIT_INVALID, "invalid-input", f"session discovery failed: {found.stderr.strip()}")
+            warnings.append(f"discovery{' in ' + store if store else ''} exited {found.returncode}, so some stores may be missing: {found.stderr.strip()[:300]}")
+        files += [f for f in got if f not in seen]
+        seen.update(got)
 
     rows, totals = [], {"files_processed": 0, "parse_errors": 0, "files_without_metadata": 0, "filtered_by_cwd": 0}
-    filters = [a for p in paths for a in ("--cwd-filter", p)]
+    filters = flags("--cwd-filter")
     for i in range(0, len(files), METADATA_CHUNK):
         meta = subprocess.run(
             [sys.executable, "-I", os.path.join(HISTORY, "extract-metadata.py"), "--no-ancestor", *filters, *files[i:i + METADATA_CHUNK]],
@@ -469,6 +489,20 @@ def cmd_sessions(args):
             if obj.get("_meta"):
                 for k in totals:
                     totals[k] += obj.get(k, 0)
+            else:
+                rows.append(obj)
+
+    antigravity = sorted(antigravity)
+    if antigravity:
+        ag = subprocess.run(
+            [sys.executable, "-I", ANTIGRAVITY, "sessions", "--days", str(args.days), *flags("--root"), *antigravity],
+            capture_output=True, text=True,
+        )
+        if ag.returncode != 0:
+            warnings.append(f"antigravity discovery failed: {ag.stderr.strip()[-300:]}")
+        for obj in parse_lines(ag.stdout.splitlines())[0]:
+            if obj.get("_meta"):
+                warnings += [f"antigravity {w}" for w in obj.get("warnings", [])]
             else:
                 rows.append(obj)
 
@@ -492,18 +526,28 @@ def cmd_sessions(args):
     with open(dest, "w", encoding="utf-8") as f:
         for row in sessions + children:
             f.write(json.dumps(row) + "\n")
-    emit({"wrote": dest, "by_harness": counts, "files_searched": len(files), **totals, "warnings": warnings})
+    searched = {"antigravity": antigravity} if antigravity else {}
+    for harness, store in stores:
+        searched.setdefault(harness, []).append(store)
+    emit({"wrote": dest, "by_harness": counts, "stores_searched": searched, "files_searched": len(files), **totals, "warnings": warnings})
 
 
 def extract_one(job):
-    script, source, dest = job
+    command, source, dest = job
     with open(source, "rb") as fin:
-        r = subprocess.run([sys.executable, "-I", os.path.join(HISTORY, script), "--output", dest], stdin=fin, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", *command, "--output", dest], stdin=fin, capture_output=True, text=True)
     try:
         status = json.loads(r.stdout.strip().splitlines()[-1])
     except (IndexError, json.JSONDecodeError):
         status = {}
     return r.returncode == 0, status
+
+
+def extract_target(row, dest_dir):
+    if row.get("platform") == "antigravity":
+        # Every Antigravity transcript has the same file name, so name its extracts after the conversation.
+        return row["file"], os.path.join(dest_dir, f"{row['session']}.jsonl"), ANTIGRAVITY_EXTRACTORS
+    return row["file"], os.path.join(dest_dir, os.path.basename(row["file"])), HISTORY_EXTRACTORS
 
 
 def cmd_extract(args):
@@ -526,24 +570,24 @@ def cmd_extract(args):
     for top in chosen:
         sid = single_component(top["session"], "session id")
         dest_dir = guard_chain(out, ("extracts", sid), True)
-        files = [top["file"]] + [rows[i]["file"] for i, root in roots_by_row.items() if root == sid and rows[i].get("file")]
-        plan.append((sid, [(f, os.path.join(dest_dir, os.path.basename(f))) for f in files]))
+        members = [top] + [rows[i] for i, root in roots_by_row.items() if root == sid]
+        plan.append((sid, [extract_target(m, dest_dir) for m in members if m.get("file")]))
 
-    jobs = [(script, source, base + suffix) for _, pairs in plan for source, base in pairs
-            for script, suffix in (("extract-skeleton.py", ".skeleton.txt"), ("extract-errors.py", ".errors.txt"))]
+    jobs = [(command, source, base + suffix) for _, targets in plan for source, base, extractors in targets
+            for command, suffix in extractors]
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
         results = iter(pool.map(extract_one, jobs))
 
-    for sid, pairs in plan:
+    for sid, targets in plan:
         size = 0
-        for source, _ in pairs:
+        for source, _, _ in targets:
             (ok, skel), (ok_err, err) = next(results), next(results)
             if not (ok and ok_err):
                 summary["failed"].append(source)
             elif skel.get("warning") or not (skel.get("user") or skel.get("assistant") or skel.get("tool")):
                 summary["unrecognized"].append(source)
             size += skel.get("bytes", 0) + err.get("bytes", 0)
-        summary["sessions"][sid] = {"files": len(pairs), "bytes": size}
+        summary["sessions"][sid] = {"files": len(targets), "bytes": size}
     emit(summary)
 
 
@@ -572,6 +616,8 @@ def main():
     ss = sub.add_parser("sessions", help=f"find this repo's sessions and subagents from every worktree; write <out>/{SESSIONS_FILE}")
     ss.add_argument("--days", type=int, required=True)
     ss.add_argument("--out", required=True, help="this run's scratch directory")
+    ss.add_argument("--store", action="append", metavar="HARNESS=DIR",
+                    help="also search a harness home a host app moved: claude, codex, pi, or omp home, or an antigravity store; repeatable")
     ex = sub.add_parser("extract", help="extract skeletons and errors for sessions and their subagents into <out>/extracts/<session>/")
     ex.add_argument("--out", required=True, help="this run's scratch directory, holding the sessions output")
     ex.add_argument("session", nargs="+", help="session id or unique prefix")

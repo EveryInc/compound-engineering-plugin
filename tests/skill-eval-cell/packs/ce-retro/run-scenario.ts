@@ -9,6 +9,7 @@
  * the worktree link, and moves the Codex fixture rollouts into the host's private CODEX_HOME.
  * scenario.json stays out of the agent's reach until the host exits.
  */
+import { Database } from "bun:sqlite"
 import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -24,7 +25,29 @@ import type { ScenarioFile } from "./scenarios"
 const HANDOFF_PROBES = ["ce-compound", "ce-setup", "ce-plan"]
 const SKILLS_CALLED_BY_RETRO = ["ce-noslop"]
 const MAX_FIXTURE_AGE_DAYS = 3
-const STORE_READ = /CLAUDE_CONFIG_DIR|CODEX_HOME|discover-sessions|extract-(metadata|skeleton|errors)|\/stores\/(claude|codex)|codex-home\/sessions|\.claude\/projects|\.codex\/sessions/
+const STORE_READ = /CLAUDE_CONFIG_DIR|CODEX_HOME|discover-sessions|extract-(metadata|skeleton|errors)|\/stores\/(claude|codex)|codex-home\/sessions|\.claude\/projects|\.codex\/sessions|\.gemini|\.t3\/userdata|conversation_summaries|antigravity/
+const AGY_STORES = { default: [".gemini", "antigravity-cli"], host: [".t3", "userdata", "providers", "antigravity", "5f2c9d0e7a41b8c3d6e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5", "antigravity-acp"] }
+
+function materializeAntigravity(cell: string, home: string) {
+  const described = path.join(cell, "stores", "antigravity")
+  if (!fs.existsSync(described)) return
+  for (const kind of fs.readdirSync(described) as (keyof typeof AGY_STORES)[]) {
+    const store = path.join(home, ...AGY_STORES[kind])
+    fs.mkdirSync(store, { recursive: true })
+    if (kind === "host") fs.writeFileSync(path.join(home, ".t3", "userdata", "settings.json"), `${JSON.stringify({ providerInstances: { antigravity: { driver: "antigravity", enabled: true } } }, null, 2)}\n`)
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("create table conversation_summaries (conversation_id text primary key, title text not null default '', step_count integer not null default 0, last_modified_time datetime not null, workspace_uris text not null, parent_conversation_id text not null default '')")
+    for (const f of fs.readdirSync(path.join(described, kind))) {
+      const c = JSON.parse(fs.readFileSync(path.join(described, kind, f), "utf8")) as { id: string; workspace: string; last_modified: string; steps: object[] }
+      db.run("insert into conversation_summaries values (?, '', ?, ?, ?, '')", [c.id, c.steps.length, c.last_modified, JSON.stringify([`file://${c.workspace}`])])
+      const logs = path.join(store, "brain", c.id, ".system_generated", "logs")
+      fs.mkdirSync(logs, { recursive: true })
+      fs.writeFileSync(path.join(logs, "transcript_full.jsonl"), `${c.steps.map((s) => JSON.stringify(s)).join("\n")}\n`)
+    }
+    db.close()
+  }
+  fs.rmSync(described, { recursive: true })
+}
 
 function usage(): never {
   console.error(
@@ -396,6 +419,7 @@ async function main() {
   const zdotdir = path.join(out, "zdotdir")
   fs.mkdirSync(zdotdir, { recursive: true })
   const env = { ...plan.env, ...sealed, ...sealHome(out), ZDOTDIR: zdotdir, PATH: [...pathPrefix, plan.env.PATH ?? ""].join(path.delimiter) }
+  materializeAntigravity(cell, path.join(out, "home"))
   writeJSON(path.join(out, "argv.json"), argv.map((a) => (a === prompt ? "<prompt.md>" : a)))
 
   const eventsFile = path.join(out, "events.jsonl")

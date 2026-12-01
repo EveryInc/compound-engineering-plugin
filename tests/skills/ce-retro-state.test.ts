@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import {
@@ -425,6 +426,112 @@ describe("retro-state ledger", () => {
     expect(ex.code).toBe(0)
     expect(ex.json.sessions["root-1"].files).toBe(3)
     expect(readdirSync(path.join(out, "extracts", "root-1"))).toContain("grandchild.jsonl.skeleton.txt")
+  })
+
+  function antigravityStore(store: string, conversations: { id: string; workspace: string; parent?: string; steps?: object[] }[], columns = true) {
+    mkdirSync(store, { recursive: true })
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run(
+      columns
+        ? "create table conversation_summaries (conversation_id text, title text, step_count integer, last_modified_time datetime, workspace_uris text, parent_conversation_id text)"
+        : "create table conversation_summaries (conversation_id text, title text)",
+    )
+    for (const c of conversations) {
+      if (columns) {
+        db.run("insert into conversation_summaries values (?, ?, ?, ?, ?, ?)", [
+          c.id, "t", c.steps?.length ?? 0, new Date().toISOString(), JSON.stringify([`file://${c.workspace}`]), c.parent ?? "",
+        ])
+      } else {
+        db.run("insert into conversation_summaries values (?, ?)", [c.id, "t"])
+      }
+      const logs = path.join(store, "brain", c.id, ".system_generated", "logs")
+      mkdirSync(logs, { recursive: true })
+      writeFileSync(path.join(logs, "transcript_full.jsonl"), (c.steps ?? []).map((s) => JSON.stringify(s)).join("\n") + "\n")
+    }
+    db.close()
+  }
+
+  const agySteps = [
+    { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "<USER_REQUEST>\nfix the build\n</USER_REQUEST>" },
+    { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "run_command", args: { CommandLine: "npm test" } }] },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: "Created At: t\nCommand exited with code 1.\n\nCommand output:\nnpm ERR! Missing script: \"test:unit\"" },
+    { step_index: 3, source: "MODEL", type: "GENERIC", status: "DONE", content: "Created At: t\nCommand exited with code 0.\n\nCommand output:\nok" },
+    { step_index: 4, source: "MODEL", type: "GENERIC", status: "ERROR", error: "file does not exist", content: "x" },
+  ]
+
+  test("sessions finds Antigravity conversations in a store a host app moved, and extract condenses them", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "host-app", "antigravity-acp")
+    antigravityStore(store, [
+      { id: "aaaa1111", workspace: main, steps: agySteps },
+      { id: "bbbb2222", workspace: path.join(main, "sub"), parent: "aaaa1111", steps: agySteps },
+      { id: "cccc3333", workspace: path.join(root, "other-repo"), steps: agySteps },
+    ])
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.code).toBe(0)
+    expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 1 } })
+    expect(found.json.stores_searched.antigravity).toEqual([realpathSync(store)])
+
+    const ex = run(env, main, ["extract", "--out", out, "aaaa"])
+    expect(ex.code).toBe(0)
+    expect(ex.json.unrecognized).toEqual([])
+    const dir = path.join(out, "extracts", "aaaa1111")
+    expect(readdirSync(dir).sort()).toEqual([
+      "aaaa1111.jsonl.errors.txt",
+      "aaaa1111.jsonl.skeleton.txt",
+      "bbbb2222.jsonl.errors.txt",
+      "bbbb2222.jsonl.skeleton.txt",
+    ])
+    const skeleton = readFileSync(path.join(dir, "aaaa1111.jsonl.skeleton.txt"), "utf8")
+    expect(skeleton).toContain("fix the build")
+    expect(skeleton).toContain("run_command: npm test")
+    const errors = readFileSync(path.join(dir, "aaaa1111.jsonl.errors.txt"), "utf8")
+    expect(errors).toContain('exit 1: npm ERR! Missing script: "test:unit"')
+    expect(errors).toContain("file does not exist")
+    expect(errors).not.toContain("ok")
+  })
+
+  test("an Antigravity store without workspace columns is a warning, not zero sessions", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    antigravityStore(path.join(env.HOME as string, ".gemini", "antigravity-cli"), [{ id: "dddd4444", workspace: main }], false)
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out])
+    expect(found.code).toBe(0)
+    expect(found.json.warnings.join(" ")).toContain("lack workspace_uris")
+  })
+
+  test("--store claude=DIR searches a Claude home a host app moved", () => {
+    const { root, env: base } = sandbox()
+    const env = { ...base, CLAUDE_CONFIG_DIR: path.join(base.HOME as string, ".claude") }
+    const main = repo(env, root)
+    const moved = path.join(root, "host-app", "claude")
+    const project = path.join(moved, "projects", "-tmp-repo")
+    mkdirSync(project, { recursive: true })
+    const id = "22222222-3333-4444-5555-666666666666"
+    writeFileSync(
+      path.join(project, `${id}.jsonl`),
+      readFileSync(path.join(__dirname, "../fixtures/session-history/claude-session.jsonl"), "utf8")
+        .replaceAll("/Users/test/Code/my-repo", main)
+        .replaceAll("test-claude-session-1", id),
+    )
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    expect(run(env, main, ["sessions", "--days", "7", "--out", out]).json.by_harness).toEqual({})
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `claude=${moved}`])
+    expect(found.code).toBe(0)
+    expect(found.json.by_harness).toEqual({ claude: { sessions: 1, subagents: 0 } })
+  })
+
+  test.each(["cursor=@DIR@", "@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const out = mkdtempSync(path.join(root, "run-"))
+    expect(run(env, main, ["sessions", "--days", "7", "--out", out, "--store", spec.replaceAll("@DIR@", root)]).code).toBe(EXIT_INVALID)
   })
 
   test.each(["..", ".", "a/b"])("--run %p is refused", (name) => {
