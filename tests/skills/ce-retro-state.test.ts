@@ -527,6 +527,40 @@ describe("retro-state ledger", () => {
     expect(found.json.by_harness).toEqual({ claude: { sessions: 1, subagents: 0 } })
   })
 
+  test("--store pi=DIR is searched even when the caller sets PI_CODING_AGENT_SESSION_DIR", () => {
+    const { root, env: base } = sandbox()
+    const main = repo(base, root)
+    const moved = path.join(root, "host-app", "pi")
+    const bucket = path.join(moved, "sessions", `--${main.replace(/^\//, "").replaceAll("/", "-")}--`)
+    mkdirSync(bucket, { recursive: true })
+    writeFileSync(
+      path.join(bucket, "s.jsonl"),
+      readFileSync(path.join(__dirname, "../fixtures/session-history/pi-session.jsonl"), "utf8").replaceAll("/Users/test/Code/my-repo", main),
+    )
+    const elsewhere = path.join(root, "elsewhere")
+    mkdirSync(elsewhere)
+    const env = { ...base, PI_CODING_AGENT_DIR: path.join(root, "empty"), PI_CODING_AGENT_SESSION_DIR: elsewhere }
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `pi=${moved}`])
+    expect(found.code).toBe(0)
+    expect(found.json.by_harness).toEqual({ pi: { sessions: 1, subagents: 0 } })
+  })
+
+  test.skipIf(process.platform !== "win32")("an Antigravity workspace URI with a drive letter matches the Windows checkout", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "agy")
+    antigravityStore(store, [{ id: "eeee5555", workspace: "@URI@", steps: agySteps }])
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("update conversation_summaries set workspace_uris = ?", [JSON.stringify([`file:///${main.replaceAll("\\", "/")}`])])
+    db.close()
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
+  })
+
   test.each(["cursor=@DIR@", "@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
     const { root, env } = sandbox()
     const main = repo(env, root)

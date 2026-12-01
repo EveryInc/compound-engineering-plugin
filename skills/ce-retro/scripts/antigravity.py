@@ -27,6 +27,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote, urlparse
+from urllib.request import url2pathname
 
 TRANSCRIPTS = ("transcript_full.jsonl", "transcript.jsonl")
 EXIT = re.compile(r"Command exited with code (\d+)")
@@ -42,9 +43,17 @@ def workspace_paths(raw):
     out = []
     for uri in uris if isinstance(uris, list) else []:
         if isinstance(uri, str):
-            path = unquote(urlparse(uri).path) if uri.startswith("file://") else uri
-            out.append(os.path.normpath(path))
+            out.append(os.path.normpath(file_uri_path(uri) if uri.startswith("file://") else uri))
     return out
+
+
+def file_uri_path(uri):
+    parsed = urlparse(uri)
+    if os.name != "nt":
+        return unquote(parsed.path)
+    # url2pathname turns /C:/x into C:\x and //server/share into a UNC path.
+    host = parsed.netloc if parsed.netloc not in ("", "localhost") else ""
+    return url2pathname(f"//{host}{parsed.path}" if host else parsed.path)
 
 
 def inside(path, roots):

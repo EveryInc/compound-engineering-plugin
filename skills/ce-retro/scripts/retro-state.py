@@ -466,7 +466,8 @@ def cmd_sessions(args):
     discover = ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
     files, seen, warnings = [], set(), []
     for harness, store in [(None, None), *stores]:
-        env = dict(os.environ, **({HOME_VARS[harness]: store} if harness else {}))
+        # An inherited session-dir override would win over the home passed here; empty counts as unset.
+        env = dict(os.environ, **({HOME_VARS[harness]: store, "PI_CODING_AGENT_SESSION_DIR": ""} if harness else {}))
         found = subprocess.run(discover + (["--platform", harness] if harness else []), capture_output=True, text=True, env=env)
         got = [f for f in found.stdout.splitlines() if f]
         if found.returncode != 0:
