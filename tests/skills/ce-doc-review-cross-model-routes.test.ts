@@ -460,7 +460,8 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
       "utf8",
     )
     expect(ref).toContain("`CROSS_MODEL_PEERS` is an optional egress restriction, not a required approval")
-    expect(ref).toContain("when it is unset or empty, no recipient is filtered and the pass proceeds")
+    expect(ref).toContain("when it is unset or empty, routes other than `cursor-model` are not filtered")
+    expect(ref).toContain("If `CROSS_MODEL_PEERS` is set, even to an empty string, the route requires the literal `cursor-model` token.")
     expect(ref).not.toMatch(/verify every (actual )?recipient against/)
     const skill = readFileSync(path.join(__dirname, "../../skills/ce-doc-review/SKILL.md"), "utf8")
     expect(skill).not.toMatch(/verify every (actual )?recipient against/)
@@ -1350,6 +1351,7 @@ describe("named Cursor model review", () => {
   test.each([
     ["literal token", "cursor-model", true],
     ["unset", undefined, true],
+    ["set but empty", "", false],
     ["default Cursor only", "cursor", false],
     ["Composer only", "composer", false],
     ["derived target only", target, false],
@@ -1391,6 +1393,22 @@ describe("named Cursor model review", () => {
       independence_verified: independent,
     })
     if (served !== preset) expect(result.stderr).toContain(`model mismatch - requested ${model}, adapter reported ${served}`)
+  })
+
+  test("a failed attempt retains its claim and the same route can recover in a fresh directory", () => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = makeRunDir()
+    const retry = makeRunDir()
+    const claim = path.join(dir, `.claim-adversarial-${target}`)
+    const name = `adversarial-${target}.json`
+    mkdirSync(claim)
+    expect(runCursor(sb, dir).stderr).toContain("duplicate target")
+    expect(calls(sb)).toBe(0)
+    expect(runCursor(sb, retry).files).toContain(name)
+    expect(calls(sb)).toBe(1)
+    expect(published(retry, name).cross_model_target).toBe(target)
+    expect(existsSync(claim)).toBe(true)
+    expect(existsSync(path.join(dir, name))).toBe(false)
   })
 
   test("a preset spelling claims the same target as the base id and preserves its artifact", () => {

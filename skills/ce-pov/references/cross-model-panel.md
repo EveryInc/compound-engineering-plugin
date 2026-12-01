@@ -581,7 +581,10 @@ dispatch scripts themselves fail unexpectedly — a crash, a non-zero exit befor
 any job starts, an unresolved script path — do not drop that peer on the first
 error. Attempt the same resolved route by hand, holding the selected target and
 model, the normalized read scope, and the round's independence rules fixed.
-For `cursor-model`, recover through the same worker to preserve its egress gates.
+For `cursor-model`, retry through the same worker and only after the first job is
+confirmed stopped with no usable result. Give the retry a fresh private output
+directory under this run and collect the same target's result from there. Do not
+clear the old claim or retry while the first job could still publish.
 Keep attempting only while each failure is a new, plausibly recoverable one and
 the panel's aggregate deadline has not passed; stop and fall to the solo POV
 once a failure repeats or the deadline is spent. A hand recovery may not

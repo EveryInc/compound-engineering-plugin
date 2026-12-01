@@ -214,6 +214,14 @@ if [ "${1:-}" = "--emit-target" ]; then
 fi
 # --- end pinned Cursor route ------------------------------------------------
 
+# --- pinned Cursor allowlist (keep byte-identical across review/panel workers) ---
+# Unset permits an explicit pin; a set list must name this route, even if empty.
+cursor_model_allowlisted() {
+  [ -z "${CROSS_MODEL_PEERS+x}" ] && return 0
+  case ",$CROSS_MODEL_PEERS," in *,cursor-model,*) return 0 ;; *) return 1 ;; esac
+}
+# --- end pinned Cursor allowlist --------------------------------------------
+
 # --- acpx transport (keep byte-identical across migrated peer workers) -----
 # Every route reaches its agent through acpx, which speaks the Agent Client
 # Protocol and prints the JSON-RPC stream, so one parser covers every CLI.
@@ -710,7 +718,7 @@ out_final() { [ -s "$RAW_OUT" ] && jq -e '.final == true' "$RAW_OUT" >/dev/null 
 # new `cursor` key. Composer itself remains sanctioned by `composer`.
 route_allowlisted() {
   if [ "$1" = cursor-model ]; then
-    [ -z "${CROSS_MODEL_PEERS+x}" ] || in_csv cursor-model "$ALLOW"
+    cursor_model_allowlisted
     return
   fi
   [ -z "$ALLOW" ] && return 0

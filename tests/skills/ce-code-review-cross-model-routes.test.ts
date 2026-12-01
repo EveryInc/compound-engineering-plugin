@@ -1758,6 +1758,7 @@ describe("named Cursor model review", () => {
   test.each([
     ["literal token", "cursor-model", true],
     ["unset", undefined, true],
+    ["set but empty", "", false],
     ["default Cursor only", "cursor", false],
     ["Composer only", "composer", false],
     ["derived target only", target, false],
@@ -1801,6 +1802,22 @@ describe("named Cursor model review", () => {
       receipt_supported: true,
     })
     if (served !== preset) expect(result.stderr).toContain(`model mismatch - requested ${model}, adapter reported ${served}`)
+  })
+
+  test("a failed attempt retains its claim and the same route can recover in a fresh directory", () => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = makeRunDir()
+    const retry = makeRunDir()
+    const claim = path.join(dir, `.claim-${target}`)
+    const name = `adversarial-${target}.json`
+    mkdirSync(claim)
+    expect(runCursor(sb, dir).stderr).toContain("duplicate target")
+    expect(calls(sb)).toBe(0)
+    expect(runCursor(sb, retry).files).toContain(name)
+    expect(calls(sb)).toBe(1)
+    expect(published(retry, name).cross_model_target).toBe(target)
+    expect(existsSync(claim)).toBe(true)
+    expect(existsSync(path.join(dir, name))).toBe(false)
   })
 
   test("a preset spelling claims the same target as the base id and preserves its artifact", () => {

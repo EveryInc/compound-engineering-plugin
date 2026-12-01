@@ -245,6 +245,14 @@ if [ "${1:-}" = "--emit-target" ]; then
 fi
 # --- end pinned Cursor route ------------------------------------------------
 
+# --- pinned Cursor allowlist (keep byte-identical across review/panel workers) ---
+# Unset permits an explicit pin; a set list must name this route, even if empty.
+cursor_model_allowlisted() {
+  [ -z "${CROSS_MODEL_PEERS+x}" ] && return 0
+  case ",$CROSS_MODEL_PEERS," in *,cursor-model,*) return 0 ;; *) return 1 ;; esac
+}
+# --- end pinned Cursor allowlist --------------------------------------------
+
 # --- acpx transport (keep byte-identical across migrated peer workers) -----
 # Every route reaches its agent through acpx, which speaks the Agent Client
 # Protocol and prints the JSON-RPC stream, so one parser covers every CLI.
@@ -788,12 +796,11 @@ in_csv() { case ",$2," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 # no allowlist is set, or when 'composer' (the Cursor-native provider) is allowlisted
 # -- either way the user has accepted that content may reach Cursor.
 cursor_egress_ok() {
-  [ -z "$ALLOW" ] && return 0
   if [ "${1:-}" = cursor-model ]; then
-    in_csv cursor-model "$ALLOW"
-  else
-    in_csv cursor "$ALLOW" || in_csv composer "$ALLOW"
+    cursor_model_allowlisted
+    return
   fi
+  [ -z "$ALLOW" ] || in_csv cursor "$ALLOW" || in_csv composer "$ALLOW"
 }
 
 # Soft size gate: peer prompt embeds the full document. Over-budget docs skip
