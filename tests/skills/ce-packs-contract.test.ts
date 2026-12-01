@@ -283,7 +283,7 @@ describe("compound closes the loop through packs", () => {
 
   test("the write boundary names the two consented pack writes", () => {
     expect(CO_SKILL).toMatch(/writable declared Compound Pack/)
-    expect(CO_SKILL).toMatch(/`packs:` entry appended/)
+    expect(CO_SKILL).toMatch(/`uses:` entry appended/)
   })
 })
 

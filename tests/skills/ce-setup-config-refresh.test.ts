@@ -167,7 +167,7 @@ describe("config-refresh rebuild of config.yaml", () => {
   })
 
   test("an indented note under a setting's last item stays with that setting", () => {
-    const packs = "packs:\n  - source: compound-packs/a\n  # keep this source through Q4\n"
+    const packs = "feedback_sources:\n  - { type: slack, id: a }\n  # keep this source through Q4\n"
     const root = makeRepo({ tracked: `${packs}${TEAM_NOTE}\ncross_model_peer: codex\n` })
     const result = draft(root, "tracked")
     expect(result.json.unplaced_comments).toEqual([])
@@ -208,15 +208,15 @@ describe("config-refresh rebuild of config.yaml", () => {
     expect(dropped.json.verify).toContain(`team comment \`${note}\` is missing`)
   })
 
-  test("a packs list with column-0 items moves whole, and dropping an item fails verify", () => {
-    const packs = "packs:\n- source: compound-packs/a\n- source: https://example.com/p\n  ref: v1\n"
+  test("a list with column-0 items moves whole, and dropping an item fails verify", () => {
+    const packs = "feedback_sources:\n- type: slack\n  id: a\n- type: slack\n  id: b\n"
     const root = makeRepo({ tracked: packs })
     const result = draft(root, "tracked")
     const text = draftText(result)
-    expect(text).toContain(`# Rules are top-level .md files with title + applies_when; subfolders are storage.\n\n${packs}`)
-    const broken = verifyWith(root, "tracked", text.replace("- source: compound-packs/a\n", ""), [])
+    expect(text).toContain(`\n${packs}`)
+    const broken = verifyWith(root, "tracked", text.replace("- type: slack\n  id: a\n", ""), [])
     expect(broken.status).toBe(1)
-    expect(broken.json.verify).toBe("the value of `packs` changed")
+    expect(broken.json.verify).toBe("the value of `feedback_sources` changed")
   })
 
   test("old template text is dropped, a comment above a setting moves with it, and a loose note is kept", () => {

@@ -54,14 +54,11 @@ function commit(cwd: string, message: string): void {
   git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message)
 }
 
-/** A git repo usable as the consuming project, with .compound-engineering config. */
-function makeProject(config: string, localConfig?: string): string {
+/** A git repo usable as the consuming project, with a root compound.yaml. */
+function makeProject(compound: string): string {
   const dir = tempDir("project")
   git(dir, "init", "-q")
-  const ce = path.join(dir, ".compound-engineering")
-  mkdirSync(ce)
-  writeFileSync(path.join(ce, "config.yaml"), config)
-  if (localConfig !== undefined) writeFileSync(path.join(ce, "config.local.yaml"), localConfig)
+  writeFileSync(path.join(dir, "compound.yaml"), compound)
   return dir
 }
 
@@ -103,55 +100,46 @@ describe("declaration and absence", () => {
     expect(out).toEqual({ roots: [], warnings: [], errors: [], entries: 0 })
   })
 
-  test("AE4: config.yaml and config.local.yaml entries concatenate", () => {
+  test("two entries in one uses: list add up", () => {
     const team = makePackRepo(["rails"])
     const personal = tempDir("personal")
     writeKnowledgeFile(path.join(personal, "kk-style"), "style.md", "kk style")
-    const dir = makeProject(
-      `packs:\n  - source: file://${team}\n    ref: v1\n`,
-      `packs:\n  - source: ${personal}/kk-style\n`,
-    )
+    const dir = makeProject(`uses:\n  - source: file://${team}\n    ref: v1\n  - source: ${personal}/kk-style\n`)
     expect(ids(resolve(dir))).toEqual(["kk-style", "rails"])
   })
 
-  // Local adds, never replaces: on a duplicate id the first-declared root (the
-  // team's config.yaml entry) stays installed and the later one is dropped, so a
-  // personal config.local.yaml collision cannot uninstall a team pack.
-  test("AE4: duplicate id across the two config files errors loudly and keeps the first-declared root", () => {
+  test("a duplicate id errors loudly and keeps the first-declared root", () => {
     const team = makePackRepo(["rails"])
     const local = tempDir("localdup")
     writeKnowledgeFile(path.join(local, "rails"), "other.md", "other rails")
-    const dir = makeProject(
-      `packs:\n  - source: file://${team}\n    ref: v1\n`,
-      `packs:\n  - source: ${local}/rails\n`,
-    )
+    const dir = makeProject(`uses:\n  - source: file://${team}\n    ref: v1\n  - source: ${local}/rails\n`)
     const out = resolve(dir)
     expect(ids(out)).toEqual(["rails"])
-    expect(out.roots[0].ref).toBe("v1") // the git-sourced team root, not the local path
+    expect(out.roots[0].ref).toBe("v1") // the first-declared git root, not the later path
     expect(out.errors.length).toBe(1)
     expect(out.errors[0]).toContain("duplicate pack id `rails`")
-    expect(out.errors[0]).toContain("config.local.yaml:2 ignored")
-    expect(out.errors[0]).toContain("config.yaml:2 kept")
+    expect(out.errors[0]).toContain("compound.yaml:4 ignored")
+    expect(out.errors[0]).toContain("compound.yaml:2 kept")
   })
 })
 
 describe("selection and publishing", () => {
   test("AE1: all-packs git entry installs everything the source publishes", () => {
     const repo = makePackRepo(["security", "privacy"])
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(ids(out)).toEqual(["privacy", "security"])
   })
 
   test("pack: with a flow-style list installs exactly those", () => {
     const repo = makePackRepo(["rails", "inertia", "extra"])
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    pack: [rails, inertia]\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    pack: [rails, inertia]\n`))
     expect(ids(out)).toEqual(["inertia", "rails"])
   })
 
   test("pack: with a block-style list installs exactly those", () => {
     const repo = makePackRepo(["rails", "inertia", "extra"])
     const out = resolve(
-      makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    pack:\n      - rails\n      - extra\n`),
+      makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    pack:\n      - rails\n      - extra\n`),
     )
     expect(ids(out)).toEqual(["extra", "rails"])
   })
@@ -161,7 +149,7 @@ describe("selection and publishing", () => {
     const other = tempDir("ok")
     writeKnowledgeFile(path.join(other, "good"), "g.md", "good")
     const dir = makeProject(
-      `packs:\n  - source: file://${repo}\n    ref: v1\n    pack: railz\n  - source: ${other}/good\n`,
+      `uses:\n  - source: file://${repo}\n    ref: v1\n    pack: railz\n  - source: ${other}/good\n`,
     )
     const out = resolve(dir)
     expect(ids(out)).toEqual(["good"])
@@ -173,7 +161,7 @@ describe("selection and publishing", () => {
     const single = tempDir("single")
     writeKnowledgeFile(path.join(single, "local-rules"), "r.md", "local rule")
     const out = resolve(
-      makeProject(`packs:\n  - source: ${single}/local-rules\n    id: house-rules\n`),
+      makeProject(`uses:\n  - source: ${single}/local-rules\n    id: house-rules\n`),
     )
     expect(ids(out)).toEqual(["house-rules"])
   })
@@ -185,7 +173,7 @@ describe("selection and publishing", () => {
     git(repo, "add", "-A")
     commit(repo, "nested")
     git(repo, "tag", "-f", "v1")
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(ids(out)).toEqual(["outer"])
   })
 })
@@ -194,13 +182,13 @@ describe("ref and path rules", () => {
   test("AE3: ref on a path source errors loudly; entry does not install", () => {
     const local = tempDir("pathref")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/rules\n    ref: v1\n`))
     expect(ids(out)).toEqual([])
     expect(out.errors.join(" ")).toContain("only valid on git sources")
   })
 
   test("git source without ref errors loudly", () => {
-    const out = resolve(makeProject("packs:\n  - source: https://github.com/o/r\n"))
+    const out = resolve(makeProject("uses:\n  - source: https://github.com/o/r\n"))
     expect(out.errors.join(" ")).toContain("requires `ref:`")
   })
 
@@ -208,7 +196,7 @@ describe("ref and path rules", () => {
     const abs = tempDir("abs")
     writeKnowledgeFile(path.join(abs, "styleguide"), "s.md", "style")
     const dir = makeProject(
-      `packs:\n  - source: ${abs}/styleguide\n  - source: ${abs}/missing\n`,
+      `uses:\n  - source: ${abs}/styleguide\n  - source: ${abs}/missing\n`,
     )
     const out = resolve(dir)
     expect(ids(out)).toEqual(["styleguide"])
@@ -216,7 +204,7 @@ describe("ref and path rules", () => {
   })
 
   test("repo-relative source escaping the repo errors", () => {
-    const dir = makeProject("packs:\n  - source: ../outside\n")
+    const dir = makeProject("uses:\n  - source: ../outside\n")
     const out = resolve(dir)
     expect(out.errors.join(" ")).toContain("outside the repository")
   })
@@ -225,7 +213,7 @@ describe("ref and path rules", () => {
     // Conflicting explicit ref proves the sugar parsed the embedded ref.
     const out = resolve(
       makeProject(
-        "packs:\n  - source: https://github.com/o/r/tree/main/packs\n    ref: v9\n",
+        "uses:\n  - source: https://github.com/o/r/tree/main/packs\n    ref: v9\n",
       ),
     )
     expect(out.errors.join(" ")).toContain("tree URL pins ref `main`")
@@ -233,33 +221,33 @@ describe("ref and path rules", () => {
 
   test("path: scopes enumeration to the subfolder of a git source", () => {
     const repo = makePackRepo(["rails", "inertia"], "packs")
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    path: packs\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    path: packs\n`))
     expect(ids(out)).toEqual(["inertia", "rails"])
   })
 })
 
 describe("parser strictness", () => {
   test("an unclassifiable line under packs: errors naming file and line", () => {
-    const out = resolve(makeProject("packs:\n  - source: x\n    what even is this\n"))
-    expect(out.errors.join(" ")).toContain("config.yaml:3")
+    const out = resolve(makeProject("uses:\n  - source: x\n    what even is this\n"))
+    expect(out.errors.join(" ")).toContain("compound.yaml:3")
   })
 
   test("unknown entry keys error", () => {
-    const out = resolve(makeProject("packs:\n  - source: x\n    refs: v1\n"))
-    expect(out.errors.join(" ")).toContain("unknown packs entry key `refs:`")
+    const out = resolve(makeProject("uses:\n  - source: x\n    refs: v1\n"))
+    expect(out.errors.join(" ")).toContain("unknown uses entry key `refs:`")
   })
 
   test("commented packs examples are inert", () => {
-    const out = resolve(makeProject("# packs:\n#   - source: packs/x\n"))
+    const out = resolve(makeProject("# uses:\n#   - source: packs/x\n"))
     expect(out).toEqual({ roots: [], warnings: [], errors: [], entries: 0 })
   })
 
   test("a non-empty value on the packs: key line is a loud error, not an absent key", () => {
-    for (const config of ["packs: [packs/local-rules]\n", "packs: packs/local-rules\n"]) {
+    for (const config of ["uses: [packs/local-rules]\n", "uses: packs/local-rules\n"]) {
       const out = resolve(makeProject(config))
       expect(out.roots).toEqual([])
       expect(out.errors.length).toBe(1)
-      expect(out.errors[0]).toContain("config.yaml:1")
+      expect(out.errors[0]).toContain("compound.yaml:1")
       expect(out.errors[0]).toContain("must be a block list")
     }
   })
@@ -269,18 +257,18 @@ describe("parser strictness", () => {
     const ok = tempDir("okpath")
     writeKnowledgeFile(path.join(ok, "good"), "g.md", "good")
     const out = resolve(
-      makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    path: [a, b]\n  - source: ${ok}/good\n`),
+      makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    path: [a, b]\n  - source: ${ok}/good\n`),
     )
     expect(ids(out)).toEqual(["good"])
     expect(out.errors.length).toBe(1)
-    expect(out.errors[0]).toContain("config.yaml:2")
+    expect(out.errors[0]).toContain("compound.yaml:2")
     expect(out.errors[0]).toContain("`path:` must be a single string")
   })
 
   test("an unexpected exception while resolving one entry becomes that entry's error", () => {
     const ok = tempDir("okboom")
     writeKnowledgeFile(path.join(ok, "good"), "g.md", "good")
-    const project = makeProject(`packs:\n  - source: ${ok}/boom\n  - source: ${ok}/good\n`)
+    const project = makeProject(`uses:\n  - source: ${ok}/boom\n  - source: ${ok}/good\n`)
     // Force a crash inside resolve_entry for one entry only; the resolver must
     // still print valid JSON with the other entry's root.
     const probe = spawnSync(
@@ -303,7 +291,7 @@ sys.exit(m.main())
     const out = JSON.parse(probe.stdout)
     expect(ids(out)).toEqual(["good"])
     expect(out.errors.length).toBe(1)
-    expect(out.errors[0]).toContain("config.yaml:2: unexpected error resolving entry: kaboom")
+    expect(out.errors[0]).toContain("compound.yaml:2: unexpected error resolving entry: kaboom")
   })
 })
 
@@ -318,7 +306,7 @@ describe("rule file detection", () => {
     expect(Buffer.byteLength(longFrontmatter)).toBeGreaterThan(4096)
     writeFileSync(path.join(pack, "long.md"), longFrontmatter)
 
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/rules\n`))
     expect(ids(out)).toEqual(["rules"])
     expect(out.warnings).toEqual([])
   })
@@ -336,7 +324,7 @@ describe("pack layout", () => {
     writeKnowledgeFile(pack, "top-rule.md", "top rule")
     writeKnowledgeFile(path.join(pack, "research"), "observation-001.md", "an unresolved observation")
     writeKnowledgeFile(path.join(local, "plain"), "r.md", "rule")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/house-rules\n  - source: ${local}/plain\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/house-rules\n  - source: ${local}/plain\n`))
     expect(ids(out)).toEqual(["house-rules", "plain"])
     const house = out.roots.find((r: any) => r.id === "house-rules")
     expect(house.dir).toBe(realpathSync(pack))
@@ -354,7 +342,7 @@ describe("pack layout", () => {
     writeKnowledgeFile(path.join(pack, "research"), "README.md", "a README is documentation wherever it sits")
     writeKnowledgeFile(path.join(pack, "research", "deeper"), "obs-002.md", "two levels down is not scanned")
     writeKnowledgeFile(path.join(pack, ".hidden"), "obs-003.md", "hidden directories are not scanned")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/house-rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/house-rules\n`))
     expect(out.roots[0].nested_rule_shaped).toBe(1)
     expect(out.warnings).toEqual([])
   })
@@ -365,7 +353,7 @@ describe("pack layout", () => {
     writeKnowledgeFile(path.join(local, "design"), "README.md", "About this pack")
     // A source whose only .md is a frontmatter'd README publishes nothing.
     writeKnowledgeFile(path.join(local, "only-readme"), "ReadMe.md", "About this pack")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/design\n  - source: ${local}/only-readme\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/design\n  - source: ${local}/only-readme\n`))
     expect(ids(out)).toEqual(["design"])
     expect(out.errors).toEqual([])
     expect(out.warnings.length).toBe(1)
@@ -380,7 +368,7 @@ describe("pack layout", () => {
     writeFileSync(path.join(local, "rules", "notes.md"), "just notes, no frontmatter\n")
     writeKnowledgeFile(path.join(local, "lower"), "r.md", "rule")
     writeFileSync(path.join(local, "lower", "readme.md"), "lowercase readme\n")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n  - source: ${local}/lower\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/rules\n  - source: ${local}/lower\n`))
     expect(ids(out)).toEqual(["lower", "rules"])
     expect(out.warnings.length).toBe(1)
     expect(out.warnings[0]).toContain("skipped pack file `rules/notes.md`")
@@ -393,7 +381,7 @@ describe("pack layout", () => {
     mkdirSync(pack, { recursive: true })
     writeFileSync(path.join(pack, "README.md"), "# House rules\n\nSee research/ for the decisions.\n")
     for (const n of [1, 2, 3]) writeKnowledgeFile(path.join(pack, "research"), `adr-00${n}.md`, `decision ${n}`)
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/compound-packs\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/compound-packs\n`))
     expect(ids(out)).toEqual([])
     expect(out.errors).toEqual([])
     expect(out.warnings.length).toBe(2)
@@ -407,13 +395,13 @@ describe("--declared-only", () => {
   test("reports the declaration from the config alone: declared path pack, no key, broken entry", () => {
     const local = tempDir("declonly")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
-    const declared = resolve(makeProject(`packs:\n  - source: ${local}/rules\n`), undefined, {}, ["--declared-only"])
+    const declared = resolve(makeProject(`uses:\n  - source: ${local}/rules\n`), undefined, {}, ["--declared-only"])
     expect(declared).toEqual({ declared: true, entries: 1, errors: [] })
 
     const none = resolve(makeProject("docs_root: docs\n"), undefined, {}, ["--declared-only"])
     expect(none).toEqual({ declared: false, entries: 0, errors: [] })
 
-    const broken = resolve(makeProject("packs:\n  - ref: v1\n"), undefined, {}, ["--declared-only"])
+    const broken = resolve(makeProject("uses:\n  - ref: v1\n"), undefined, {}, ["--declared-only"])
     expect(broken.declared).toBe(true)
     expect(broken.entries).toBe(1)
     expect(broken.errors.join(" ")).toContain("no `source:`")
@@ -426,7 +414,7 @@ describe("--declared-only", () => {
   test("does no git or cache work: an unreachable git source is declared, never fetched", () => {
     const cache = tempDir("cache-declonly")
     const gone = path.join(scratch, "never-cloned")
-    const out = resolve(makeProject(`packs:\n  - source: file://${gone}\n    ref: v1\n`), cache, {}, ["--declared-only"])
+    const out = resolve(makeProject(`uses:\n  - source: file://${gone}\n    ref: v1\n`), cache, {}, ["--declared-only"])
     expect(out).toEqual({ declared: true, entries: 1, errors: [] })
     expect(readdirSync(cache)).toEqual([])
   })
@@ -434,7 +422,7 @@ describe("--declared-only", () => {
   test("the normal output carries the parsed entry count", () => {
     const local = tempDir("entries")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n  - source: ${local}/missing\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/rules\n  - source: ${local}/missing\n`))
     expect(out.entries).toBe(2)
     expect(ids(out)).toEqual(["rules"])
   })
@@ -447,11 +435,13 @@ describe("cache and failure modes", () => {
     const personal = tempDir("nogit-personal")
     writeKnowledgeFile(path.join(personal, "kk-style"), "style.md", "kk style")
     const repo = makePackRepo(["rails"])
-    const project = makeProject(`packs:\n  - source: ${personal}/kk-style\n  - source: file://${repo}\n    ref: v1\n`)
+    const project = makeProject(`uses:\n  - source: ${personal}/kk-style\n  - source: file://${repo}\n    ref: v1\n`)
+    const belowTop = path.join(project, "sub")
+    mkdirSync(belowTop)
     const python = Bun.which("python3")
     expect(python).toBeTruthy()
     const res = spawnSync(python as string, [RESOLVER], {
-      cwd: path.join(project, ".compound-engineering"), // below the top level: exercises the walk-up
+      cwd: belowTop, // below the top level: exercises the walk-up
       encoding: "utf8",
       env: { ...process.env, PATH: tempDir("empty-path"), CE_PACKS_CACHE_ROOT: tempDir("cache-nogit") },
     })
@@ -467,7 +457,7 @@ describe("cache and failure modes", () => {
     const repo = makePackRepo(["rails"])
     const branch = spawnSync("git", ["-C", repo, "branch", "--show-current"], { encoding: "utf8" }).stdout.trim()
     const cache = tempDir("cache-reuse")
-    const project = makeProject(`packs:\n  - source: file://${repo}\n    ref: ${branch}\n`)
+    const project = makeProject(`uses:\n  - source: file://${repo}\n    ref: ${branch}\n`)
     expect(ids(resolve(project, cache))).toEqual(["rails"])
     // mutate upstream: add a pack after the first resolution
     writeKnowledgeFile(path.join(repo, "later"), "l.md", "later rule")
@@ -483,7 +473,7 @@ describe("cache and failure modes", () => {
     // Pre-seed junk that is NOT at the keyed path (simulates an interrupted
     // temp clone left behind); the resolver must still produce a clean clone.
     mkdirSync(path.join(cache, "deadbeef.part-xyz"), { recursive: true })
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`), cache)
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`), cache)
     expect(ids(out)).toEqual(["rails"])
   })
 
@@ -492,7 +482,7 @@ describe("cache and failure modes", () => {
     const ok = tempDir("stillok")
     writeKnowledgeFile(path.join(ok, "good"), "g.md", "good")
     const dir = makeProject(
-      `packs:\n  - source: file://${gone}\n    ref: v1\n  - source: ${ok}/good\n`,
+      `uses:\n  - source: file://${gone}\n    ref: v1\n  - source: ${ok}/good\n`,
     )
     const out = resolve(dir)
     expect(ids(out)).toEqual(["good"])
@@ -502,7 +492,7 @@ describe("cache and failure modes", () => {
 
   test("id: override on a multi-pack entry errors", () => {
     const repo = makePackRepo(["a", "b"])
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    id: one\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    id: one\n`))
     expect(out.errors.join(" ")).toContain("exactly one pack")
   })
 })
@@ -511,14 +501,14 @@ describe("review regressions", () => {
   test("zero-indent list items under packs: parse as entries", () => {
     const local = tempDir("zeroindent")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
-    const out = resolve(makeProject(`packs:\n- source: ${local}/rules\n`))
+    const out = resolve(makeProject(`uses:\n- source: ${local}/rules\n`))
     expect(ids(out)).toEqual(["rules"])
   })
 
   test("a commit sha works as ref via the fetch fallback", () => {
     const repo = makePackRepo(["rails"])
     const sha = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: ${sha}\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: ${sha}\n`))
     expect(ids(out)).toEqual(["rails"])
   })
 
@@ -529,33 +519,33 @@ describe("review regressions", () => {
     git(repo, "add", "-A")
     commit(repo, "p")
     git(repo, "tag", "v1")
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(out.roots.length).toBe(1)
     expect(out.roots[0].id).toBe(path.basename(repo))
     expect(out.roots[0].id).not.toMatch(/^[0-9a-f]{64}$/)
   })
 
   test("an option-shaped ref is rejected before any git call", () => {
-    const out = resolve(makeProject("packs:\n  - source: https://github.com/o/r\n    ref: --upload-pack=/bin/false\n"))
+    const out = resolve(makeProject("uses:\n  - source: https://github.com/o/r\n    ref: --upload-pack=/bin/false\n"))
     expect(out.errors.join(" ")).toContain("may not begin with `-`")
   })
 
   test("a git path: escaping the checkout errors", () => {
     const repo = makePackRepo(["rails"], "packs")
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    path: ../outside\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    path: ../outside\n`))
     expect(out.errors.join(" ")).toContain("escapes the source checkout")
   })
 
   test("a literal ~ source expands against HOME", () => {
     const home = tempDir("home")
     writeKnowledgeFile(path.join(home, "packs", "kk"), "k.md", "kk rule")
-    const project = makeProject("packs:\n  - source: ~/packs/kk\n")
+    const project = makeProject("uses:\n  - source: ~/packs/kk\n")
     expect(ids(resolve(project, undefined, { HOME: home }))).toEqual(["kk"])
   })
 
   test("id: renames a single-pack git entry and keeps its git metadata", () => {
     const repo = makePackRepo(["rails"])
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    pack: rails\n    id: team-rails\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    pack: rails\n    id: team-rails\n`))
     expect(ids(out)).toEqual(["team-rails"])
     expect(out.roots[0].ref).toBe("v1")
   })
@@ -563,14 +553,14 @@ describe("review regressions", () => {
   test("CRLF-terminated config parses identically", () => {
     const local = tempDir("crlf")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
-    const config = `packs:\r\n  - source: ${local}/rules\r\n`
+    const config = `uses:\r\n  - source: ${local}/rules\r\n`
     const out = resolve(makeProject(config))
     expect(ids(out)).toEqual(["rules"])
   })
 
   test("empty pack: selection warns instead of silently installing nothing", () => {
     const repo = makePackRepo(["rails"])
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n    pack: []\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n    pack: []\n`))
     expect(ids(out)).toEqual([])
     expect(out.warnings.join(" ")).toContain("lists no ids")
   })
@@ -579,7 +569,7 @@ describe("review regressions", () => {
     const local = tempDir("skipwarn")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
     writeFileSync(path.join(local, "rules", "notes.md"), "just notes, no frontmatter\n")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/rules\n`))
     expect(ids(out)).toEqual(["rules"])
     expect(out.warnings.join(" ")).toContain("skipped pack file `rules/notes.md`")
   })
@@ -587,7 +577,7 @@ describe("review regressions", () => {
   test("an apostrophe in a value does not absorb a trailing comment", () => {
     const local = tempDir("apos")
     writeKnowledgeFile(path.join(local, "o'brien-rules"), "r.md", "rule")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/o'brien-rules  # team's rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/o'brien-rules  # team's rules\n`))
     expect(ids(out)).toEqual(["o'brien-rules"])
   })
 
@@ -622,7 +612,7 @@ describe("symlink and ownership containment", () => {
     const linkPath = path.join(cache, cacheKey(repo, "v1"))
     symlinkSync(decoy, linkPath)
 
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`), cache)
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`), cache)
     expect(ids(out)).toEqual(["rails"])
     const decoyReal = realpathSync(decoy)
     for (const root of out.roots) expect(root.dir.startsWith(decoyReal)).toBe(false)
@@ -641,7 +631,7 @@ describe("symlink and ownership containment", () => {
     commit(repo, "link out")
     git(repo, "tag", "-f", "v1")
 
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(ids(out)).toEqual(["honest"])
     expect(out.errors).toEqual([])
     expect(out.warnings.length).toBe(1)
@@ -660,7 +650,7 @@ describe("symlink and ownership containment", () => {
     commit(repo, "link out")
     git(repo, "tag", "-f", "v1")
 
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(ids(out)).toEqual([])
     expect(out.errors.length).toBe(1)
     expect(out.errors[0]).toContain("pack `honest` not published")
@@ -678,7 +668,7 @@ describe("symlink and ownership containment", () => {
     commit(repo, "nested link out")
     git(repo, "tag", "-f", "v1")
 
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(ids(out)).toEqual(["clean"])
     expect(out.warnings).toEqual([])
     expect(out.errors.length).toBe(1)
@@ -693,7 +683,7 @@ describe("symlink and ownership containment", () => {
     commit(repo, "alias")
     git(repo, "tag", "-f", "v1")
 
-    const out = resolve(makeProject(`packs:\n  - source: file://${repo}\n    ref: v1\n`))
+    const out = resolve(makeProject(`uses:\n  - source: file://${repo}\n    ref: v1\n`))
     expect(ids(out)).toEqual(["alias", "honest"])
     expect(out.warnings).toEqual([])
   })
@@ -742,19 +732,18 @@ describe("compound.yaml uses:", () => {
     expect(resolve(dir, undefined, {}, ["--declared-only"])).toEqual({ declared: false, entries: 0, errors: [] })
   })
 
-  test("compound.yaml is declared first, so a config.yaml duplicate is the one dropped", () => {
-    const shared = tempDir("shared")
-    writeKnowledgeFile(path.join(shared, "house"), "rule.md", "shared rule")
-    const dir = makeProject("packs:\n  - source: local-packs\n")
-    writeKnowledgeFile(path.join(dir, "local-packs", "house"), "rule.md", "config rule")
-    writeFileSync(path.join(dir, "compound.yaml"), `uses:\n  - source: ${shared}\n`)
-    const out = resolve(dir)
-    expect(out.roots.map((r: { dir: string }) => realpathSync(r.dir))).toEqual([realpathSync(path.join(shared, "house"))])
-    expect(out.errors.join(" ")).toContain("duplicate pack id `house`")
-  })
-
-  test("modules: is refused under packs:, where no stack entry belongs", () => {
-    const out = resolve(makeProject("packs:\n  - source: x\n    modules: [auth]\n"))
-    expect(out.errors.join(" ")).toContain("unknown packs entry key `modules:`")
+  test("a packs: list left in the CE config is not read, and says where to move it", () => {
+    for (const name of ["config.yaml", "config.local.yaml"]) {
+      const dir = makeProject("uses: []\n")
+      mkdirSync(path.join(dir, ".compound-engineering"))
+      writeKnowledgeFile(path.join(dir, "local-packs", "house"), "rule.md", "old rule")
+      writeFileSync(path.join(dir, ".compound-engineering", name), "packs:\n  - source: local-packs\n")
+      const out = resolve(dir)
+      expect(out.roots).toEqual([])
+      expect(out.errors).toEqual([
+        `.compound-engineering/${name}: \`packs:\` is no longer read -- move its entries to \`uses:\` in compound.yaml at the repository root`,
+      ])
+      expect(resolve(dir, undefined, {}, ["--declared-only"]).declared).toBe(true)
+    }
   })
 })

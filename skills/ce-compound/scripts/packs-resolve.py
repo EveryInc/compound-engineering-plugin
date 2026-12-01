@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Resolve the Compound Packs declared in this repo's CE config into pack roots.
+"""Resolve the Compound Packs this repo declares in `compound.yaml` into pack roots.
 
-Reads the `uses:` list from `<repo-root>/compound.yaml`, then the `packs:` list
-from `<repo-root>/.compound-engineering/config.yaml` and `config.local.yaml`
-(all layers concatenate; a later layer adds, never replaces), validates each entry, resolves path and git sources, enumerates the packs each
+Reads the `uses:` list from `<repo-root>/compound.yaml`, validates each entry, resolves path and git sources, enumerates the packs each
 source publishes, applies selection, and prints one JSON object to stdout:
 
     {"roots": [{"id": "...", "dir": "/abs/path", "nested_rule_shaped": 0}],
@@ -24,19 +22,23 @@ cache: it parses both config layers, shape-checks each entry, and prints
 
     {"declared": <bool|null>, "entries": <n>, "errors": [...]}
 
-where `declared` is true when any entry parsed or the `packs:` block is
+where `declared` is true when any entry parsed or the `uses:` block is
 malformed (a broken declaration is still a declaration the consumer should
-surface), false when no layer names packs, and null when no
-repository -- and so no config -- could be located.
+surface), false when `compound.yaml` names no packs, and null when no
+repository -- and so no `compound.yaml` -- could be located.
 
 `compound.yaml` is the tool-neutral file at the repository root: `uses:` lists
 what the repository takes from compound libraries, in the entry shape below. An
-entry there that carries `modules:` names a compound stack, not a pack source;
-this resolver skips it. Every other top-level key in that file is ignored here.
+entry that carries `modules:` names a compound stack, not a pack source; this
+resolver skips it. Every other top-level key in that file is ignored here.
 
-Entry shape (documented subset -- anything else under `packs:` is a loud error):
+A `packs:` list in `.compound-engineering/config.yaml` or `config.local.yaml`
+is no longer read. One that is still there is a loud error naming the move, so
+a repository never loses its packs without being told.
 
-    packs:
+Entry shape (documented subset -- anything else under `uses:` is a loud error):
+
+    uses:
       - source: packs/local-rules              # repo-relative path
       - source: ~/packs/kk-style               # ~ or absolute path
       - source: https://github.com/o/r         # git URL: ref required
@@ -80,10 +82,10 @@ _uid_getter = getattr(os, "geteuid", None) or getattr(os, "getuid", None)
 _EFFECTIVE_UID = _uid_getter() if _uid_getter is not None else None
 GIT_TIMEOUT = float(os.environ.get("CE_PACKS_GIT_TIMEOUT") or 60)
 
-CONFIG_FILES = ("config.yaml", "config.local.yaml")
-SHARED_FILE = "compound.yaml"  # repo root; its `uses:` list precedes both config layers
-KNOWN_KEYS = {"source", "ref", "path", "pack", "id"}
-LIST_KEYS = {"packs": ("pack",), "uses": ("pack", "modules")}
+SHARED_FILE = "compound.yaml"  # repo root
+RETIRED_FILES = ("config.yaml", "config.local.yaml")  # their `packs:` key is no longer read
+KNOWN_KEYS = {"source", "ref", "path", "pack", "id", "modules"}
+LIST_KEYS = ("pack", "modules")
 SCALAR_KEYS = ("source", "ref", "path", "id")  # every known key but the list-valued `pack`
 _TREE_URL_RE = re.compile(
     r"^(?P<base>https?://github\.com/[^/\s]+/[^/\s]+?)(?:\.git)?/tree/(?P<ref>[^/\s]+)(?:/(?P<path>[^\s]*))?/?$"
@@ -163,7 +165,7 @@ def cache_base() -> str | None:
     return None
 
 
-# --- minimal YAML reader for the documented packs: subset --------------------
+# --- minimal YAML reader for the documented uses: subset -- --------------------
 
 def _strip_comment(line: str) -> str:
     """Drop a trailing comment (a # preceded by whitespace, outside quotes).
@@ -203,9 +205,9 @@ def _parse_value(raw: str):
     return _scalar(raw)
 
 
-def parse_packs_block(path: str, errors: list, block: str = "packs") -> list:
+def parse_packs_block(path: str, errors: list, block: str = "uses") -> list:
     """Return the entry dicts under this file's top-level `block:` key."""
-    list_keys = LIST_KEYS[block]
+    list_keys = LIST_KEYS
     if not os.path.isfile(path):
         return []
     with open(path, encoding="utf-8-sig", errors="replace") as fh:
@@ -222,7 +224,7 @@ def parse_packs_block(path: str, errors: list, block: str = "packs") -> list:
             key, sep, rest = line.partition(":")
             in_packs = bool(sep) and key.strip() == block and rest.strip() in ("", "[]")
             if sep and key.strip() == block and not in_packs:
-                # `packs: <inline value>` is malformed, not absent: say so rather
+                # `uses: <inline value>` is malformed, not absent: say so rather
                 # than letting a flow list or a bare path declare nothing.
                 errors.append(
                     f"{os.path.basename(path)}:{lineno}: `{block}:` must be a block list of"
@@ -266,9 +268,8 @@ def parse_packs_block(path: str, errors: list, block: str = "packs") -> list:
 
 
 def _set_key(entry: dict, key: str, raw_val: str, loc: str, errors: list, block: str) -> None:
-    known = KNOWN_KEYS | set(LIST_KEYS[block])
-    if key not in known:
-        errors.append(f"{loc}: unknown {block} entry key `{key}:` -- accepted keys: {', '.join(sorted(known))}")
+    if key not in KNOWN_KEYS:
+        errors.append(f"{loc}: unknown {block} entry key `{key}:` -- accepted keys: {', '.join(sorted(KNOWN_KEYS))}")
         return
     entry[key] = _parse_value(raw_val)
 
@@ -688,17 +689,17 @@ def _repo_root() -> str | None:
 
 
 def _main(argv: list) -> int:
-    parser = argparse.ArgumentParser(description="Resolve the Compound Packs declared in CE config.")
+    parser = argparse.ArgumentParser(description="Resolve the Compound Packs declared in compound.yaml.")
     parser.add_argument(
         "--declared-only", action="store_true",
-        help="parse and shape-check the packs: entries only; no git or cache work",
+        help="parse and shape-check the uses: entries only; no git or cache work",
     )
     args = parser.parse_args(argv)
     warnings, errors, roots, entries = [], [], [], []
 
     repo_root = _repo_root()
     if repo_root is None:
-        warnings.append("not inside a git repository; no CE config to read")
+        warnings.append(f"not inside a git repository; no {SHARED_FILE} to read")
         return _emit(args.declared_only, entries, roots, warnings, errors)
     # A `uses:` entry with `modules:` names a compound stack: not a pack source.
     entries.extend(
@@ -706,8 +707,13 @@ def _main(argv: list) -> int:
         if "modules" not in e
     )
     cfg_dir = os.path.join(repo_root, ".compound-engineering")
-    for name in CONFIG_FILES:
-        entries.extend(parse_packs_block(os.path.join(cfg_dir, name), errors))
+    for name in RETIRED_FILES:
+        old_errors: list = []
+        if parse_packs_block(os.path.join(cfg_dir, name), old_errors, "packs") or old_errors:
+            errors.append(
+                f".compound-engineering/{name}: `packs:` is no longer read"
+                f" -- move its entries to `uses:` in {SHARED_FILE} at the repository root"
+            )
 
     if args.declared_only:
         for entry in entries:
@@ -720,8 +726,7 @@ def _main(argv: list) -> int:
         except Exception as exc:  # one entry's surprise is that entry's error, not everyone's
             errors.append(f"{_entry_label(entry)}: unexpected error resolving entry: {exc}")
 
-    # First declaration wins: compound.yaml, then config.yaml, then
-    # config.local.yaml, so a personal pack can never displace the team's.
+    # First declaration wins.
     by_id = {}
     final = []
     for root in roots:

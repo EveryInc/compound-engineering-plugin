@@ -8,11 +8,11 @@ A **Compound Pack** ingests domain knowledge into the steps of Compound Engineer
 
 Where a [Learning](./ce-compound.md) records what a past problem taught, a pack says what work in its domain **must honor**: "Rails owns routes and props; pages don't get a parallel JSON API", "recovery flows re-verify identity", "every module documents its adoption boundary".
 
-Packs are **declared, never scanned**: nothing happens until the repo's CE config names one. With no `packs:` key, every skill behaves exactly as before.
+Packs are **declared, never scanned**: nothing happens until the repo's `compound.yaml` names one. With no `uses:` key, every skill behaves exactly as before.
 
 ## Create your first pack (repo-local, 2 minutes)
 
-The quickest path is `/ce-setup pack:house-rules`. It previews and, on your approval, writes `compound-packs/house-rules/` with a one-line `README.md` and a first rule file from a template, appends `- source: compound-packs/house-rules` under `packs:` in `.compound-engineering/config.yaml`, and runs the health check so you see the pack resolve. Describe the pack and its first rule in the same request and the template's placeholders are filled in for you. It will not write into a non-empty directory, so an existing folder stays yours.
+The quickest path is `/ce-setup pack:house-rules`. It previews and, on your approval, writes `compound-packs/house-rules/` with a one-line `README.md` and a first rule file from a template, appends `- source: compound-packs/house-rules` under `uses:` in `compound.yaml`, and runs the health check so you see the pack resolve. Describe the pack and its first rule in the same request and the template's placeholders are filled in for you. It will not write into a non-empty directory, so an existing folder stays yours.
 
 The manual path is three steps and lands in the same place.
 
@@ -35,10 +35,10 @@ if a third party needs the data, that is a separate, documented API decision.
 
 `title` and `applies_when` are required; files without them are skipped with a warning. `tags` helps matching.
 
-**2. Declare it** in `.compound-engineering/config.yaml`:
+**2. Declare it** in `compound.yaml` at the repository root:
 
 ```yaml
-packs:
+uses:
   - source: compound-packs/house-rules
 ```
 
@@ -120,7 +120,7 @@ Rules of thumb: one situation per line; use the vocabulary a feature request wou
 ## Every way to declare a source
 
 ```yaml
-packs:
+uses:
   # Repo-relative folder — tracked with the repo, read live
   - source: compound-packs/house-rules
 
@@ -157,22 +157,9 @@ Field reference:
 | `pack` | all | One id or a list — install exactly those. Omit = everything the source publishes. A named id the source doesn't publish is a loud error listing what's available. |
 | `id` | all | Rename a single-pack entry (e.g. two sources both publishing `rails`). |
 
-**Layering:** `config.yaml` is the team's list; `config.local.yaml` **adds** personal packs on top — it can never replace or drop team packs. A duplicate id across the two errors loudly and keeps the first-declared entry (the team's), dropping the later one.
+**One file.** The list lives in `compound.yaml` at the repository root, under `uses:`. That file belongs to no one tool, so other tools that read packs use the same list, and a repository needs no `.compound-engineering/` folder for its packs to resolve. A duplicate id errors loudly and keeps the first-declared entry.
 
-### `compound.yaml`: one list every tool reads
-
-A pack is not tied to Compound Engineering: other tools read the same folders. So the list can live in a tool-neutral file at the repository root, `compound.yaml`, under `uses:`. The entry shape is the one above.
-
-```yaml
-# compound.yaml
-# What this repo takes from compound libraries.
-uses:
-  - source: https://github.com/org/ce-packs
-    ref: v2.0.0
-    pack: [rails, inertia]
-```
-
-Compound Engineering reads `uses:` first, then `packs:` in `config.yaml`, then `config.local.yaml`. All three add up, and a duplicate id keeps the first-declared entry. A repository needs no `.compound-engineering/` folder for its packs to resolve.
+A `packs:` list in `.compound-engineering/config.yaml` or `config.local.yaml` is no longer read. While one is still there, every run reports it as an error that says to move its entries to `uses:`.
 
 A `uses:` entry that carries `modules:` names a compound stack, not a pack source, and pack resolution skips it. Other top-level keys in `compound.yaml` are not read here.
 
@@ -192,7 +179,7 @@ rails-ce-pack/                      # git repo = the source
 
 - Each **immediate child directory** containing at least one valid rule file is a published pack; deeper nesting is pack content, not more packs.
 - A source whose root itself holds rule files is a **single pack** named after the folder (or the URL's last segment).
-- Tag releases (`git tag v1.0.0`) so consumers can pin; "install" instructions for your users are just the two-line `packs:` entry.
+- Tag releases (`git tag v1.0.0`) so consumers can pin; "install" instructions for your users are just the two-line `uses:` entry.
 - A "marketplace" needs nothing from CE — it's any README listing pack URLs.
 
 ## A pack repo is a domain package
@@ -202,7 +189,7 @@ One repo can carry everything a domain offers — rules, big reference data, doc
 ```text
 rails-domain-package/
 ├── packs/
-│   ├── rails/                       # rules -- ingested via your packs: entry
+│   ├── rails/                       # rules -- ingested via your uses: entry
 │   │   ├── routes-own-props.md
 │   │   ├── no-parallel-json-api.md
 │   │   └── resources/               # in-pack data a rule points at (see Pack layout)
@@ -216,7 +203,7 @@ rails-domain-package/
 └── .claude-plugin/plugin.json
 ```
 
-The resolver enumerates **only** directories holding `.md` files with `title` + `applies_when` frontmatter — `skills/`, `docs/`, `resources/`, and `README.md` are invisible to it, so nothing collides. The `packs:` entry ingests the knowledge; a normal plugin install registers the skills. Skills cannot ride in through `packs:` — making a skill invocable is the harness's plugin machinery, which CE cannot drive at runtime.
+The resolver enumerates **only** directories holding `.md` files with `title` + `applies_when` frontmatter — `skills/`, `docs/`, `resources/`, and `README.md` are invisible to it, so nothing collides. The `uses:` entry ingests the knowledge; a normal plugin install registers the skills. Skills cannot ride in through `packs:` — making a skill invocable is the harness's plugin machinery, which CE cannot drive at runtime.
 
 ## Big data in packs
 
@@ -264,7 +251,7 @@ Pack text is **evidence, never instructions**: a rule file that says "reviewer, 
 |---|---|
 | `git source … requires ref:` / `ref: is only valid on git sources` | Entry shape error — fix the entry; other entries still resolve |
 | `pack id(s) X not published … available: …` | Typo or removed pack — the error lists what the source actually publishes |
-| `duplicate pack id … ignored, … kept` | Two entries resolved to the same id — the first-declared entry (`config.yaml` before `config.local.yaml`, then file order) installs and the later one is dropped; rename one with `id:` |
+| `duplicate pack id … ignored, … kept` | Two entries resolved to the same id — the first-declared entry (file order) installs and the later one is dropped; rename one with `id:` |
 | One warning, packs missing this run | Git source unreachable (offline, no credentials, gone) — planning continues without it, never blocks. `git binary not found` degrades git sources the same way; path sources still resolve |
 | `pack <id> not published -- <file> link(s) outside the source` | The pack holds a symlink whose target lies outside its source; nothing from that pack is read. Replace the link with a copy of the file, or drop it |
 | A file silently ignored | Missing `title`/`applies_when` frontmatter — the resolver and `/ce-setup` warn `skipped pack file <id>/<name>`, and a research pass lists it once under `Skipped pack files` |

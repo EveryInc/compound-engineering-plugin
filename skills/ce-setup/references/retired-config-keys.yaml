@@ -54,3 +54,7 @@ work_engine_model:
 work_engine_target:
   kind: remove
   reason: "Never a supported setting; list the harness in a work_engine_preferences entry (harness plus optional model)."
+
+packs:
+  kind: remove
+  reason: "No longer read; Compound Packs are declared under uses: in compound.yaml at the repository root. Move these entries there first."

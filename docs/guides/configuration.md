@@ -26,14 +26,12 @@ Two other things make `docs_root` unlike the other settings:
 
 ## Compound Packs (experimental — shape may change)
 
-> Full guide — authoring rule files, publishing multi-pack repos, per-stage behavior, troubleshooting: [Compound Packs](./packs.md). This section is the config-key reference.
+> Full guide — authoring rule files, publishing multi-pack repos, per-stage behavior, troubleshooting: [Compound Packs](./packs.md). This section is the reference for the `uses:` list. It lives in `compound.yaml` at the repository root, not in `.compound-engineering/config.yaml`: packs are read by more than one tool. A `packs:` list left in CE config is no longer read and is reported as an error.
 
-> Packs can also be declared under `uses:` in a root `compound.yaml`, which is read before this key. See [`compound.yaml`](./packs.md#compoundyaml-one-list-every-tool-reads).
-
-A **Compound Pack** is a folder of prescriptive domain knowledge that planning reads alongside `docs/solutions/` learnings. Where a learning records what a past problem taught, a pack says what work in its domain must honor — "Rails owns routes and props; pages do not get a parallel JSON API", "recovery flows re-verify identity". Packs are **declared, never scanned**: each pack participates because a `packs` entry in CE config names it.
+A **Compound Pack** is a folder of prescriptive domain knowledge that planning reads alongside `docs/solutions/` learnings. Where a learning records what a past problem taught, a pack says what work in its domain must honor — "Rails owns routes and props; pages do not get a parallel JSON API", "recovery flows re-verify identity". Packs are **declared, never scanned**: each pack participates because a `uses` entry in `compound.yaml` names it.
 
 ```yaml
-packs:
+uses:
   - source: compound-packs/local-rules                       # repo-relative path, read live
   - source: ~/compound-packs/kk-style                        # machine-local path, read live
   - source: https://github.com/org/rails-ce-pack    # git URL, cached at ref
@@ -44,7 +42,7 @@ packs:
 
 Entry fields: `source` (required — repo-relative path, `~`/absolute path, or git URL), `ref` (git only, required; a full commit sha reproduces exactly, a tag reproduces until upstream force-moves it, and a branch freezes at its cached resolution per machine and can drift — the `/ce-setup` health check notes when a cached tag or branch no longer matches upstream), `path` (git only — scope the source to a subfolder; a pasted GitHub `…/tree/<ref>/<sub>` URL sets `ref` and `path` itself), `pack` (select one id or a list; omit to install everything the source publishes), and `id` (rename a single-pack entry).
 
-The lists from `config.yaml` and `config.local.yaml` **concatenate** — a local file adds personal packs but can never replace or drop the team's list, and a duplicate id across entries errors loudly with neither installing. A source publishes packs by convention: each immediate child directory holding valid knowledge files is a pack (directory name = id); a source directory holding knowledge files directly is itself a single pack; deeper nesting is pack content, not packs.
+A duplicate id across entries errors loudly and keeps the first-declared entry. A source publishes packs by convention: each immediate child directory holding valid knowledge files is a pack (directory name = id); a source directory holding knowledge files directly is itself a single pack; deeper nesting is pack content, not packs.
 
 Each knowledge file is markdown with YAML frontmatter in the same shape `docs/solutions/` entries use. `title` and `applies_when` are required; `tags` helps matching.
 
