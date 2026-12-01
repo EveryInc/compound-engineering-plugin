@@ -20,12 +20,14 @@ An Antigravity store is <gemini dir>/<app data dir>/, by default
       Condensed text to PATH; stdout gets one _meta JSON line.
 """
 import argparse
+import io
 import json
 import os
 import re
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
@@ -78,7 +80,7 @@ def cmd_sessions(args):
             meta["warnings"].append(f"{store}: no conversation_summaries.db")
             continue
         try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            con = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True)
             con.row_factory = sqlite3.Row
             cursor = con.execute("select * from conversation_summaries")
             columns = {c[0] for c in cursor.description}
@@ -98,6 +100,9 @@ def cmd_sessions(args):
             if not paths or (last and last < since):
                 continue
             cid = row["conversation_id"]
+            if not isinstance(cid, str) or cid in ("", ".", "..") or "/" in cid or "\\" in cid:
+                meta["warnings"].append(f"{store}: skipped a conversation id that is not a plain name: {cid!r}")
+                continue
             logs = os.path.join(store, "brain", cid, ".system_generated", "logs")
             file = next((os.path.join(logs, n) for n in TRANSCRIPTS if os.path.isfile(os.path.join(logs, n))), None)
             out = {"platform": "antigravity", "session": cid, "cwd": paths[0], "store": store,
@@ -151,7 +156,7 @@ def arg_summary(args):
 
 
 def read_steps(stats):
-    for line in sys.stdin:
+    for line in io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace"):
         stats["lines"] += 1
         try:
             step = json.loads(line)

@@ -547,7 +547,7 @@ def extract_one(job):
 def extract_target(row, dest_dir):
     if row.get("platform") == "antigravity":
         # Every Antigravity transcript has the same file name, so name its extracts after the conversation.
-        return row["file"], os.path.join(dest_dir, f"{row['session']}.jsonl"), ANTIGRAVITY_EXTRACTORS
+        return row["file"], os.path.join(dest_dir, f"{single_component(row['session'], 'session id')}.jsonl"), ANTIGRAVITY_EXTRACTORS
     return row["file"], os.path.join(dest_dir, os.path.basename(row["file"])), HISTORY_EXTRACTORS
 
 

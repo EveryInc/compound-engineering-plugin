@@ -494,6 +494,37 @@ describe("retro-state ledger", () => {
     expect(errors).not.toContain("ok")
   })
 
+  test("Antigravity discovery skips a conversation id that is not a plain name and reads a store path with # in it", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "host #1?", "antigravity-acp")
+    antigravityStore(store, [{ id: "ffff6666", workspace: main, steps: agySteps }])
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("insert into conversation_summaries values (?, 't', 0, ?, ?, 'ffff6666')", ["../escape", new Date().toISOString(), JSON.stringify([`file://${main}`])])
+    db.close()
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
+    expect(found.json.warnings.join(" ")).toContain("not a plain name")
+  })
+
+  test("extract refuses an Antigravity child id that would leave the extracts folder", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const out = mkdtempSync(path.join(root, "run-"))
+    const file = path.join(root, "t.jsonl")
+    writeFileSync(file, `${JSON.stringify(agySteps[0])}\n`)
+    const rows = [
+      { platform: "antigravity", session: "top-1", file },
+      { platform: "antigravity", session: "../../escape", parent_session: "top-1", file },
+    ]
+    writeFileSync(path.join(out, "sessions.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n")
+
+    expect(run(env, main, ["extract", "--out", out, "top-1"]).code).toBe(EXIT_INVALID)
+    expect(existsSync(path.join(out, "escape.jsonl.skeleton.txt"))).toBe(false)
+  })
+
   test("an Antigravity store without workspace columns is a warning, not zero sessions", () => {
     const { root, env } = sandbox()
     const main = repo(env, root)
