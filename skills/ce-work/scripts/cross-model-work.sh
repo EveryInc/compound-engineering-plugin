@@ -706,7 +706,6 @@ if [ "${1:-}" = "--check-model" ]; then
       AGY_WRAPPER="$(acpx_agy_wrapper "$CHECK_DIR" "$GEMINI_HOME_DIR")" || { echo "cannot prepare the agy ACP launcher" >&2; exit 2; }
     fi
   fi
-  # Match the Cursor dispatch account without forwarding ambient credentials.
   MIN_ENV=(env)
   if [ "$ROUTE" = cursor-model ]; then
     build_acpx_environment "$ROUTE"
