@@ -106,7 +106,7 @@ def next_step(pr, parks, on_default, ignored=()):
     """One next step, and who takes it. 'run' is afg's own; 'owner' is a person's."""
     p = parks.get(f"pr:{pr['number']}")
     if p and p.get("needs") in ("authority", "access", "fact"):
-        return "owner", f"{p['recommend']} (parked: {p['why']})"
+        return "owner", f"{promise(p)}{p['recommend']} (parked: {p['why']})"
     if pr["mergeable"] == "CONFLICTING":
         return "run", "resolve the conflict"
     failing = sorted({c.get("name") or c.get("context") or "?" for c in pr.get("statusCheckRollup") or []
@@ -120,6 +120,14 @@ def next_step(pr, parks, on_default, ignored=()):
     if pr["isDraft"]:
         return "run", "finish it and mark it ready, or close it"
     return "run", "test, review and land it" if on_default else "land what it is stacked on"
+
+
+def promise(p):
+    """When the contract promised an answer, and who is told once that day has passed."""
+    if not p.get("due"):
+        return ""
+    late = hours(p["due"]) or 0
+    return f"LATE since {p['due'][:10]}, tell {p['promised']['late']}: " if late > 0 else f"by {p['due'][:10]}: "
 
 
 def waiting(path, rows):
@@ -183,7 +191,7 @@ def look(path):
             p = parks.get(f"commit:{sha}")
             owner = p and p.get("needs") in ("authority", "access", "fact")
             out["items"].append({"kind": "commit", "id": sha[:10], "title": j["what"], "by": "afg", "who": "owner" if owner else "run",
-                                 "step": p["recommend"] if p else "test, review and land it", "idle_hours": hours(heads[-1]["at"])})
+                                 "step": promise(p) + p["recommend"] if p else "test, review and land it", "idle_hours": hours(heads[-1]["at"])})
         else:
             out["items"].append({"kind": "job", "id": job, "title": j["what"], "by": "afg", "who": "run",
                                  "step": "finish it, or end it when its worker is gone", "idle_hours": hours(j["at"])})

@@ -17,10 +17,12 @@ Store: <main checkout>/.context/compound-engineering/afg/, shared by every
 linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.
   state.json    the run lease
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
+                main-check, looked, blocked,
                 upstream-rules, upstream-search, upstream-judge, upstream-ready, upstream-verdict,
                 park, answer, retire, land-intent, land, rejected, close, update
   allowance.json  optional, written by whatever shares this machine's capacity
-                across repositories: {"version": 1, "jobs": <at once>, "expires_at": <UTC>}.
+                across repositories: {"version": 1, "jobs": <at once>, "expires_at": <UTC>}, and
+                optionally "work" (kinds of the contract), "tokens" and "granted_at".
                 Present, it bounds every new job; this script only reads it.
 """
 import argparse
@@ -46,7 +48,10 @@ except ImportError:
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import upstream  # noqa: E402  the file beside this one
+import contract  # noqa: E402  the files beside this one
+import page  # noqa: E402
+import upstream  # noqa: E402
+import usage  # noqa: E402
 
 LEASE_TTL = timedelta(hours=3)
 EARN_AFTER = 5
@@ -118,6 +123,7 @@ TOKEN_HEX = 16
 
 # Changes a human always lands. Matched against old and new paths, lowercased.
 HARD_PATHS = [
+    ("judge", r"^contract\.yaml$|^\.github/promises\.svg$"),
     ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|compound-engineering|claude|codex|cursor|agents|vscode|devcontainer)/"),
     ("judge", r"(^|/)(\.gitlab-ci\.ya?ml|\.travis\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|jenkinsfile|appveyor\.yml|\.drone\.yml)$|(^|/)\.githooks/"),
     ("judge", r"(^|/)(karma\.conf\.[^/]+|\.mocharc[^/]*|\.eslintrc[^/]*|phpunit\.xml[^/]*|[^/]*\.workspace\.[^/]+|jest\.setup\.[^/]+|tsconfig[^/]*\.json|turbo\.json|nx\.json|build\.gradle[^/]*|\.swcrc|biome\.jsonc?)$"),
@@ -521,6 +527,12 @@ def load_policy(repo):
     if p["autonomous_profile"] == "hands-off" and "autonomous_ci" not in {**team, **mine}:
         # Hosted CI that does not run says nothing. Its own failures still count.
         p["autonomous_ci"] = "if-running"
+    try:
+        text = git("show", f"{tip}:{contract.PATH}").stdout if git("ls-tree", "--full-tree", "--name-only", tip, "--", contract.PATH).stdout.strip() else ""
+        p["contract"] = contract.read(text)
+    except (contract.Unsound, UnicodeError) as e:
+        # A contract that says something this cannot read permits nothing.
+        return {"active": False, "reason": "contract-malformed", "detail": str(e)}
     repo.policy = p
     return {"active": True, "source": source, **p}
 
@@ -547,13 +559,34 @@ def rule_id(rule):
     return hashlib.sha256(rule.encode("utf-8")).hexdigest()[:12]
 
 
-def judged(policy):
-    """Everything in the owner's words that must be confirmed at the exact head before it lands."""
-    return policy["autonomous_rules"] + policy["autonomous_landing_steps"]
+def judged(policy, kinds=None):
+    """Everything in the owner's words that must be confirmed at the exact head before it lands. Without kinds, all of it."""
+    terms = policy.get("contract") or {"work": {}}
+    return policy["autonomous_rules"] + policy["autonomous_landing_steps"] \
+        + [r for k, w in terms["work"].items() if kinds is None or k in kinds for r in w["rules"]]
+
+
+def contract_runs(policy, kinds):
+    return [c for k in kinds for c in policy["contract"]["work"][k]["runs"]] if policy.get("contract") else []
 
 
 def checks_id(policy):
-    return hashlib.sha256(json.dumps(policy["autonomous_checks"], sort_keys=True).encode()).hexdigest()[:12]
+    named = {k: w["runs"] for k, w in policy["contract"]["work"].items() if w["runs"]} if policy.get("contract") else {}
+    return hashlib.sha256(json.dumps([policy["autonomous_checks"], named] if named else policy["autonomous_checks"], sort_keys=True).encode()).hexdigest()[:12]
+
+
+def kinds_of(policy, job, motion):
+    return contract.kinds_for(policy["contract"], (job or {}).get("kind"), motion) if policy.get("contract") else []
+
+
+def contract_says(policy, job, motion, author, team):
+    """(why the contract keeps this from landing by itself, what it promised). It never allows what something else refuses."""
+    if not policy.get("contract"):
+        return [], None
+    kinds = kinds_of(policy, job, motion)
+    if job and job.get("kind") and kinds and policy["contract"]["work"][kinds[0]]["motion"] != motion:
+        return ["not-listed"], None
+    return contract.verdict(policy["contract"], kinds, author, team)
 
 
 def applying_checks(policy, names):
@@ -672,8 +705,11 @@ def ledger(repo):
 
 
 @contextmanager
-def machine_turn(repo, token, seconds):
-    """One check at a time on this machine, and up to two more while processors are idle. Waiting is not failing."""
+def machine_turn(repo, token, seconds, alone=False):
+    """One check at a time on this machine, and up to two more while processors are idle. Waiting is not failing.
+
+    alone: nothing else runs in any lane meanwhile, because idle processors are what a measurement leaves.
+    """
     if fcntl is None or not hasattr(os, "getuid"):
         raise Failure("file locking is unavailable")
     path = os.path.join(os.environ.get("AFG_TURN_DIR") or "/tmp", f"afg-line-{os.getuid()}.lock")
@@ -690,9 +726,13 @@ def machine_turn(repo, token, seconds):
                 if not first_in_line(ticket):
                     raise OSError("not yet")
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    for lane in [fd, *more] if alone else [fd]:
+                        fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError:
-                    if not machine_spare():
+                    if alone:
+                        for lane in [fd, *more]:
+                            fcntl.flock(lane, fcntl.LOCK_UN)
+                    if alone or not machine_spare():
                         raise
                     for extra in more:
                         try:
@@ -845,12 +885,16 @@ def allowance(repo):
         data = json.loads(text)
         jobs, expires = data["jobs"], parse_iso(data["expires_at"])
         sound = type(data["version"]) is int and data["version"] == 1 and type(jobs) is int and jobs >= 0 and expires.tzinfo is not None
+        work, tokens, since = data.get("work"), data.get("tokens"), data.get("granted_at")
+        sound = sound and (work is None or isinstance(work, list) and all(isinstance(k, str) for k in work))
+        sound = sound and (tokens is None or type(tokens) is int and tokens >= 0 and parse_iso(since).tzinfo is not None)
         spent = sound and expires <= now()
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
         return nothing
     if not sound:
         return nothing
-    return {"jobs": 0 if spent else jobs, "state": "expired" if spent else "current", "expires_at": iso(expires)}
+    return {"jobs": 0 if spent else jobs, "state": "expired" if spent else "current", "expires_at": iso(expires),
+            **({"work": work} if work is not None else {}), **({"tokens": tokens, "granted_at": since} if tokens is not None else {})}
 
 
 def active_work(rows):
@@ -869,6 +913,10 @@ def allowance_reasons(repo, rows):
         return ["allowance-missing"] if begun.get("under_allowance", begun.get("allowed")) else []
     if given["state"] != "current":
         return [f"allowance-{given['state']}"]
+    if "tokens" in given:
+        used = usage.spent([repo.main or repo.common, *(t["worktree"] for t in worktrees())], given["granted_at"])
+        if used is not None and used >= given["tokens"]:
+            return ["allowance-tokens-spent"]
     return ["allowance-spent"] if len(active_work(rows)) >= given["jobs"] else []
 
 
@@ -1391,7 +1439,7 @@ def carried_review(rows, subject, head, base):
     return None if any(n.strip() and near(n.strip()) for n in moved) else last
 
 
-def receipt_reasons(policy, rows, subject, head, base, guards=()):
+def receipt_reasons(policy, rows, subject, head, base, guards=(), kinds=()):
     out = []
     for g in guards:
         r = receipt(rows, subject, head, base, "guard", file=g, checks=checks_id(policy))
@@ -1409,7 +1457,7 @@ def receipt_reasons(policy, rows, subject, head, base, guards=()):
             out.append(f"{kind}-missing")
         elif not r.get("ok"):
             out.append(f"{kind}-failed")
-    for rule in judged(policy):
+    for rule in judged(policy, kinds):
         r = receipt(rows, subject, head, base, "rule", rule=rule_id(rule))
         if r is None:
             out.append("rule-unjudged")
@@ -1502,8 +1550,11 @@ def gate(repo, policy, rows, number):
         reasons.append("hard-limit")
     if facts["major"]:
         reasons.append("major-update")
-    reasons += receipt_reasons(policy, rows, f"pr:{number}", head, base, () if stopped else guards_of(facts))
-    return reasons, {"pr": number, "url": pr["url"], "head": head, "base": base, "level": level, "motion": motion,
+    reasons += receipt_reasons(policy, rows, f"pr:{number}", head, base, () if stopped else guards_of(facts), kinds_of(policy, job, motion))
+    said, promised = contract_says(policy, job, motion, author, True)
+    reasons += said
+    return reasons, {**({"promised": promised} if promised else {}),
+                     "kind": (job or {}).get("kind"), "pr": number, "url": pr["url"], "head": head, "base": base, "level": level, "motion": motion,
                      "author": author, "trust": trust, "hard_limits": stopped, "guards": guards_of(facts), "branch": pr["headRefName"]}
 
 
@@ -1515,6 +1566,9 @@ def cmd_policy(a, repo):
         rows = ledger(repo)
         p["levels"] = {m: level_for(p, m, None, landed_count(repo, rows, m)) for m in p["autonomous_motions"]}
         p["rules"] = [{"id": rule_id(r), "text": r} for r in judged(p)]
+        if p.get("contract"):
+            p["kinds"] = {k: {"motion": w["motion"], "team": w["open_to"].get("team"), "rules": [rule_id(r) for r in w["rules"]], "examples": w["examples"]}
+                          for k, w in p["contract"]["work"].items()}
         p["jobs_left"] = jobs_left(p, rows)
         p["landing"] = p["autonomous_landing"]
         p["allowance"] = {"enforced": True, **(allowance(repo) or {"state": "none"})}
@@ -1557,11 +1611,45 @@ def settle(repo, rows):
             append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"])
 
 
+def not_the_maintainer(repo, policy):
+    """Why this account only contributes here. Settings that come with a clone speak for whoever maintains it."""
+    if not policy.get("contract") or repo.upstream:
+        return None
+    facts = gh_json("api", f"repos/{repo.name}")
+    if (facts.get("permissions") or {}).get("push") is False:
+        return "cannot-push"
+    # A fork's own maintainer says so in a file the clone did not bring.
+    return "fork" if facts.get("fork") and "config.local.yaml" not in policy["source"] else None
+
+
+def one_answer_blocks(repo, rows):
+    """The parked repair of the default branch that every landing waits for, once a run has come back with nothing because of it.
+
+    One run a day still looks, and so does one after the tip moved, the owner answered, or anything landed.
+    """
+    for item, p in parked(rows).items():
+        if p.get("needs") not in ("authority", "access") or p.get("tip") != repo.tip():
+            continue
+        kind, _, n = item.partition(":")
+        jobs = [r["job"] for r in rows if r["event"] == "adopt" and (kind == "pr" and str(r.get("pr")) == n or kind == "commit" and r.get("sha") == n)]
+        if kind != "main" and not any((job_of(rows, j) or {}).get("motion") == "main-red" for j in jobs):
+            continue
+        at = max(i for i, r in enumerate(rows) if r["event"] == "park" and r["item"] == item)
+        since = rows[at:]
+        runs = [r for r in since if r["event"] == "run"]
+        if runs and parse_iso(runs[-1]["at"]) > now() - timedelta(days=1) and not any(r["event"] in ("land", "close", "answer", "rejected") for r in since):
+            return p
+    return None
+
+
 def cmd_begin(a, repo):
     policy = load_policy(repo)
     if not policy["active"] or a.dry_run:
         return emit({"token": None, "mode": "report-only", "reason": policy.get("reason", "dry-run"),
                      "detail": policy.get("detail")})
+    stranger = not_the_maintainer(repo, policy)
+    if stranger:
+        return emit({"token": None, "mode": "contribute", "why": stranger})
     with locked(repo):
         if repo.upstream:
             upstream.mark(sys.modules[__name__], repo)
@@ -1577,6 +1665,14 @@ def cmd_begin(a, repo):
             reclaimed = True
         token = secrets.token_hex(TOKEN_HEX // 2)
         settle(repo, ledger(repo))
+        rows = ledger(repo)
+        held = None if a.anyway or repo.upstream else one_answer_blocks(repo, rows)
+        if held:
+            first = not any(r["event"] == "blocked" and r["item"] == held["item"] and r["parked_at"] == held["at"] for r in rows)
+            if first:
+                append(repo, "blocked", item=held["item"], parked_at=held["at"])
+            write_state(repo, {})
+            return emit({"token": None, "mode": "blocked", "item": held["item"], "why": held["why"], "recommend": held["recommend"], "tell_owner": first})
         append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
                            "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
@@ -1812,7 +1908,7 @@ def cmd_observe(a, repo):
     for i in issues:
         i["author"], i["parked"] = canonical(i["author"]), is_parked(f"issue:{i['number']}", i["updatedAt"])
     return emit({"repo": repo.name, "default_branch": repo.default, "tip": repo.tip(), "main": state,
-                 "main_failing": failing, "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
+                 "main_failing": failing, "looked": looked_at(repo, rows), "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
                  "parked_other": [{**r, "waiting": True} if k in waits else r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
                  "truncated": len(prs) >= 200 or len(issues) >= 200})
 
@@ -1851,6 +1947,9 @@ def open_own_prs(repo, rows):
 
 def job_denials(a, repo, policy, rows, origin, state):
     """Every (reasons, facts) against this job now, in the order `job` asks. It records nothing, but none means yes only inside locked()."""
+    given = allowance(repo) or {}
+    if given.get("work") is not None and a.kind not in given["work"]:
+        yield ["allowance-other-work"], allowance_facts(repo, rows)
     full, _ = place_reasons(repo, rows, a.motion)
     if "machine-busy" in full:
         yield ["machine-busy"], {}
@@ -1870,7 +1969,7 @@ def job_denials(a, repo, policy, rows, origin, state):
         yield full, {"going": going_now(rows)} if full == ["jobs-at-once"] else allowance_facts(repo, rows)
     # With CI ignored the checks here say whether main is broken, and a repair gets no exception from them.
     local = policy["autonomous_landing"] == "direct" and policy["autonomous_ci"] == "ignored"
-    if a.motion == "main-red" and state != "red" and not local:
+    if a.motion == "main-red" and state != "red" and not local and not fails_here(repo, rows):
         yield ["main-not-red"], {}
     if a.opens_pr:
         if level_for(policy, a.motion, repo.login, landed_count(repo, rows, a.motion)) == "report":
@@ -1888,6 +1987,12 @@ def job_denials(a, repo, policy, rows, origin, state):
                 yield ["open-pr-cap"], {}
 
 
+def fails_here(repo, rows):
+    """The saved checks, last run on this very tip, failed. Hosted checks can be older than what broke it."""
+    last = next((r for r in reversed(rows) if r["event"] == "main-check"), None)
+    return bool(last and last["tip"] == repo.tip() and not last["ok"] and parse_iso(last["at"]) > now() - timedelta(days=1))
+
+
 def lasting(against, otherwise):
     """The first that waiting for a place does not lift (not in PASSING): it would refuse the job anyway."""
     return next((x for x in against if not set(x[0]) <= PASSING), otherwise)
@@ -1900,6 +2005,14 @@ def start_job(a, repo):
         return [policy["reason"]], {}
     if a.motion not in policy["autonomous_motions"]:
         return ["motion-off"], {}
+    if policy.get("contract"):
+        listed = {k: w["motion"] for k, w in policy["contract"]["work"].items()}
+        if a.kind is None:
+            return ["kind-missing"], {"listed": listed}
+        if listed.get(a.kind) != a.motion:
+            return ["not-listed"], {"listed": listed}
+        if contract.audience(policy["contract"], a.kind, repo.login, True) is None:
+            return ["not-open-to-author"], {"listed": listed}
     if a.motion in ORIGIN_REQUIRED and (not a.origin or a.motion == "bugs" and (a.origin == "internal" or a.origin.startswith("idea:")) and not repo.upstream):
         return ["origin-missing"], {}
     origin = a.origin or "internal"
@@ -1925,7 +2038,7 @@ def start_job(a, repo):
         job = secrets.token_hex(6)
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
                red_tip=repo.tip() if a.motion == "main-red" else None, what=a.what,
-               opens_pr=a.opens_pr)
+               opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}))
     return [], {"job": job, "motion": a.motion, "origin_trusted": trusted}
 
 
@@ -1948,6 +2061,22 @@ def cmd_job(a, repo):
         repo, why = open_repo(a)
         if why:
             return deny(*why)
+
+
+def cmd_looked(a, repo):
+    """This motion was looked at on this tip and held nothing to do, so the next run need not read it all again."""
+    with locked(repo):
+        require_lease(repo, a.token)
+        append(repo, "looked", motion=a.motion, tip=repo.tip(), what=a.what)
+    return emit({"looked": a.motion, "tip": repo.tip()})
+
+
+def looked_at(repo, rows):
+    out = {}
+    for r in rows:
+        if r["event"] == "looked" and r["tip"] == repo.tip() and parse_iso(r["at"]) > now() - timedelta(days=PARK_DAYS):
+            out[r["motion"]] = {"at": r["at"], "what": r["what"]}
+    return out
 
 
 def cmd_job_end(a, repo):
@@ -2083,6 +2212,14 @@ def on_earlier_tip(repo, sha):
     return bool(base) and local_commits_own(repo, sha, base=base)
 
 
+def job_for_subject(a, rows):
+    if a.pr is not None:
+        found = adopted(rows, a.pr)
+        return job_of(rows, found[-1]["job"]) if found else None
+    row = next((r for r in reversed(rows) if r["event"] == "adopt" and r.get("sha") == a.sha), None)
+    return job_of(rows, row["job"]) if row else None
+
+
 def is_own(a, repo, policy, rows):
     return a.pr is None or author_facts(repo, policy, rows, pr_view(repo, a.pr))[0] == "own"
 
@@ -2145,7 +2282,9 @@ def cmd_test(a, repo):
         pr = pr_view(repo, a.pr)
         if handling(repo, policy, rows, {**pr, "job": None}) == "diff-only" or pr["headRefOid"] != head:
             return deny("level-below-babysit")
-    commands = applying_checks(policy, facts["names"])
+    named = job_for_subject(a, rows)
+    motion = motion_of(named, facts)
+    commands = applying_checks(policy, facts["names"]) + contract_runs(policy, kinds_of(policy, named, motion))
     if not commands:
         return deny("no-check-applies")
     if a.dry_run:
@@ -2245,7 +2384,7 @@ def cmd_turn(a, repo):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     try:
-        with machine_turn(repo, None, MACHINE_WAIT):
+        with machine_turn(repo, None, MACHINE_WAIT, a.alone):
             proc = subprocess.Popen(a.run, shell=True, env=scrubbed_env(tmp), stdin=subprocess.DEVNULL, stdout=sys.stderr,
                                     start_new_session=True)
             try:
@@ -2260,7 +2399,20 @@ def cmd_turn(a, repo):
 
 
 def cmd_check(a, repo):
-    """Run candidate checks on the default branch tip exactly as `test` would. Records nothing."""
+    """Run candidate checks on the default branch tip exactly as `test` would. Records nothing, except with --saved."""
+    if bool(a.run) == a.saved:
+        return deny("run-or-saved")
+    if a.saved:
+        policy = load_policy(repo)
+        if not policy["active"]:
+            return deny(policy["reason"])
+        if repo.upstream:
+            return deny("upstream-refuses")
+        a.run = [c["run"] for c in policy["autonomous_checks"]]
+        if not a.run:
+            return deny("no-check-applies")
+        with locked(repo):
+            require_lease(repo, a.token)
     head, tmp, proc, ran = repo.tip(), short_temp_dir("afg-check-"), None, []
     tree, log = os.path.join(tmp, "tree"), os.path.join(tmp, "log")
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -2291,6 +2443,12 @@ def cmd_check(a, repo):
         git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
         shutil.rmtree(tmp, ignore_errors=True)
     ok = all(x["exit"] == 0 for x in ran)
+    if a.saved:
+        with locked(repo):
+            require_lease(repo, a.token)
+            # A check that never finished says nothing about the code.
+            if not any(x["exit"] == "timeout" for x in ran):
+                append(repo, "main-check", tip=head, ok=ok, failed=[x["run"] for x in ran if x["exit"] != 0])
     return emit({"ok": ok, "head": head, "ran": ran}, 0 if ok else 1)
 
 
@@ -2448,6 +2606,23 @@ def cmd_rule(a, repo):
     return emit({"recorded": a.verdict, "head": head})
 
 
+def cmd_page(a, repo):
+    """What the person who decides reads. It lands nothing and counts as no receipt."""
+    policy = load_policy(repo)
+    if not policy["active"]:
+        return deny(policy["reason"])
+    shots = []
+    for s in a.shot:
+        name, sep, path = s.partition("=")
+        if not sep or not os.path.isfile(path) or not path.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+            return deny("shot-invalid")
+        shots.append((name, "file://" + os.path.realpath(path)))
+    p, why = page.build(sys.modules[__name__], repo, policy, ledger(repo), a.pr, a.sha, shots)
+    if why:
+        return deny(*why)
+    return emit({"page": page.write(sys.modules[__name__], repo, p), **{k: p[k] for k in ("title", "why_you", "waiting_for", "due", "decider", "undo")}})
+
+
 def cmd_gate(a, repo):
     reasons, facts = gate(repo, load_policy(repo), ledger(repo), a.pr)
     return deny(*reasons, **facts) if reasons else emit({"allowed": True, **facts})
@@ -2578,9 +2753,11 @@ def cmd_direct(a, repo):
             reasons.append("main-not-green")
     # With CI ignored the checks here are the gate: the test receipt is for this commit on this tip, which is what the default
     # branch becomes. So a red main neither blocks a tested commit nor excuses an untested one.
-    reasons += receipt_reasons(policy, rows, subject, head, base, () if stopped else guards_of(facts))
+    reasons += receipt_reasons(policy, rows, subject, head, base, () if stopped else guards_of(facts), kinds_of(policy, job, job["motion"]))
+    said, promised = contract_says(policy, job, job["motion"], repo.login, True)
+    reasons += said
     if reasons:
-        return deny(*reasons, hard_limits=stopped, guards=guards_of(facts))
+        return deny(*reasons, hard_limits=stopped, guards=guards_of(facts), **({"promised": promised} if promised else {}))
     if a.dry_run:
         return emit({"would_push": head, "base": base})
     with locked(repo):
@@ -2665,9 +2842,16 @@ def cmd_park(a, repo):
     facts = until_facts(repo, a, kind, number, began) if began else []
     if facts is None:
         return deny("until-invalid", waits_since=began)
+    promised = None
+    if a.needs == "authority" and kind == "commit":
+        policy, rows = load_policy(repo), ledger(repo)
+        named = job_for_subject(argparse.Namespace(pr=None, sha=number), rows)
+        if policy["active"] and named:
+            promised = contract_says(policy, named, named["motion"], repo.login, True)[1]
     if a.needs == "authority" and kind == "pr" and not a.instruction:
         try:
             refused, facts = gate(repo, load_policy(repo), ledger(repo), int(number))
+            promised = facts.get("promised")
             if facts.get("trust") != "own" and any(RUN_FIXES.search(r) for r in refused):
                 refused = None
         except (Failure, OSError, KeyError, TypeError, ValueError, AttributeError):
@@ -2685,7 +2869,9 @@ def cmd_park(a, repo):
         # What waits is never waited for, so no two can wait for each other.
         if a.until and parked(ledger(repo)).get(a.until, {}).get("until"):
             return deny("until-waits")
-        append(repo, "park", item=a.item, updated=updated, main=state, why=a.why, recommend=a.recommend,
+        before = next((r for r in reversed(ledger(repo)) if r["event"] == "park" and r["item"] == a.item and r.get("due")), None)
+        due = promised and {"due": (before or {}).get("due") or iso(now() + timedelta(days=promised["days"])), "promised": promised}
+        append(repo, "park", item=a.item, updated=updated, main=state, tip=repo.tip(), why=a.why, **(due or {}), recommend=a.recommend,
                needs=a.needs, tried=a.tried, instruction=a.instruction, **({"until": a.until, "since": began, "facts": facts} if a.until else {}))
     return emit({"parked": a.item})
 
@@ -2827,7 +3013,7 @@ def main():
         g.add_argument("--sha")
 
     add("policy", cmd_policy, token=False)
-    add("begin", cmd_begin, token=False, dry=True)
+    add("begin", cmd_begin, token=False, dry=True).add_argument("--anyway", action="store_true", help="a person is here: run although one answer blocks every landing")
     add("end", cmd_end)
     add("clean", cmd_clean, dry=True)
     add("heartbeat", cmd_heartbeat)
@@ -2835,9 +3021,13 @@ def main():
     p = add("job", cmd_job)
     p.add_argument("--motion", required=True, choices=MOTIONS + ["tend"])
     p.add_argument("--origin")
+    p.add_argument("--kind", help="the kind of work the contract lists; required where contract.yaml exists")
     p.add_argument("--what", required=True)
     p.add_argument("--opens-pr", action="store_true")
     p.add_argument("--wait", type=int, default=0, help="seconds to wait for a place, up to two hours; any other denial answers at once")
+    p = add("looked", cmd_looked)
+    p.add_argument("--motion", required=True, choices=MOTIONS)
+    p.add_argument("--what", required=True, help="what was read")
     p = add("adopt", cmd_adopt)
     p.add_argument("--job", required=True)
     subject(p)
@@ -2854,9 +3044,11 @@ def main():
     add("room", cmd_room).add_argument("--timeout", type=int, default=3600)
     p = add("turn", cmd_turn, token=False)
     p.add_argument("--run", required=True)
+    p.add_argument("--alone", action="store_true", help="for a measurement: no other check runs beside it")
     p.add_argument("--timeout", type=int, default=1200)
-    p = add("check", cmd_check, token=False)
-    p.add_argument("--run", action="append", required=True)
+    p = add("check", cmd_check)
+    p.add_argument("--run", action="append", default=[])
+    p.add_argument("--saved", action="store_true", help="run every saved check on the tip and record it; takes the token")
     p.add_argument("--timeout", type=int, default=3600)
     subject(add("review", cmd_review, dry=True))
     p = add("guard", cmd_guard)
@@ -2869,6 +3061,9 @@ def main():
     p.add_argument("--head", required=True)
     p.add_argument("--verdict", required=True, choices=["pass", "fail"])
     p.add_argument("--why", required=True)
+    p = add("page", cmd_page, token=False)
+    subject(p)
+    p.add_argument("--shot", action="append", default=[], help="<before or after>=<image file>")
     for name, fn in (("gate", cmd_gate), ("update", cmd_update), ("land", cmd_land)):
         p = add(name, fn, token=name != "gate", dry=name != "gate")
         p.add_argument("--pr", type=int, required=True)

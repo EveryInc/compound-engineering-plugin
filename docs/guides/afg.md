@@ -26,11 +26,25 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 ## Example invocations
 
 ```text
-# First run: interviews you and saves settings. Later: works until a limit
+# In your repository: works until a limit. In someone else's with a contract: prepares one welcome change
 /afg
 
-# Change the settings or the schedule
+# Set up a repository: what its runs may land, and what contributors' agents may do
+/afg welcome
+
+# Set up your token budget and the one schedule that spends it
 /afg setup
+
+# What the schedule runs: pick a repository, give it a grant, work there
+/afg next
+
+# Answer what waits, or stop and start the schedule
+/afg answer
+/afg pause
+/afg resume
+
+# The share of promises this repository kept
+/afg promises
 
 # Show the settings and what happened recently
 /afg status
@@ -69,6 +83,27 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 
 ---
 
+## Agents welcome: the contract
+
+`contract.yaml` on a repository's default branch says what work it welcomes, from whom (the team, named people, anyone), what a change must show, and whether passing work auto-merges or a person looks within a number of days. `/afg welcome` writes it with the owner. Anything not listed is refused.
+
+- **Any agent can follow it.** It starts with steps that need no plugin. With Compound Engineering, `/afg` in a clone or fork reads it, does one change of a kind that is open to you, and leaves the pull request to you. You set nothing up.
+- **It only makes a landing stricter.** Work the contract calls auto-merge still needs everything above. It binds the repository's own runs too, so list what they do.
+- **A stranger's work never auto-merges**, and their code is not run on the owner's machine.
+- **The terms are confirmed at the exact commit.** A command under `must` runs with the checks; a sentence under `must` is confirmed like a rule.
+- **What a person decides comes as one page:** what changed, why they are needed, what the repository checked, what it touches, and how to undo it. The script writes it from the commit and the receipts, not from what the agent says.
+- **Promises are counted.** `contract.py promises` compares each outside pull request titled `[kind]` with when a maintainer first answered. Under ten in 90 days there is no share to show. The badge is optional, and it can look bad.
+
+A file named `contract.yaml` that does not say `contract: <version>` is about something else and is left alone. Work that has started is judged by the contract as it is when it lands.
+
+## The budget
+
+`/afg setup` is for whoever pays, once: tokens a month, what is kept back, which repositories in which share. One hourly schedule runs `/afg next`, which picks the repository furthest below its share, writes it a grant (jobs, tokens, kinds of work, an end), runs `/afg` there, and takes the grant back. When too many questions wait for you, it grants only work that merges by itself.
+
+Tokens are read from Claude Code's transcripts on this machine. Where nothing can be read, a grant is charged in full. Subscription limits are not read. A run stops starting work at its grant's tokens; what is going finishes, so it can pass them.
+
+---
+
 ## Motions
 
 | Motion | Work | Today |
@@ -97,6 +132,6 @@ Settings and their layering are in [Compound Engineering configuration](./config
 
 ## Scheduling
 
-Use your host's scheduler with the prompt `/afg`. In T3 Code, use an interval schedule with a new thread per run; a webhook schedule can start a run when an issue or PR opens. It does not read remaining subscription quota: it works until a provider reports a limit, moves to another provider where you allow one, and otherwise waits for the next scheduled run. Two jobs go at once, up to four while processors are idle. Hosted CI that GitHub refuses to start is skipped in hands-off; a job that ran and failed still blocks. `autonomous_jobs_per_hour` limits it further if you want that.
+One schedule with `/afg next` covers every repository in your budget. Without a budget, use your host's scheduler with the prompt `/afg` in each repository. In T3 Code, use an interval schedule with a new thread per run; a webhook schedule can start a run when an issue or PR opens. When one parked repair blocks every landing and a run has come back with nothing, later runs say it once and stop, until you answer, the default branch moves, or a day passes. It does not read remaining subscription quota: it works until a provider reports a limit, moves to another provider where you allow one, and otherwise waits for the next scheduled run. Two jobs go at once, up to four while processors are idle. Hosted CI that GitHub refuses to start is skipped in hands-off; a job that ran and failed still blocks. `autonomous_jobs_per_hour` limits it further if you want that.
 
-When something else shares this machine's capacity across repositories, it can write `.context/compound-engineering/afg/allowance.json`: `{"version": 1, "jobs": 2, "expires_at": "2026-01-01T12:00:00Z"}`. While that file exists, `afg` has no more jobs and workers than `jobs` at once, and starts none after `expires_at`; a file it cannot read starts none, and neither does a run that began with one and lost it. Work already going finishes. `policy` reports it under `allowance`, and a denial names the file. Without it nothing changes; remove it to stop limiting the repository.
+When something else shares this machine's capacity across repositories, it can write `.context/compound-engineering/afg/allowance.json`: `{"version": 1, "jobs": 2, "expires_at": "2026-01-01T12:00:00Z"}`. While that file exists, `afg` has no more jobs and workers than `jobs` at once, and starts none after `expires_at`; a file it cannot read starts none, and neither does a run that began with one and lost it. Work already going finishes. It may also hold `work` (the contract's kinds that may start) and `tokens` with `granted_at`. `policy` reports it under `allowance`, and a denial names the file. Without it nothing changes; remove it to stop limiting the repository.

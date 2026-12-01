@@ -1,7 +1,7 @@
 ---
 name: afg
-description: "Autonomous mode for a repository: one scheduled run picks the next enabled job, delegates it, and lands, babysits, closes, or parks the result within saved tolerances. Use only when the user or a schedule invokes it by name, or asks to set up or change a repository's autonomous mode. Use lfg for one named request."
-argument-hint: "[setup | status | dry-run | answer <item>; blank keeps working until a limit]"
+description: "Autonomous mode for a repository: one scheduled run picks the next enabled job, delegates it, and lands, babysits, closes, or parks the result within saved tolerances. Use only when the user or a schedule invokes it by name, or asks to set up or change a repository's autonomous mode, its contract for contributors, or the token budget. Use lfg for one named request."
+argument-hint: "[setup | welcome | next | status | dry-run | answer <item> | pause | resume | promises; blank works here until a limit]"
 ---
 
 # Autonomous mode
@@ -24,10 +24,13 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 
 With `landing: upstream`, read `references/upstream.md` before any branch below. It replaces Landing route and Motions, the board, and whatever another reference would publish.
 
-- **`dry-run`:** `observe` and say what a run would do, without a lease, a worker, or any write. With `no-profile`, preview each profile on the landing route below and offer `setup`. Malformed policy is reported as below.
-- **`active: false` with `no-profile`, or the `setup` argument:** when a person can answer in this session, read `references/setup.md` and follow it. Otherwise report that autonomous mode is not set up here, and stop.
+- **`setup`** (the payer's budget and schedule): read `references/setup.md`. **`next`**: read `references/next.md`. **`pause`, `resume`:** that `allocate.py` command. None needs a policy here.
+- **`welcome`:** with a person here, read `references/welcome.md` and follow it. Otherwise say so and stop.
+- **`promises`:** report `contract.py promises`.
+- **`dry-run`:** `observe` and say what a run would do, without a lease, a worker, or any write. With `no-profile`, preview each profile on the landing route below and offer `welcome`. Malformed policy is reported as below.
+- **`active: false` with `no-profile`:** run `contract.py who`. When it says `welcome`, and nobody here asked to set this repository up, read `references/contribute.md`. Otherwise, when a person can answer in this session, read `references/welcome.md` and follow it; when none can, report that autonomous mode is not set up here, and stop.
 - **`active: false` for any other reason:** report the detail and stop. Never repair policy to make a run possible.
-- **`status`:** print the policy, the `digest` subcommand's output and the board (`references/run.md`), and stop.
+- **`status`:** print the policy, the `digest` subcommand's output and the board (`references/run.md`), and, where a budget exists, `allocate.py status`, and stop.
 - **`answer`, or a person in this session deciding a parked item:** read `references/answers.md` and follow it.
 - **Otherwise:** read `references/run.md` and follow it.
 
@@ -41,6 +44,10 @@ The saved policy authorizes what `scripts/autonomous.py` allows, and nothing els
 - **Code from an author the script marks `diff-only` is never checked out or run.** Read its diff from this checkout only.
 - **Project instructions outrank the policy.** Where they forbid or require approval for an action, park it.
 - Never approve a CI run, publish a release, force-push, or contact anyone outside the repository.
+
+## Contract
+
+`contract.yaml` on the default branch says which kinds of work the repository welcomes, what each must show, and whether passing work auto-merges or a person looks. It binds this repository's own runs and only makes a landing stricter. Start a job only with a `--kind` the policy's `kinds` lists. What it lists as `must` comes back as rules to confirm at the exact commit, and `contract-human` at the gate means a person lands it: park it with `--needs authority` and a page (`references/landing.md`).
 
 ## Landing route
 

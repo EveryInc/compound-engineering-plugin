@@ -19,6 +19,10 @@ A PR parked for a person is finished once: tested and reviewed on its head, with
 
 On the pull-request route, when main moves while it is red, `update` the repair PR, start a new `main-red` job for the new tip without `--opens-pr`, and adopt the updated head under it.
 
+## When a person looks
+
+For what only a person may land, finish it as above, then `page --pr <n>` or `page --sha <sha>`, with `--shot before=<image> --shot after=<image>` for anything that can be seen. The script writes the page from the commit, the gate and the receipts; add no description of your own work to it. Pictures come from a session that did not write the change, on the same data and size. `waiting_for` names what this run still owes: supply it first. Park it with `--needs authority` and put the page's path in the recommendation; where the contract promised an answer, the date is kept and the board shows it, and once it has passed, whom to tell. The run tells them only where the owner allows messages to others; otherwise it tells the owner. Silence lands nothing.
+
 ## Direct landing
 
 `test`, `review`, `rule` and `guard` take `--sha` in place of `--pr`; then `direct --sha <sha> --job <id>`. When the tip moves first (`base-moved`), have the worker rebase, adopt the new commit under the same job, and repeat. One job lands one commit; with `autonomous_merge_method: merge`, that commit sits on the tip and the adopted `<sha>` is the `--no-ff` merge of it. Below level `merge`, keep the branch unpublished and park `commit:<sha>`, naming the branch.

@@ -1,35 +1,37 @@
-# Set up autonomous mode
+# Set up who pays
 
-Interactive only. Ask one question at a time with the host's blocking question tool already in the current tool list (match by capability, not by a host-specific name). Presence in the current tool list is proof the tool exists; never call a user-facing question tool to discover whether it exists. If a matching tool is listed but unloaded, use the host's tool-discovery primitive to load that capability. Fall back to numbered options in chat only when no such tool is in the list or a real question call errors. Never silently skip a question. On `setup` with settings present, show them and ask only about what the user wants to change.
+Interactive only. This is the payer's own setup, once, on one machine: how many tokens to spend, on which repositories, and when. It changes no repository and decides nothing that happens inside one. A repository's own settings are `references/welcome.md`.
 
-Read the repository first: open PRs and issues, who opens them, main's health, the test command, whether branch rules exist, and, on the pull-request route, any check that failed on every recent PR, such as a retired service's: propose it for `autonomous_ignored_checks` when it judges nothing any more. Offer answers from what you found.
+Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.compound-engineering/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
 
 ## Questions
 
-1. **Where the settings live.** `.compound-engineering/config.yaml`, shared through the default branch, or `.compound-engineering/config.local.yaml`, private to this checkout. Recommend shared, committed and landed the way the repository lands work, and local only for a repository the user does not own. Until shared settings are on the default branch they do nothing, so finish by landing that file alone with the user's approval; a run never lands its own policy. A public repository shows them to everyone; say so. When the shared file already sets a profile, local settings can only tighten it. Before writing the local file, confirm git ignores it.
-2. **Risk profile.** Show what each means:
+1. **Which repositories, in what share.** Each by its local folder. Say which have settings, which have a contract, and which have neither and will be skipped. `everything`, or the kinds of work from its contract.
+2. **How many tokens a month.** Only tokens are counted, and only where this host's transcripts can be read (Claude Code today); a grant that cannot be measured is charged in full. Say that subscription limits are not read, so a run still ends where the provider ends it.
+3. **How much to keep for the user.** A percentage that is never granted (default 20%), and hours in which nothing starts.
+4. **How much at once.** Tokens and hours for one grant (default two hours), and jobs at a time (default 1).
+5. **How many questions may wait for the user** (default 5). At that many, only work that merges by itself is granted.
 
-   | Motion | cautious | balanced | hands-off |
-   |---|---|---|---|
-   | main-red, bugs, backlog, stack | opens PRs | babysits, earns merge | merges |
-   | security | opens PRs | opens PRs | opens PRs, earns merge |
-   | climb | reports | opens PRs, earns merge | merges |
-   | create | reports | opens PRs | opens PRs, earns merge |
+Write `~/.compound-engineering/afg/budget.yaml`:
 
-   Earning takes five clean landings of its own work in that motion, whether the script or a person merged them unchanged. A revert, or a PR a person closes, resets it. Closing items needs `backlog` at babysit, so cautious never closes. At every profile, a person lands changes to permissions, data deletion or migration, secrets, billing, releases, major updates, fewer tests, and the CI, scripts and instructions that judge a change. Linter settings and guard tests wait too, except that hands-off lands its own change to one when an independent reviewer finds it narrow and the check still catches a planted violation.
-3. **Motions.** Default: main-red, bugs, backlog, stack.
-4. **Who is trusted.** Accounts whose PRs may merge, accounts whose PRs may be babysat, and everyone else, whose code is never run. Write a bot as `name[bot]`. Babysitting or testing runs that person's code on this machine, where it can reach the user's files and keychain; say so before accepting a name. A listed person's commits must be signed unless the PR comes from their own fork. Review bots must be listed too, because an unlisted voice on an autonomous PR caps it.
-5. **Checks.** What must pass on this machine before anything lands, as `autonomous_checks`, with `paths` where the instructions run a check only for some files. They start from a clean copy, so each includes what it needs installed (and skips installing what an earlier check of the same run left there), and work in a real temporary folder with a short path (a socket path over about 100 bytes fails on macOS). A check that could reach the user's live services or files gets its own `HOME`. The script withholds credentials and variables that name a database, service address or environment, so a check that needs one starts its own. Cover everything the instructions require, include the project's browser or end-to-end checks for the files and dependency locks that can break what they cover, and end with one check without `paths`, so no change is left with none. Paths take `*`, `**` and `?`, separated by spaces. List in `autonomous_judges` any file that decides whether a check passes and that the owner wants to change only themselves, linter settings and guard tests included; those wait at every profile. A file a check names on its command line becomes a judge, so use a pattern for files that routine changes edit. A check must not rewrite tracked files. Without one that applies, nothing lands. Before saving, run each with `check --run "<command>"` (repeatable), which uses a clean worktree on the current tip and the environment `test` gives it, and show the result; say what a check needs that a clean copy lacks, such as a database. One that fails there blocks every landing it applies to. Find out whether a repair could pass it and stay within the limits; when none could, the user chooses what to require instead. Never weaken one to make it pass. A check that reads a local database, such as security advisories, refreshes it first, or it passes here and fails on CI. List checks left out because they are red today with what would turn them green, and ask for them again in a later `setup`; a run never adds them itself.
-6. **How work lands.** When origin is this account's fork of a project it cannot push to, recommend `autonomous_landing: upstream`, in the local file alone and ignored through `.git/info/exclude`, never a file of the project. Derive everything from the parent and its contribution rules: motions are `tend` and `bugs`, and each gate command they require is an `autonomous_checks` entry. Where one cannot pass here as written, such as a suite that needs Linux, save what runs the same thing here, in a container for example, with `for: "<their command>"` (several separated by commas); it is the owner's word that it stands for it. Say that the project's own code and tests run on this machine. A run publishes nothing there. Once one has begun, this checkout keeps the route even when the file is lost; `git config --unset afg.upstream` is how the owner leaves it. Skip questions 3, 4 and 7 unless the user raises them. Otherwise read the project instructions and recent history before asking, and say what you found. When they land without pull requests, recommend `autonomous_landing: direct`, and `autonomous_ci: ignored` only when they also say not to wait for CI. Otherwise `if-running`, the hands-off default: CI that GitHub refuses to start, for billing for example, is skipped and the local checks and review decide, while any job that ran still counts. Otherwise recommend pull requests. Set `autonomous_merge_method` when they name one. Save every other rule they state about landing as an `autonomous_landing_steps` entry in their own words, and show the list for correction. Direct landing is refused where branch rules exist.
-7. **Rules in their own words.** Each can only make a landing stricter.
-8. **Limits.** Open autonomous PRs that a run can still move (default 5); as many again may wait for the user. A run works until the provider's limit or until nothing is left, two jobs at a time and up to four while processors are idle; offer `autonomous_jobs_per_hour` only to someone who wants less.
+```yaml
+budget: 1
+tokens_per_month: 50 million
+keep_for_me: 20%
+my_hours: 09:00-12:00
+jobs_at_once: 1
+grant_hours: 2
+grant_tokens: 2 million
+waiting_limit: 5
+repos:
+  - { path: ~/my-app, share: 60%, work: everything }
+  - { path: ~/team-app, share: 40%, work: [speed, bugs] }
+```
 
-Show the resulting settings, write only the `autonomous_*` keys, preserve everything else in the file, and run `policy` to confirm it reads back as meant. Keys and value formats are in the config template that `ce-setup` installs. Say when branch rules are absent: any process running as the user can merge without this skill, and server-side rules are the only thing that prevents it.
+`allocate.py check` must call it sound. Then show `allocate.py next --dry-run`, which grants nothing.
 
 ## Schedule
 
-Offer to schedule it, or to leave it on demand. Use the host's scheduler; do not build one. Hourly is the default: it resumes after a limit and finds new work, and a run still going makes it stop at once. In T3 Code, that is `schedule_task` with an interval schedule, this project, and a new thread per run; a webhook schedule can start a run when a PR or issue opens. Elsewhere use the host's automation or cron. The scheduled prompt is the rendered invocation alone, so the run is unattended and never asks.
+One schedule for the user, not one per repository: hourly, with the prompt `/afg next` (rendered as `references/welcome.md` says), from any project. Look at the host's schedules first. A schedule that still runs `/afg` in one of these repositories spends without a grant: list those and ask whether to stop them. Never stop, start or resume one unasked.
 
-**User-runnable invocation rendering.** Default to `/afg`; use `$afg` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
-
-Offer a first `dry-run` before the schedule starts.
+Where the host already has an allocator that writes the same allowance file, say so: this one leaves a repository alone while another's allowance is there, so only one of them should have it.

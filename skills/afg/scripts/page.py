@@ -1,0 +1,95 @@
+"""One page for the person who decides: what was done, why they are needed, and how to undo it.
+
+Built from the commit, the gate and the receipts. The agent that did the work adds
+pictures and nothing else, so it cannot describe its own work.
+"""
+import html
+import os
+import re
+
+WHY = {"contract-human": "The contract says a person looks at this kind of work.", "hard-limit": "It touches something only a person may land.",
+       "major-update": "It is a major update.", "not-listed": "The contract does not list this work.",
+       "not-open-to-author": "The contract does not open this work to its author.", "author-not-trusted": "Its author is not on the trusted list.",
+       "origin-not-trusted": "Someone not on the trusted list asked for it or spoke on it.", "draft": "It is still a draft.",
+       "guard-failed": "It loosens a check."}
+
+
+def build(core, repo, policy, rows, number, sha, shots):
+    if number is not None:
+        reasons, facts = core.gate(repo, policy, rows, number)
+        if "head" not in facts:
+            return None, reasons
+        head, base = facts["head"], facts["base"]
+        title = core.gh_json("pr", "view", str(number), "-R", repo.name, "--json", "title")["title"]
+        subject, url, promised = f"pr:{number}", facts["url"], facts.get("promised")
+        kind, hard, author = facts.get("kind"), facts["hard_limits"], facts["author"]
+    else:
+        head, base, url, author = sha, repo.tip(), None, repo.login
+        row = next((r for r in reversed(rows) if r["event"] == "adopt" and r.get("sha") == sha), None)
+        if not row:
+            return None, ["not-adopted"]
+        job = core.job_of(rows, row["job"])
+        title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
+        diff = core.diff_facts(repo, base, head, policy)
+        hard = core.stops(policy, diff, True)
+        said, promised = core.contract_says(policy, job, job["motion"], repo.login, True)
+        reasons = said + (["hard-limit"] if hard else []) + (["major-update"] if diff["major"] else []) \
+            + core.receipt_reasons(policy, rows, subject, head, base, core.guards_of(diff), core.kinds_of(policy, job, job["motion"]))
+    mb = core.git("merge-base", base, head).stdout.strip()
+    files, add, cut = [], 0, 0
+    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
+        a, d, name = line.split("\t", 2)
+        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
+        files.append(name)
+    checks = []
+    t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy))
+    checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
+    r = core.receipt(rows, subject, head, base, "review") or core.carried_review(rows, subject, head, base)
+    checks.append(("Independent review", "clean" if r and r.get("ok") else "found problems" if r else "not done on this version"))
+    texts = {core.rule_id(x): x for x in core.judged(policy)}
+    for rid, text in texts.items():
+        v = core.receipt(rows, subject, head, base, "rule", rule=rid)
+        if v:
+            checks.append((text, ("yes: " if v["ok"] else "NO: ") + v.get("why", "")))
+    due = next((x.get("due") for x in reversed(rows) if x["event"] == "park" and x["item"] in (f"pr:{number}", f"commit:{sha}") and x.get("due")), None)
+    terms = policy["contract"]["work"].get(kind) if policy.get("contract") and kind else None
+    undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
+    return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
+            "why_you": [WHY[x] for x in reasons if x in WHY] or ([] if not reasons else ["Not ready yet: " + ", ".join(reasons)]),
+            "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due,
+            "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
+            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
+            else "This changes data or publishes something, so reverting the code does not undo it."}, []
+
+
+def render(p):
+    e = lambda x: html.escape(str(x))
+    li = lambda xs: "".join(f"<li>{e(x)}</li>" for x in xs)
+    shown = p["files"][:12]
+    rows = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td></tr>" for a, b in p["checks"])
+    shots = "".join(f"<figure><img src='{e(s)}' alt=''><figcaption>{e(n)}</figcaption></figure>" for n, s in p["shots"])
+    due = f"<p><b>By {e(p['due'][:10])}</b>{', then ' + e(p['late']) + ' is told' if p['late'] else ''}</p>" if p["due"] else ""
+    link = f"<p><a href='{e(p['url'])}'>Open the pull request</a></p>" if p["url"] else ""
+    return f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{e(p['title'])}</title>
+<style>:root{{color-scheme:light dark}}body{{font:17px/1.5 system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 20px}}h1{{font-size:27px;line-height:1.25;margin:0}}
+h2{{font-size:17px;margin:26px 0 6px}}.why{{background:#9ce5f5;color:#121212;padding:12px 16px;border-radius:8px;margin:18px 0}}.why ul{{margin:4px 0 0;padding-left:20px}}
+table{{width:100%;border-collapse:collapse}}td{{padding:6px 0;border-bottom:1px solid #8885;vertical-align:top}}td+td{{text-align:right;padding-left:16px}}
+figure{{margin:8px 0}}img{{max-width:100%;border:1px solid #8885;border-radius:8px}}code{{word-break:break-word}}</style>
+<h1>{e(p['title'])}</h1><p>{e(p['kind'] or 'Work')}, by {e(p['author'])}. {len(p['files'])} file{'s' if len(p['files']) != 1 else ''}, {p['added']} added, {p['removed']} removed.</p>
+<div class="why"><b>Why you</b><ul>{li(p['why_you'] or ['Nothing needs you: it can land.'])}</ul></div>{due}
+{f"<h2>What good looks like</h2><p>{e(p['examples'])}</p>" if p['examples'] else ""}{f"<h2>Before and after</h2>{shots}" if shots else ""}
+<h2>What the repository checked</h2><table>{rows}</table>
+<h2>Off limits that it touches</h2><ul>{li(p['touches'] or ['None'])}</ul>
+<h2>Files</h2><ul>{li(shown + ([f"and {len(p['files']) - 12} more"] if len(p['files']) > 12 else []))}</ul>
+<h2>If you are wrong</h2><p><code>{e(p['undo'])}</code></p>{link}
+<h2>Yes or no</h2><p>Yes: say so in a session and it lands. No: name the rule it misses. When no rule says it, write one, and it holds next time.</p>
+"""
+
+
+def write(core, repo, p):
+    d = os.path.join(core.store_dir(repo), "pages")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, re.sub(r"[^A-Za-z0-9]+", "-", p["subject"])[:60] + ".html")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(render(p))
+    return path

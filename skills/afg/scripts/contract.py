@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""contract.yaml: what work a repository welcomes, from whom, and what happens when it passes.
+
+  contract.py check [--file F]       is this contract sound, and what does it say
+  contract.py who                    may this account contribute here, and to what
+  contract.py table [--file F]       the README table, so it never says something else
+  contract.py badge --out F.svg      the "agents welcome" badge
+  contract.py promises [--out D]     the share of promises kept, counted from GitHub
+
+Read from the default branch, never from a change it judges. It can only make a
+landing stricter: what it calls auto-merge still needs everything else a landing needs.
+Every command prints one JSON object, except `table`. Exit 1: not sound, or not open here.
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+
+PATH = "contract.yaml"
+MAX = 64 * 1024
+# A kind's motion, where its name says it. Any other kind states its own.
+MOTION = {"main-branch": "main-red", "bugs": "bugs", "security": "security", "backlog": "backlog", "dependencies": "stack",
+          "speed": "climb", "performance": "climb", "cost": "climb", "refactoring": "climb", "tests": "climb", "docs": "climb",
+          "skills": "climb", "evals": "climb", "harness": "climb", "learnings": "climb",
+          "polish": "create", "design": "create", "features": "create"}
+MOTIONS = {"main-red", "bugs", "security", "backlog", "stack", "climb", "create"}
+AUDIENCES = ("team", "named", "anyone")
+HUMAN = re.compile(r"human(?: looks)?, (\d{1,3}) days?")
+LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?")
+TITLE = re.compile(r"\s*\[([a-z0-9-]+)\]", re.I)
+PROMISE_DAYS, PROMISE_MIN = 90, 10
+
+
+class Unsound(ValueError):
+    pass
+
+
+# --- the part of YAML a contract uses ------------------------------------------
+
+def _comment(line):
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"" and (i == 0 or line[i - 1] in " \t[{,:"):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i].rstrip()
+    return line.rstrip()
+
+
+def _split(text):
+    parts, buf, quote, deep = [], "", "", 0
+    for ch in text:
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"" and (not buf.strip() or buf.rstrip().endswith(":")):
+            quote = ch
+        elif ch in "[{":
+            deep += 1
+        elif ch in "]}":
+            deep -= 1
+        elif ch == "," and not deep:
+            parts.append(buf)
+            buf = ""
+            continue
+        buf += ch
+    if quote or deep:
+        raise Unsound(f"brackets or quotes do not close in {text!r}")
+    return [p.strip() for p in parts + [buf] if p.strip()]
+
+
+def _value(text):
+    text = text.strip()
+    if text[:1] in "[{" and text[:1]:
+        if text[-1] != {"[": "]", "{": "}"}[text[0]]:
+            raise Unsound(f"brackets do not close in {text!r}")
+        parts = _split(text[1:-1])
+        if text[0] == "[":
+            return [_value(p) for p in parts]
+        out = {}
+        for p in parts:
+            k, v = _pair(p)
+            if k in out:
+                raise Unsound(f"{k} is set twice")
+            out[k] = _value(v)
+        return out
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    if text[:1] in ("&", "*", "!", "|", ">", "@", "`", "%"):
+        raise Unsound(f"a contract does not use {text[0]!r}")
+    return text
+
+
+def _pair(text):
+    m = re.match(r"([A-Za-z0-9_.-]+|\"[^\"]+\"|'[^']+')\s*:(?:\s+|$)(.*)", text, re.S)
+    if not m:
+        raise Unsound(f"expected key: value in {text!r}")
+    return m[1].strip("'\""), m[2].strip()
+
+
+def parse(text):
+    """Maps, lists and text. Anything else raises, so nothing is ever half understood."""
+    if len(text.encode("utf-8", "surrogatepass")) > MAX:
+        raise Unsound("the file is too large")
+    lines = []
+    for n, raw in enumerate(text.lstrip("﻿").splitlines(), 1):
+        line = _comment(raw)
+        if line.strip():
+            if "\t" in line[:len(line) - len(line.lstrip())]:
+                raise Unsound(f"line {n} is indented with a tab")
+            lines.append((n, len(line) - len(line.lstrip(" ")), line.strip()))
+    value, at = _block(lines, 0, lines[0][1] if lines else 0)
+    if at != len(lines):
+        raise Unsound(f"line {lines[at][0]} is indented where nothing holds it")
+    return value
+
+
+def _block(lines, at, indent):
+    if at < len(lines) and (lines[at][2] == "-" or lines[at][2].startswith("- ")):
+        out = []
+        while at < len(lines) and lines[at][1] == indent and (lines[at][2] == "-" or lines[at][2].startswith("- ")):
+            item = lines[at][2][1:].strip()
+            if not item:
+                raise Unsound(f"line {lines[at][0]} is an empty item")
+            out.append(_value(item))
+            at += 1
+        return out, at
+    out = {}
+    while at < len(lines) and lines[at][1] == indent:
+        n, _, body = lines[at]
+        try:
+            key, rest = _pair(body)
+        except Unsound as e:
+            raise Unsound(f"line {n}: {e}")
+        if key in out:
+            raise Unsound(f"line {n}: {key} is set twice")
+        at += 1
+        if rest:
+            out[key] = _value(rest)
+        elif at < len(lines) and (lines[at][1] > indent or lines[at][1] == indent and lines[at][2].startswith("- ")):
+            out[key], at = _block(lines, at, lines[at][1])
+        else:
+            out[key] = ""
+    return out, at
+
+
+# --- the contract ----------------------------------------------------------------
+
+def outcome(text, who, kind):
+    if text in ("auto-merge", "auto_merge"):
+        if who == "anyone":
+            raise Unsound(f"work.{kind}.open_to.anyone: a stranger's work never auto-merges; say: human looks, <n> days")
+        return {"then": "auto", "days": None}
+    m = HUMAN.fullmatch(str(text))
+    if not m or not 1 <= int(m[1]) <= 90:
+        raise Unsound(f"work.{kind}.open_to.{who}: say auto-merge, or: human looks, <1 to 90> days")
+    return {"then": "human", "days": int(m[1])}
+
+
+def read(text):
+    """The contract, or None for a file of this name that is about something else. Raises Unsound."""
+    if not re.search(r"(?m)^contract:[ \t]*\S", text):
+        return None
+    c = parse(text)
+    if not isinstance(c, dict) or c.get("contract") != "1":
+        raise Unsound("contract: 1 is the only version this reads")
+    known = {"contract", "owner", "late_answers_go_to", "start_here", "work", "not_listed", "never_auto_merge", "rules", "works_best_with"}
+    if set(c) - known:
+        raise Unsound(f"unknown: {', '.join(sorted(set(c) - known))}")
+    for k in ("owner", "late_answers_go_to"):
+        if not isinstance(c.get(k), str) or not LOGIN.fullmatch(c[k].lstrip("@")):
+            raise Unsound(f"{k} is one GitHub login")
+        c[k] = c[k].lstrip("@").lower()
+    if c.get("not_listed", "refused") != "refused":
+        raise Unsound("not_listed is always refused")
+    if not isinstance(c.get("work"), dict) or not c["work"]:
+        raise Unsound("work lists at least one kind")
+    work = {}
+    for kind, w in c["work"].items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", kind) or not isinstance(w, dict):
+            raise Unsound(f"work.{kind}: a kind is lower case words joined by -, with its terms under it")
+        if set(w) - {"about", "must", "checked_by", "open_to", "motion", "examples"}:
+            raise Unsound(f"work.{kind}: unknown {', '.join(sorted(set(w) - {'about', 'must', 'checked_by', 'open_to', 'motion', 'examples'}))}")
+        motion = w.get("motion") or MOTION.get(kind)
+        if motion not in MOTIONS:
+            raise Unsound(f"work.{kind}: add motion, one of {', '.join(sorted(MOTIONS))}")
+        must, runs = w.get("must"), []
+        if not isinstance(must, dict) or not must:
+            raise Unsound(f"work.{kind}.must says what a change has to show")
+        rules = []
+        for name, v in must.items():
+            if isinstance(v, dict):
+                if set(v) - {"run", "shows"} or not v.get("run"):
+                    raise Unsound(f"work.{kind}.must.{name}: {{ run: <command>, shows: <what> }}")
+                runs.append(v["run"])
+                if v.get("shows"):
+                    rules.append(f"[{kind}] {name}: {v['shows']}")
+            elif not isinstance(v, str) or not v:
+                raise Unsound(f"work.{kind}.must.{name} is empty")
+            elif (name, v) != ("tests", "pass"):
+                # The script's own test already says that the tests pass.
+                rules.append(f"[{kind}] {name}: {v}")
+        by = w.get("checked_by", "repository")
+        if by != "repository" and (not isinstance(by, str) or not LOGIN.fullmatch(by.lstrip("@"))):
+            raise Unsound(f"work.{kind}.checked_by is repository, or one GitHub login")
+        opened = w.get("open_to")
+        if not isinstance(opened, dict) or not opened or set(opened) - set(AUDIENCES):
+            raise Unsound(f"work.{kind}.open_to names {', '.join(AUDIENCES)}")
+        to, people = {}, []
+        for who, v in opened.items():
+            if who == "named":
+                if not isinstance(v, dict) or set(v) != {"people", "then"} or not isinstance(v["people"], list) or not v["people"] \
+                        or not all(isinstance(x, str) and LOGIN.fullmatch(x.lstrip("@")) for x in v["people"]):
+                    raise Unsound(f"work.{kind}.open_to.named: {{ people: [<login>], then: <what happens> }}")
+                people = [x.lstrip("@").lower() for x in v["people"]]
+                v = v["then"]
+            to[who] = outcome(v, who, kind)
+            if to[who]["then"] == "auto" and by != "repository":
+                raise Unsound(f"work.{kind}: {by} checks it, so it cannot auto-merge")
+        work[kind] = {"motion": motion, "rules": rules, "runs": runs, "must": must, "checked_by": by.lstrip("@").lower(),
+                      "open_to": to, "people": people, "about": w.get("about", ""), "examples": w.get("examples", "")}
+    return {"owner": c["owner"], "late_answers_go_to": c["late_answers_go_to"], "work": work}
+
+
+def kinds_for(c, kind, motion):
+    """What applies to this work: the kind it was started as, or every listed kind that its motion could be."""
+    if kind:
+        return [kind] if kind in c["work"] else []
+    return [k for k, w in c["work"].items() if w["motion"] == motion]
+
+
+def audience(c, kind, login, team):
+    w = c["work"][kind]
+    if team and "team" in w["open_to"]:
+        return "team"
+    if login in w["people"]:
+        return "named"
+    return "anyone" if "anyone" in w["open_to"] else None
+
+
+def verdict(c, kinds, login, team):
+    """(why it may not land by itself, what a person promised). The strictest of the kinds it could be."""
+    if not kinds:
+        return ["not-listed"], None
+    reasons, promised = [], None
+    for k in kinds:
+        who = audience(c, k, login, team)
+        if who is None:
+            reasons.append("not-open-to-author")
+            continue
+        o = c["work"][k]["open_to"][who]
+        if o["then"] == "human":
+            reasons.append("contract-human")
+            if promised is None or o["days"] < promised["days"]:
+                by = c["work"][k]["checked_by"]
+                promised = {"kind": k, "days": o["days"], "by": c["owner"] if by == "repository" else by, "late": c["late_answers_go_to"]}
+    return list(dict.fromkeys(reasons)), promised
+
+
+# --- GitHub, only to read --------------------------------------------------------
+
+def gh(*args):
+    p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    if p.returncode != 0:
+        raise OSError((p.stderr or p.stdout).strip()[:300])
+    return json.loads(p.stdout)
+
+
+def target():
+    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
+    if not m:
+        raise OSError("origin is not a GitHub repository")
+    r = gh("api", f"repos/{m[1]}")
+    return (r["parent"], True) if r.get("fork") and r.get("parent") else (r, False)
+
+
+def remote_contract(repo):
+    try:
+        f = gh("api", f"repos/{repo['full_name']}/contents/{PATH}?ref={repo['default_branch']}")
+    except OSError as e:
+        if "404" in str(e):
+            return None
+        raise
+    return read(base64.b64decode(f["content"]).decode("utf-8"))
+
+
+def who():
+    repo, fork = target()
+    c = remote_contract(repo)
+    if not c:
+        return {"welcome": False, "repository": repo["full_name"], "why": "no contract: this repository has not opted in"}, 1
+    login = gh("api", "user")["login"].lower()
+    facts = gh("api", f"repos/{repo['full_name']}")
+    team = bool((facts.get("permissions") or {}).get("push"))
+    open_here = {}
+    for k, w in c["work"].items():
+        a = audience(c, k, login, team)
+        if a:
+            open_here[k] = {"as": a, **w["open_to"][a], "must": w["must"], "about": w["about"], "examples": w["examples"]}
+    return {"welcome": bool(open_here), "repository": repo["full_name"], "fork": fork, "login": login, "team": team, "open": open_here,
+            "default_branch": repo["default_branch"], "why": "" if open_here else "nothing is open to this account"}, 0 if open_here else 1
+
+
+def parsed(t):
+    return datetime.fromisoformat(t.replace("Z", "+00:00"))
+
+
+def kept(c, prs, now):
+    """(kept, broken) over pull requests whose title names a listed kind that promised this author a person."""
+    good = bad = 0
+    for p in prs:
+        m = TITLE.match(p["title"])
+        kind = m[1].lower() if m else None
+        login = ((p.get("author") or {}).get("login") or "").lower()
+        if kind not in c["work"] or p.get("authorAssociation") in ("OWNER", "MEMBER", "COLLABORATOR"):
+            continue
+        a = audience(c, kind, login, False)
+        o = c["work"][kind]["open_to"][a] if a else None
+        if not o or o["then"] != "human":
+            continue
+        opened = parsed(p["createdAt"])
+        due = opened + timedelta(days=o["days"])
+        said = [parsed(x.get("createdAt") or x.get("submittedAt")) for x in p.get("comments", []) + p.get("reviews", [])
+                if x.get("authorAssociation") in ("OWNER", "MEMBER", "COLLABORATOR") and (x.get("createdAt") or x.get("submittedAt"))
+                and not ((x.get("author") or {}).get("login") or "").endswith("[bot]")]
+        # The contributor closing their own pull request is not an answer.
+        by = ((p.get("mergedBy") or {}).get("login") or "").lower()
+        if p.get("mergedAt") and by and by != login:
+            said.append(parsed(p["mergedAt"]))
+        if p.get("closedAt") and not said and not p.get("mergedAt"):
+            continue
+        if said and min(said) <= due:
+            good += 1
+        elif now > due:
+            bad += 1
+    return good, bad
+
+
+# --- badges --------------------------------------------------------------------------
+
+def esc(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def svg(left, right, bg="#9ce5f5", fg="#121212"):
+    a, b = int(len(left) * 7.3) + 22, int(len(right) * 7.3) + 22
+    t = 'font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600"'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{a + b}" height="28" role="img" aria-label="{esc(left)}: {esc(right)}">'
+            f'<title>{esc(left)}: {esc(right)}</title><rect width="{a}" height="28" fill="#121212"/><rect x="{a}" width="{b}" height="28" fill="{bg}"/>'
+            f'<text x="11" y="18.5" fill="#fff" textLength="{a - 22}" lengthAdjust="spacingAndGlyphs" {t}>{esc(left)}</text>'
+            f'<text x="{a + 11}" y="18.5" fill="{fg}" textLength="{b - 22}" lengthAdjust="spacingAndGlyphs" {t}>{esc(right)}</text></svg>\n')
+
+
+def promise_badge(good, bad):
+    n = good + bad
+    if n < PROMISE_MIN:
+        return svg("promises", "no record yet", "#d1d9e0"), None
+    share = good * 100 // n
+    return (svg("promises kept", f"{share}%", "#1f7a3d", "#fff") if share >= 90 else svg("promises kept", f"{share}%", "#f5c451")), share
+
+
+def table(c):
+    say = {"auto": lambda o: "auto-merge", "human": lambda o: f"a human looks, {o['days']} day{'s' if o['days'] != 1 else ''}"}
+    cell = lambda t: str(t).replace("|", "\\|").replace("\n", " ")
+    rows = ["| We are looking for | Show us | Our promise |", "|---|---|---|"]
+    for k, w in c["work"].items():
+        show = ", ".join(f"{n} {v['shows'] if isinstance(v, dict) and v.get('shows') else 'passes' if isinstance(v, dict) else v}" for n, v in w["must"].items())
+        people = {"team": "Team", "anyone": "Anyone", "named": "Named people"}
+        promise = ". ".join(f"{people[who]}: {say[o['then']](o)}" for who, o in w["open_to"].items())
+        rows.append(f"| {cell(w['about'] or k)} | {cell(show)} | {cell(promise)} |")
+    return "\n".join(rows)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("check", "table"):
+        sub.add_parser(name).add_argument("--file", default=PATH)
+    sub.add_parser("who")
+    sub.add_parser("badge").add_argument("--out", required=True)
+    p = sub.add_parser("promises")
+    p.add_argument("--out")
+    a = ap.parse_args()
+    try:
+        if a.cmd in ("check", "table"):
+            with open(a.file, encoding="utf-8") as f:
+                c = read(f.read())
+            if c is None:
+                raise Unsound("no contract: 1 in this file")
+            print(table(c) if a.cmd == "table" else json.dumps({"sound": True, **c}, indent=2))
+            return 0
+        if a.cmd == "who":
+            out, code = who()
+            print(json.dumps(out, indent=2))
+            return code
+        if a.cmd == "badge":
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write(svg("Compound Engineering", "agents welcome"))
+            print(json.dumps({"wrote": a.out}))
+            return 0
+        repo, _ = target()
+        c = remote_contract(repo)
+        if not c:
+            raise Unsound("no contract on the default branch")
+        now = datetime.now(timezone.utc)
+        since = (now - timedelta(days=PROMISE_DAYS)).date().isoformat()
+        prs = gh("pr", "list", "-R", repo["full_name"], "--state", "all", "--search", f"created:>={since}", "--limit", "500", "--json",
+                 "number,title,author,authorAssociation,createdAt,closedAt,mergedAt,mergedBy,comments,reviews")
+        if len(prs) >= 500:
+            raise OSError("too many pull requests to count completely")
+        good, bad = kept(c, prs, now)
+        image, share = promise_badge(good, bad)
+        if a.out:
+            with open(os.path.join(a.out, "promises.svg"), "w", encoding="utf-8") as f:
+                f.write(image)
+        print(json.dumps({"kept": good, "broken": bad, "share": share, "days": PROMISE_DAYS, "enough": share is not None}))
+        return 0
+    except (Unsound, OSError, KeyError, TypeError, ValueError, UnicodeError, subprocess.SubprocessError) as e:
+        print(json.dumps({"sound": False, "error": f"{e}"}))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
