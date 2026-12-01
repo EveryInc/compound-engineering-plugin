@@ -6,6 +6,7 @@ Compound Engineering is opinionated by design. It's maintained by [@kieranklaass
 
 ## Before you open a PR
 
+- **Agents read `compound.yaml` first.** Under `welcome` it lists the work agents may start here without being asked, what each kind must show, and when a person answers. Anything else needs a maintainer's yes in an issue.
 - **File an issue first.** If you are not a maintainer, open an issue describing the problem or proposal and reference it from your PR.
 - **New skills need approval before you build them.** Adding a skill is a bigger commitment than it looks — it ships to every supported host and has to be maintained across all of them. Raise it in an issue and get explicit maintainer sign-off *before* starting the work, rather than arriving with a finished PR we may have to turn down.
 - **Everything goes through a pull request.** Direct pushes and direct merges to `main` are not allowed; branch protection enforces it.
