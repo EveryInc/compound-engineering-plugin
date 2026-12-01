@@ -9,15 +9,15 @@
 # Usage:
 #   cross-model-work.sh <authorization-json> <workspace> <unit-packet> <expected-packet-sha256> <result-dir>
 #
-# Routes: codex | claude | grok-cli | cursor | composer | grok-cursor | opencode | antigravity | pi
+# Routes: codex | claude | grok-cli | cursor | cursor-model | composer | grok-cursor | opencode | antigravity | pi
 # Output: <result-dir>/implementation-result.json and redacted adapter.log
 # Exit: 0 host-resolvable terminal result, 1 failed/schema-invalid, 2 unavailable
 #
 # Introspection (no model call):
 #   cross-model-work.sh --emit-target <route> <model>
 #   cross-model-work.sh --emit-adapter <route>
-#   cross-model-work.sh --check-model antigravity <model>
-#     opens an Antigravity session for <model> without sending a prompt; exit 0
+#   cross-model-work.sh --check-model <antigravity|cursor-model> <model>
+#     opens a session for <model> without sending a prompt; exit 0
 #     when the account offers it, exit 2 with the reason on stderr otherwise
 
 set -uo pipefail
@@ -417,7 +417,7 @@ acpx_node_startup_line() {   # <stderr-log>
 CURSOR_MODEL_RE='^([A-Za-z0-9][A-Za-z0-9._:/-]*)(\[[A-Za-z0-9._=,:-]*\])?$'
 
 validate_model_override() {
-  local route="$1" override="${CE_WORK_MODEL_OVERRIDE:-}" override_target="${CE_WORK_MODEL_OVERRIDE_TARGET:-}" target base base_lower
+  local route="$1" override="${CE_WORK_MODEL_OVERRIDE:-}" override_target="${CE_WORK_MODEL_OVERRIDE_TARGET:-}" target base
   if [ "$route" = cursor-model ]; then
     validate_cursor_model_override "$override" "$override_target"
     return
@@ -429,18 +429,17 @@ validate_model_override() {
   esac
   target="$(route_target "$route")" || return 1
   [ "$override_target" = "$target" ] || return 0
+  if [ "$route" = cursor ]; then
+    [ "$override" = auto ] || { log "route 'cursor' uses Auto; pin a model on 'cursor-model'"; return 1; }
+    return 0
+  fi
   base="$override"
   case "$route" in
-    cursor|composer|grok-cursor)
+    composer|grok-cursor)
       [[ "$override" =~ $CURSOR_MODEL_RE ]] || return 1
       base="${BASH_REMATCH[1]}"
       ;;
   esac
-  if [ "$route" = cursor ]; then
-    base_lower="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
-    case "$base_lower" in composer|composer-*|grok|grok-*|cursor-grok-*) return 1 ;; esac
-    return 0
-  fi
   case "$route:$base" in
     codex:gpt-*|codex:o[0-9]*|claude:fable|claude:opus|claude:sonnet|claude:haiku|claude:claude-*|grok-cli:grok-*|grok-cursor:grok-*|grok-cursor:cursor-grok-*|composer:composer-*|opencode:*/*|pi:*/*) ;;
     antigravity:gemini-*) [[ "$base" =~ ^gemini-[A-Za-z0-9._-]+$ ]] || return 1 ;;
@@ -527,22 +526,59 @@ if [ "${1:-}" = "--emit-adapter" ]; then
   exit 0
 fi
 
+build_acpx_environment() {
+  local name
+  MIN_ENV=(env -i "PATH=$PATH" "PYTHONDONTWRITEBYTECODE=1")
+  [ -n "${HOME:-}" ] && MIN_ENV+=("HOME=$HOME")
+  [ -n "${USER:-}" ] && MIN_ENV+=("USER=$USER")
+  [ -n "${TMPDIR:-}" ] && MIN_ENV+=("TMPDIR=$TMPDIR")
+  [ -n "${LANG:-}" ] && MIN_ENV+=("LANG=$LANG")
+  [ -n "${LC_ALL:-}" ] && MIN_ENV+=("LC_ALL=$LC_ALL")
+  [ -n "${XDG_CONFIG_HOME:-}" ] && MIN_ENV+=("XDG_CONFIG_HOME=$XDG_CONFIG_HOME")
+  # npm reads its config file for authentication.
+  for name in npm_config_cache NPM_CONFIG_CACHE npm_config_registry NPM_CONFIG_REGISTRY npm_config_userconfig NPM_CONFIG_USERCONFIG \
+    npm_config_min_release_age NPM_CONFIG_MIN_RELEASE_AGE npm_config_before NPM_CONFIG_BEFORE \
+    npm_config_min_release_age_exclude NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE; do
+    [ -n "${!name:-}" ] && MIN_ENV+=("$name=${!name}")
+  done
+  # Preserve route-specific config-directory pointers so existing CLI-native login
+  # remains reachable. Credential-bearing API-key variables are intentionally not
+  # forwarded; the worker gets paths to the CLI's own auth store, not secrets.
+  case "$1" in
+    codex) [ -n "${CODEX_HOME:-}" ] && MIN_ENV+=("CODEX_HOME=$CODEX_HOME") ;;
+    claude) [ -n "${CLAUDE_CONFIG_DIR:-}" ] && MIN_ENV+=("CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR") ;;
+    grok-cli) [ -n "${GROK_CONFIG_HOME:-}" ] && MIN_ENV+=("GROK_CONFIG_HOME=$GROK_CONFIG_HOME") ;;
+    opencode)
+      [ -n "${OPENCODE_CONFIG_DIR:-}" ] && MIN_ENV+=("OPENCODE_CONFIG_DIR=$OPENCODE_CONFIG_DIR")
+      [ -n "${OPENCODE_CONFIG:-}" ] && MIN_ENV+=("OPENCODE_CONFIG=$OPENCODE_CONFIG")
+      ;;
+    cursor|composer|grok-cursor|cursor-model)
+      [ -n "${CURSOR_CONFIG_DIR:-}" ] && MIN_ENV+=("CURSOR_CONFIG_DIR=$CURSOR_CONFIG_DIR")
+      ;;
+    pi) [ -n "${PI_CODING_AGENT_DIR:-}" ] && MIN_ENV+=("PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR") ;;
+  esac
+}
+
 SIGN_IN_STALL_REASON="transport unavailable (pre-egress, route): Antigravity is waiting for a Google sign-in; the agy CLI's sign-in does not carry over, so sign the ACP runtime in once: put {\"auth\":{\"type\":\"oauth-personal\"}} in ${GEMINI_HOME:-~/.gemini}/antigravity-acp/settings.json, run npx -y --package '$(acpx_package_spec)' -- acpx antigravity exec ok in a terminal and finish the browser sign-in, then retry"
 
-# --check-model antigravity <model>: acpx checks --model against the models the
-# session advertises before any prompt, so opening a session answers whether the
-# account offers the model. acpx records the session under $HOME/.acpx; the
+# acpx checks --model before any prompt, so opening a session answers whether
+# the account offers the model. acpx records the session under $HOME/.acpx; the
 # check deletes that record, and the directories when it created them. A scratch
 # HOME is not an option: the runtime then never opens the session.
 if [ "${1:-}" = "--check-model" ]; then
   ROUTE="${2:-}"
   CE_WORK_MODEL_OVERRIDE="${3:-}"
-  CE_WORK_MODEL_OVERRIDE_TARGET=antigravity
-  [ "$ROUTE" = antigravity ] || { printf "no model check for route '%s'\n" "$ROUTE" >&2; exit 2; }
-  validate_model_override antigravity && [ -n "$CE_WORK_MODEL_OVERRIDE" ] || {
-    printf "model '%s' not compatible with route 'antigravity'\n" "$CE_WORK_MODEL_OVERRIDE" >&2
+  case "$ROUTE" in
+    antigravity|cursor-model) ;;
+    *) printf "no model check for route '%s'\n" "$ROUTE" >&2; exit 2 ;;
+  esac
+  CE_WORK_MODEL_OVERRIDE_TARGET="$ROUTE"
+  validate_model_override "$ROUTE" && [ -n "$CE_WORK_MODEL_OVERRIDE" ] || {
+    printf "model '%s' not compatible with route '%s'\n" "$CE_WORK_MODEL_OVERRIDE" "$ROUTE" >&2
     exit 2
   }
+  CHECK_MODEL="$CE_WORK_MODEL_OVERRIDE"
+  [ "$ROUTE" != cursor-model ] || CHECK_MODEL="$(cursor_model_base_id "$CHECK_MODEL")"
   command -v jq >/dev/null 2>&1 || { echo "transport unavailable (pre-egress, shared): jq not found; the ACP stream is read with jq" >&2; exit 2; }
   CHECK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ce-work-model-check-XXXXXX")" || exit 2
   CHECK_PID=""
@@ -565,25 +601,37 @@ if [ "${1:-}" = "--check-model" ]; then
   trap check_cleanup EXIT
   trap 'exit 130' INT TERM HUP QUIT
   mkdir "$CHECK_DIR/cwd" || exit 2
-  acpx_preflight antigravity "$CHECK_DIR/cwd" || {
+  acpx_preflight "$ROUTE" "$CHECK_DIR/cwd" || {
     printf 'transport unavailable (pre-egress, %s): %s\n' "$ACPX_SCOPE" "$ACPX_UNAVAILABLE" >&2
     exit 2
   }
-  GEMINI_HOME_DIR="$(acpx_antigravity_home "$CHECK_DIR")" || { echo "cannot prepare a private Antigravity home" >&2; exit 2; }
+  GEMINI_HOME_DIR=""
+  if [ "$ROUTE" = antigravity ]; then
+    GEMINI_HOME_DIR="$(acpx_antigravity_home "$CHECK_DIR")" || { echo "cannot prepare a private Antigravity home" >&2; exit 2; }
+  fi
+  # Match the Cursor dispatch account without forwarding ambient credentials.
+  MIN_ENV=(env)
+  if [ "$ROUTE" = cursor-model ]; then
+    build_acpx_environment "$ROUTE"
+  fi
   printf '{"mcpServers":[]}\n' > "$CHECK_DIR/mcp.json"
   open_check_session() {
     ARGS=()
     while IFS= read -r -d '' token; do ARGS+=("$token"); done < <(
-      acpx_base_argv antigravity "$CHECK_DIR/cwd" "$CHECK_DIR/mcp.json" "$ACPX_TIMEOUT" "" "$GEMINI_HOME_DIR")
-    ARGS+=(--model "$CE_WORK_MODEL_OVERRIDE" antigravity sessions new --name "ce-work-model-check-$$")
+      acpx_base_argv "$ROUTE" "$CHECK_DIR/cwd" "$CHECK_DIR/mcp.json" "$ACPX_TIMEOUT" "" "$GEMINI_HOME_DIR")
+    ARGS+=(--model "$CHECK_MODEL" "$(acpx_agent "$ROUTE")" sessions new --name "ce-work-model-check-$$")
     set -m
-    (cd "$CHECK_DIR" && exec "${ARGS[@]}" < /dev/null > "$CHECK_DIR/stdout" 2> "$CHECK_DIR/stderr") &
+    (cd "$CHECK_DIR" && exec "${MIN_ENV[@]}" "${ARGS[@]}" < /dev/null > "$CHECK_DIR/stdout" 2> "$CHECK_DIR/stderr") &
     CHECK_PID=$!
     set +m
     CHECK_DEADLINE=$(( $(date +%s) + ACPX_SESSION_START_SECS ))
     while kill -0 "$CHECK_PID" 2>/dev/null && [ "$(date +%s)" -lt "$CHECK_DEADLINE" ]; do sleep 1; done
     if kill -0 "$CHECK_PID" 2>/dev/null; then
-      echo "$SIGN_IN_STALL_REASON" >&2
+      if [ "$ROUTE" = antigravity ]; then
+        echo "$SIGN_IN_STALL_REASON" >&2
+      else
+        printf "transport unavailable (pre-egress, route): Cursor session did not open within %s seconds\n" "$ACPX_SESSION_START_SECS" >&2
+      fi
       exit 2
     fi
     wait "$CHECK_PID"
@@ -681,25 +729,36 @@ contracts = {
     "opencode": ("opencode", "opencode", [], "cooperative"),
     "antigravity": ("antigravity", "antigravity", [], "cooperative"),
     "pi": ("pi", "pi", [], "cooperative"),
+    "cursor-model": (None, "cursor-agent", ["cursor"], "cooperative"),
 }
 
 def fail(message):
     raise ValueError(message)
 
+def cursor_model_target(model):
+    base = model.split("[", 1)[0]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", base):
+        return None
+    slug = base.lower()
+    if slug in {"composer", "grok", "auto"} or slug.startswith(("composer-", "grok-", "cursor-grok-", "auto-")):
+        return None
+    return "cursor-" + slug
+
 def model_allowed(route, model):
     if not isinstance(model, str) or not model or "\n" in model or "\r" in model:
         return False
-    if route in ("cursor", "composer", "grok-cursor"):
+    if route == "cursor":
+        return model == "auto"
+    if route == "cursor-model":
+        return "[" not in model and cursor_model_target(model) is not None
+    if route in ("composer", "grok-cursor"):
         match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._:/-]*)(?:\[[A-Za-z0-9._=,:-]*\])?", model)
         if not match:
             return False
         base = match.group(1)
         if route == "composer":
             return bool(re.fullmatch(r"composer-[A-Za-z0-9._-]+", base))
-        if route == "grok-cursor":
-            return bool(re.fullmatch(r"(?:cursor-)?grok-[A-Za-z0-9._-]+", base))
-        lowered = base.lower()
-        return not (lowered in {"composer", "grok"} or lowered.startswith(("composer-", "grok-", "cursor-grok-")))
+        return bool(re.fullmatch(r"(?:cursor-)?grok-[A-Za-z0-9._-]+", base))
     if route == "codex":
         return model == "auto" or bool(re.fullmatch(r"(?:gpt-[A-Za-z0-9._-]+|o[0-9][A-Za-z0-9._-]*)", model))
     if route == "claude":
@@ -757,6 +816,13 @@ try:
     if route not in contracts:
         fail("authorization route is unsupported")
     target, harness, intermediaries, posture = contracts[route]
+    model = value["model_requested"]
+    if not model_allowed(route, model):
+        if route == "cursor":
+            fail("authorization model is incompatible with the fixed route; re-run with 'cursor-model' for an explicit Cursor model")
+        fail("authorization model is incompatible with the fixed route")
+    if route == "cursor-model":
+        target = cursor_model_target(model)
     if (value["target"], value["harness"], value["intermediaries"], value["restriction_posture"]) != (target, harness, intermediaries, posture):
         fail("authorization route identity or restriction posture is inconsistent")
     if value["activity_posture"] not in {"incremental", "hard-only"}:
@@ -764,8 +830,6 @@ try:
     restrictions = value["restrictions"]
     if not isinstance(restrictions, list) or not all(isinstance(item, str) for item in restrictions):
         fail("authorization restrictions must be a string list")
-    if not model_allowed(route, value["model_requested"]):
-        fail("authorization model is incompatible with the fixed route")
     effort = value.get("effort_requested", "")
     if "effort_requested" in value and (not isinstance(effort, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", effort)):
         fail("authorization effort_requested is not a short plain token")
@@ -1123,7 +1187,7 @@ value = {
   "summary": "External route failed after launch" if terminal_status == "failed" else "External route unavailable",
   "changed_files": [], "evidence": [], "scope_expansion": None,
   "requested_route": route, "actual_route": actual_route or None, "target": target, "harness": harness,
-  "intermediaries": ["cursor"] if route in ("composer", "grok-cursor") else [],
+  "intermediaries": ["cursor"] if route in ("composer", "grok-cursor", "cursor-model") else [],
   "model_requested": requested, "model_actual": "unverified", "model_receipt_status": "unverified",
   "effort_requested": effort or None,
   "packet_digest": packet_digest,
@@ -1189,35 +1253,7 @@ printf '{"mcpServers":[]}\n' > "$MCP_CONFIG"
 ARGS=()
 while IFS= read -r -d '' token; do ARGS+=("$token"); done < <(adapter_argv "$ROUTE")
 
-MIN_ENV=(env -i "PATH=$PATH" "PYTHONDONTWRITEBYTECODE=1")
-[ -n "${HOME:-}" ] && MIN_ENV+=("HOME=$HOME")
-[ -n "${USER:-}" ] && MIN_ENV+=("USER=$USER")
-[ -n "${TMPDIR:-}" ] && MIN_ENV+=("TMPDIR=$TMPDIR")
-[ -n "${LANG:-}" ] && MIN_ENV+=("LANG=$LANG")
-[ -n "${LC_ALL:-}" ] && MIN_ENV+=("LC_ALL=$LC_ALL")
-[ -n "${XDG_CONFIG_HOME:-}" ] && MIN_ENV+=("XDG_CONFIG_HOME=$XDG_CONFIG_HOME")
-# npm reads its config file for authentication.
-for name in npm_config_cache NPM_CONFIG_CACHE npm_config_registry NPM_CONFIG_REGISTRY npm_config_userconfig NPM_CONFIG_USERCONFIG \
-  npm_config_min_release_age NPM_CONFIG_MIN_RELEASE_AGE npm_config_before NPM_CONFIG_BEFORE \
-  npm_config_min_release_age_exclude NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE; do
-  [ -n "${!name:-}" ] && MIN_ENV+=("$name=${!name}")
-done
-# Preserve route-specific config-directory pointers so existing CLI-native login
-# remains reachable. Credential-bearing API-key variables are intentionally not
-# forwarded; the worker gets paths to the CLI's own auth store, not secrets.
-case "$ROUTE" in
-  codex) [ -n "${CODEX_HOME:-}" ] && MIN_ENV+=("CODEX_HOME=$CODEX_HOME") ;;
-  claude) [ -n "${CLAUDE_CONFIG_DIR:-}" ] && MIN_ENV+=("CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR") ;;
-  grok-cli) [ -n "${GROK_CONFIG_HOME:-}" ] && MIN_ENV+=("GROK_CONFIG_HOME=$GROK_CONFIG_HOME") ;;
-  opencode)
-    [ -n "${OPENCODE_CONFIG_DIR:-}" ] && MIN_ENV+=("OPENCODE_CONFIG_DIR=$OPENCODE_CONFIG_DIR")
-    [ -n "${OPENCODE_CONFIG:-}" ] && MIN_ENV+=("OPENCODE_CONFIG=$OPENCODE_CONFIG")
-    ;;
-  cursor|composer|grok-cursor)
-    [ -n "${CURSOR_CONFIG_DIR:-}" ] && MIN_ENV+=("CURSOR_CONFIG_DIR=$CURSOR_CONFIG_DIR")
-    ;;
-  pi) [ -n "${PI_CODING_AGENT_DIR:-}" ] && MIN_ENV+=("PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR") ;;
-esac
+build_acpx_environment "$ROUTE"
 
 ACTIVITY_POLL_SECS="${CE_WORK_ACTIVITY_POLL_SECS:-15}"
 case "$ACTIVITY_POLL_SECS" in ''|*[!0-9]*) ACTIVITY_POLL_SECS=15 ;; esac
@@ -1461,16 +1497,19 @@ try:
             served.append((model, int(tokens) if tokens.isdigit() else 0))
 except OSError:
     pass
-model_base=lambda value: value.split("[",1)[0].lower()
-family=model_base(requested)
-if family in ("fable","opus","sonnet","haiku"): family="claude-"+family
-in_family=[m for m,_ in served if model_base(m)==family or model_base(m).startswith(family+"-")]
+if route == "cursor-model":
+    matching_models = [model for model, _ in served if model.split("[", 1)[0] == requested]
+else:
+    model_base=lambda value: value.split("[",1)[0].lower()
+    family=model_base(requested)
+    if family in ("fable","opus","sonnet","haiku"): family="claude-"+family
+    matching_models=[m for m,_ in served if model_base(m)==family or model_base(m).startswith(family+"-")]
 if not served: actual, receipt = "unverified", "unverified"
 elif requested == "auto": actual, receipt = max(served, key=lambda item: item[1])[0], "asserted"
-elif in_family: actual, receipt = in_family[0], "asserted"
+elif matching_models: actual, receipt = matching_models[0], "asserted"
 else: actual, receipt = max(served, key=lambda item: item[1])[0], "mismatch"
 
-intermediaries=["cursor"] if route in ("composer","grok-cursor") else []
+intermediaries=["cursor"] if route in ("composer","grok-cursor","cursor-model") else []
 base_receipt={
   "schema_version":1,
   "requested_route":route, "actual_route":route, "target":target, "harness":harness,
