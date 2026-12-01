@@ -9,7 +9,8 @@
 # adversarial persona, on a different model."
 #
 # Independence is by PROVIDER, not CLI brand. A provider is reached by a ROUTE:
-# its dedicated CLI, or (for fixed grok-cursor / composer routes) cursor-agent.
+# its dedicated CLI or cursor-agent. A named Cursor model needs a receipt to
+# attest its serving family.
 # Every route runs through acpx (the Agent Client Protocol client). The peer
 # runs on ONE editorially selected model and reasoning tier per provider.
 #
@@ -30,7 +31,8 @@
 #                   project-instructions-in-context); the script excludes the
 #                   host, applies the CROSS_MODEL_PEERS allowlist, and walks this
 #                   order picking the first available provider(s) up to
-#                   CROSS_MODEL_MAX_PEERS.
+#                   CROSS_MODEL_MAX_PEERS. For fixed cursor-model, pass the
+#                   target from --emit-target cursor-model <model>.
 #   <base-ref>      the diff base (merge-base SHA or branch); the peer reviews
 #                   only `git diff <base-ref>` in the current repository
 #   <run-dir>       an existing dir; output -> <run-dir>/adversarial-<provider>.json
@@ -39,8 +41,8 @@
 #   cross-model-adversarial-review.sh --emit-target <route> <model>
 #   cross-model-adversarial-review.sh --emit-adapter <route>
 #     prints the exact argv the given route would run (route in:
-#     codex | claude | grok-cli | grok-cursor | cursor | composer | opencode |
-#     antigravity | pi).
+#     codex | claude | grok-cli | grok-cursor | cursor | cursor-model | composer |
+#     opencode | antigravity | pi).
 #     Both this mode and the live run build their argv from adapter_argv(), so
 #     route-safety tests assert on the same command string the peer actually runs.
 #
@@ -631,7 +633,7 @@ validate_model_override() {
   [ -n "$override_target" ] || return 1
   target="$(route_target "$route")" || return 1
   [ "$override_target" = "$target" ] || return 0
-  [ "$target" != "cursor" ] || return 1
+  [ "$target" != "cursor" ] || { log "plain Cursor uses its default model; use 'cursor-model' to pin a named model in conversation"; return 1; }
   case "$route:$override" in
     codex:gpt-*|codex:o[0-9]*|codex:*[./]gpt-*|codex:*[./]o[0-9]*|claude:fable|claude:opus|claude:sonnet|claude:haiku|claude:claude-*|grok-cli:grok-*|grok-cursor:grok-*|grok-cursor:cursor-grok-*|composer:composer-*|opencode:*/*|pi:*/*|antigravity:gemini-*) ;;
     *) return 1 ;;
@@ -759,7 +761,14 @@ in_csv() { case ",$2," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
 # cursor-agent egresses through Cursor even when the model is grok. Allowlist that
 # does not sanction Cursor must not fall through grok -> cursor-agent.
-cursor_egress_ok() { [ -z "$ALLOW" ] || in_csv cursor "$ALLOW" || in_csv composer "$ALLOW"; }
+cursor_egress_ok() {
+  [ -z "$ALLOW" ] && return 0
+  if [ "${1:-}" = cursor-model ]; then
+    in_csv cursor-model "$ALLOW"
+  else
+    in_csv cursor "$ALLOW" || in_csv composer "$ALLOW"
+  fi
+}
 
 # The Codex desktop app (Codex.app, or ChatGPT.app since the July 2026 merger)
 # ships `codex` at Contents/Resources without linking it onto PATH (#1272).
@@ -779,6 +788,7 @@ provider_available() {
     claude)   command -v claude >/dev/null 2>&1 ;;
     grok)     command -v grok >/dev/null 2>&1 || { cursor_egress_ok && command -v cursor-agent >/dev/null 2>&1; } ;;
     cursor)   command -v cursor-agent >/dev/null 2>&1 ;;
+    cursor-model) route_available cursor-model ;;
     composer) command -v cursor-agent >/dev/null 2>&1 ;;
     opencode) command -v opencode >/dev/null 2>&1 ;;
     antigravity) command -v agy_acp_server.par >/dev/null 2>&1 ;;
@@ -787,18 +797,35 @@ provider_available() {
   esac
 }
 
+FIXED_ROUTE="${CROSS_MODEL_FIXED_ROUTE:-}"
+FIXED_TARGET="$(route_target "$FIXED_ROUTE")" || skip "invalid target for fixed route '$FIXED_ROUTE'; skipping"
 SELECTED=""
 OLDIFS="$IFS"; IFS=','
 for p in $CANDIDATES; do
   p="$(printf '%s' "$p" | tr -d '[:space:]')"
   [ -n "$p" ] || continue
-  case "$p" in codex|claude|grok|cursor|composer|opencode|antigravity|pi) ;; *) log "ignoring unknown target '$p' in candidates"; continue ;; esac
+  key="$p"
+  case "$p" in
+    codex|claude|grok|cursor|composer|opencode|antigravity|pi) ;;
+    cursor-*)
+      # A derived target is eligible only for its explicitly fixed model.
+      [ "$FIXED_ROUTE" = cursor-model ] || continue
+      [ "$p" = "$FIXED_TARGET" ] || { log "target '$p' does not match fixed route '$FIXED_ROUTE' target '$FIXED_TARGET'; skipping"; continue; }
+      key=cursor-model
+      ;;
+    *) log "ignoring unknown target '$p' in candidates"; continue ;;
+  esac
   [ "$HOST_PROVIDER" != "unknown" ] && [ "$(target_serving_family "$p")" = "$HOST_PROVIDER" ] && continue
   # An Antigravity or Pi host can serve several families; never send it to itself.
   [ "$p" = "$HOST_HARNESS" ] && { [ "$p" = antigravity ] || [ "$p" = pi ]; } && continue
   case " $SELECTED " in *" $p "*) continue ;; esac
-  if [ -n "$ALLOW" ] && ! in_csv "$p" "$ALLOW"; then log "provider '$p' not in CROSS_MODEL_PEERS allowlist; skipping"; continue; fi
-  if ! provider_available "$p"; then log "provider '$p' has no installed route; skipping"; continue; fi
+  if [ "$key" = cursor-model ]; then
+    cursor_egress_ok "$key" || { log "route '$key' not in CROSS_MODEL_PEERS allowlist; skipping target '$p'"; continue; }
+  elif [ -n "$ALLOW" ] && ! in_csv "$key" "$ALLOW"; then
+    log "provider '$key' not in CROSS_MODEL_PEERS allowlist; skipping"
+    continue
+  fi
+  if ! provider_available "$key"; then log "provider '$p' has no installed route; skipping"; continue; fi
   SELECTED="$SELECTED $p"
 done
 IFS="$OLDIFS"
@@ -1223,7 +1250,7 @@ acpx_refused_config_option() {   # <stream-log>
 # Run one route for a provider; leaves a schema-shaped (pre-normalization) $RAW_OUT on success.
 # Success is the prompt's own end_turn result, not acpx's exit status.
 attempt_route() {   # <provider> <route>
-  local provider="$1" route="$2" outcome reason started remaining node_line cancel_reason refused
+  local provider="$1" route="$2" outcome reason started remaining node_line cancel_reason refused models
   : > "$PEERLOG"; : > "$PEERERR"; rm -f "$RAW_OUT" "$OUT" "$TEXT_OUT"
   RUN_SUCCEEDED=false
   PROVIDER_OUTCOME="failed"
@@ -1272,6 +1299,10 @@ attempt_route() {   # <provider> <route>
           PRE_EGRESS="transport unavailable (pre-egress, route): ${reason:-acpx exited $PEER_EXIT before sending the prompt}"
         fi
       fi
+      if [ "$route" = cursor-model ]; then
+        models="$(acpx_advertised_models "$PEERLOG" "$route")"
+        [ -z "$models" ] || log "  peer skip evidence (advertised models): $models"
+      fi
       ;;
     *)
       if [ "$outcome" = error ] && jq -eR 'fromjson? | select(.error.data.errorKind? == "overloaded")' "$PEERLOG" >/dev/null 2>&1; then
@@ -1289,12 +1320,24 @@ attempt_route() {   # <provider> <route>
 
 # Run one host-resolved provider through its fixed route.
 run_provider() {   # <provider>
-  local provider="$1" primary="" fixed="${CROSS_MODEL_FIXED_ROUTE:-}"
-  local provider_deadline remaining
+  local provider="$1" primary="" fixed="$FIXED_ROUTE"
+  local provider_deadline remaining claim
+  if [ "$fixed" = cursor-model ]; then
+    # Keep the claim for the run so a duplicate cannot remove the first artifact.
+    claim="$RUN_DIR/.claim-$provider"
+    if ! mkdir "$claim" 2>/dev/null; then
+      if [ -d "$claim" ]; then
+        log "duplicate target '$provider'; skipping"
+      else
+        log "cannot claim target '$provider'; skipping"
+      fi
+      return 0
+    fi
+  fi
   OUT="$RUN_DIR/adversarial-$provider.json"
   RAW_OUT="$SCRATCH/adversarial-$provider.raw.json"
   [ -n "$fixed" ] || { log "host must resolve one fixed route before egress; skipping"; rm -f "$OUT"; return 0; }
-  [ "$(route_target "$fixed")" = "$provider" ] || { log "fixed route '$fixed' does not match target '$provider'; skipping"; rm -f "$OUT"; return 0; }
+  [ "$FIXED_TARGET" = "$provider" ] || { log "fixed route '$fixed' does not match target '$provider'; skipping"; rm -f "$OUT"; return 0; }
   if [ "$fixed" = "grok-cursor" ] && ! cursor_egress_ok; then
     log "fixed route 'grok-cursor' requires Cursor intermediary sanction; skipping"
     rm -f "$OUT"
@@ -1460,11 +1503,10 @@ run_provider() {   # <provider>
 # Discovery preserves caller order and MAX_PEERS, but live egress is already
 # frozen to one host-sanctioned route. Dispatch that route's target directly so
 # a later eligible candidate is not discarded by the discovery-order cap.
-FIXED_TARGET="$(route_target "${CROSS_MODEL_FIXED_ROUTE:-}")"
 if [ -n "$FIXED_TARGET" ]; then
   case " $SELECTED " in
     *" $FIXED_TARGET "*) run_provider "$FIXED_TARGET" ;;
-    *) log "fixed route '${CROSS_MODEL_FIXED_ROUTE:-}' target '$FIXED_TARGET' is not an eligible reachable candidate; skipping" ;;
+    *) log "fixed route '$FIXED_ROUTE' target '$FIXED_TARGET' is not an eligible reachable candidate; skipping" ;;
   esac
 else
   log "host must resolve one fixed route before egress; skipping"
