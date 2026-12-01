@@ -3431,9 +3431,12 @@ print(json.dumps({
     const st = JSON.parse(readFileSync(statePath, "utf8"))
     st.started_at = "2020-01-01T00:00:00Z"
     writeFileSync(statePath, JSON.stringify(st))
-    const bare = spawnSync("python3", [SCRIPT, "snapshot", "--pr", "1", "--repo", "o/r", "--state-dir", sd,
-      "--fetch-file", fetchFile(dir, "se2.json", FAILING)], { encoding: "utf8" })
-    expect(bare.status).toBe(2)
+    const partial = spawnSync("python3", [SCRIPT, "snapshot", "--pr", "1", "--repo", "o/r", "--state-dir", sd,
+      "--fetch-file", fetchFile(dir, "se2.json", FAILING), "--invocation-id", st.invocation_id], { encoding: "utf8" })
+    expect(partial.status).toBe(2)
+    const diagnostic = partial.stderr.trimEnd().split("\n").at(-1)
+    expect(diagnostic).toContain("--session-started-at")
+    expect(diagnostic).toContain("--invocation-budget-seconds")
     expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(st)
 
     const fresh = snapshot(sd, fetchFile(dir, "se3.json", FAILING), ["--start-invocation"])
