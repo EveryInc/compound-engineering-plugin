@@ -58,6 +58,7 @@ Target names distinguish models from harnesses and are not aliases for each othe
 | Name | Resolves to |
 |------|-------------|
 | `Cursor` | `cursor-agent` using its configured default/Auto model |
+| `Gemini 4 Neon via Cursor` | The named Cursor model on `cursor-model`. If `CROSS_MODEL_PEERS` is set, include the literal token `cursor-model`. |
 | `Composer` | A Composer model through Cursor |
 | `Grok` | Native grok CLI when installed; Grok through Cursor only when asked, or when the grok CLI is missing and Cursor is allowed |
 | `Antigravity` (or `Gemini`) | A Gemini model through Google Antigravity: `gemini-4-argon` when your account offers it, otherwise `gemini-3.8-flash`. Never chosen when the session itself runs on Gemini or inside Antigravity. An egress allowlist (`CROSS_MODEL_PEERS`) must name it as `antigravity` |
