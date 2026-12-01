@@ -50,6 +50,7 @@ if a[0] == "api":
         if m and w.get("view_fails_after_update"): w["view_fails"] = True
         json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
     if u == "repos/o/r": out(w.get("repo_facts", {"allow_squash_merge": True}))
+    if "/collaborators/" in u: out({"permission": w.get("permission", "none")})
     if u == "user": out({"login": "${ME}"})
     m = re.search(r"commits/([0-9a-f]+)/check-runs", u)
     if m:

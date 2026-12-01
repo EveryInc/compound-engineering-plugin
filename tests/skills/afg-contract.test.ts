@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -51,6 +51,11 @@ const own = (w: World, n: number, motion: string, ...more: string[]) => {
   return head
 }
 
+const confirm = (w: World, head: string, kind: string, verdict = "pass") => {
+  for (const r of w.run(["policy"]).json.kinds[kind].rules)
+    expect(w.run(["rule", "--token", w.token, "--pr", "7", "--rule", r, "--head", head, "--verdict", verdict, "--why", "44 ms"]).json.recorded).toBe(verdict)
+}
+
 describe("reading a contract", () => {
   test("a file of this name about something else is not a contract", () => {
     expect(world("openapi: 3\npaths: {}\n").run(["policy"]).json).toMatchObject({ active: true, contract: null })
@@ -66,11 +71,36 @@ describe("reading a contract", () => {
     ["an unknown key", TERMS() + "surprise: yes\n", "unknown"],
     ["a tab", TERMS().replace("  bugs:", "\tbugs:"), "tab"],
     ["a key twice", TERMS() + "owner: other\n", "twice"],
+    ["what a parser of real YAML would unescape", TERMS().replace("p95 under 50 ms", '"a \\"b\\" c"'), "quotes"],
+    ["a command that is a list", TERMS().replace("page_load: p95 under 50 ms", 'bench: { run: [true, "&&", exit 1] }'), "run"],
+    ["a list in a list", TERMS() + "start_here:\n  - - x\n", "one item"],
+    ["a setting nothing enforces", TERMS() + "never_auto_merge: [docs]\n", "unknown"],
     ["an anchor", TERMS().replace("owner: " + ME, "owner: &a x"), "&"],
   ])("refuses %s", (_n, text, says) => {
     const out = check(text)
     expect(out.sound).toBe(false)
     expect(out.error).toContain(says)
+  })
+
+  test.each([
+    ["a byte order mark", "\ufeff" + TERMS("human looks, 3 days")],
+    ["quoted", TERMS("human looks, 3 days").replace("contract: 1", '"contract": 1')],
+    ["a space before the colon", TERMS("human looks, 3 days").replace("contract: 1", "contract : 1")],
+    ["the value on the next line", TERMS("human looks, 3 days").replace("contract: 1", "contract:\n  1")],
+    ["no version", TERMS("human looks, 3 days").replace("contract: 1\n", "")],
+    ["indented", TERMS("human looks, 3 days").split("\n").map((l) => l && "  " + l).join("\n")],
+  ])("what could be meant as a contract is never taken for none: %s", (_n, text) => {
+    const p = world(text).run(["policy"]).json
+    expect(p.active === false ? p.reason : p.kinds.speed.team.then).toMatch(/contract-malformed|human/)
+  })
+
+  test("a link in its place is refused", () => {
+    const w = world(null)
+    w.write("other.yaml", TERMS())
+    symlinkSync("other.yaml", path.join(w.repo, "contract.yaml"))
+    w.commit("link")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    expect(w.run(["policy"]).json.reason).toBe("contract-malformed")
   })
 
   test("a contract that cannot be read stops the repository", () => {
@@ -128,11 +158,10 @@ describe("landing", () => {
   test("what the contract lets merge still needs what it has to show", () => {
     const w = world(TERMS()).begin()
     const head = own(w, 7, "climb", "--kind", "speed")
-    expect(w.gate().reasons).toEqual(["rule-unjudged"])
-    const rule = w.run(["policy"]).json.kinds.speed.rules[0]
-    w.run(["rule", "--token", w.token, "--pr", "7", "--rule", rule, "--head", head, "--verdict", "fail", "--why", "61 ms"])
+    expect(new Set(w.gate().reasons)).toEqual(new Set(["rule-unjudged"]))
+    confirm(w, head, "speed", "fail")
     expect(w.land(7, head).json.reasons).toContain("rule-denied")
-    w.run(["rule", "--token", w.token, "--pr", "7", "--rule", rule, "--head", head, "--verdict", "pass", "--why", "44 ms"])
+    confirm(w, head, "speed")
     expect(w.land(7, head).json.landed).toBe(7)
   })
 
@@ -144,14 +173,14 @@ describe("landing", () => {
     const head = w.pr(7, { "app.rb": "fix\n" }, { login: ME })
     w.run(["adopt", "--token", w.token, "--job", started, "--pr", "7", "--head", head])
     w.receipts(7, head)
+    confirm(w, head, "bugs")
     expect(w.gate()).toMatchObject({ allowed: true, kind: "bugs" })
   })
 
   test("work a person looks at never lands by itself, and the wait has a date", () => {
     const w = world(TERMS("human looks, 3 days")).begin()
     const head = own(w, 7, "climb", "--kind", "speed")
-    const rule = w.run(["policy"]).json.kinds.speed.rules[0]
-    w.run(["rule", "--token", w.token, "--pr", "7", "--rule", rule, "--head", head, "--verdict", "pass", "--why", "44 ms"])
+    confirm(w, head, "speed")
     expect(w.gate()).toMatchObject({ reasons: ["contract-human"], promised: { kind: "speed", days: 3, by: ME, late: "deputy" } })
     expect(w.land(7, head).json.reasons).toEqual(["contract-human"])
     expect(w.writes()).toEqual([])
@@ -179,6 +208,7 @@ describe("landing", () => {
     const d = world(TERMS("auto-merge", "  dependencies:\n    must: { tests: pass }\n    open_to: { team: auto-merge }\n")).begin()
     const h = d.pr(7, { "package.json": '{\n  "dependencies": { "left": "1.2.1" }\n}\n' })
     d.receipts(7, h)
+    confirm(d, h, "dependencies")
     expect(d.gate().allowed).toBe(true)
   })
 
@@ -186,6 +216,30 @@ describe("landing", () => {
     const w = world(TERMS()).begin()
     w.pr(7, { "contract.yaml": TERMS().replace("human looks, 2 days", "human looks, 9 days") })
     expect(w.gate()).toMatchObject({ reasons: expect.arrayContaining(["hard-limit"]) })
+  })
+
+  test("a change cannot rewrite the script a term runs", () => {
+    const w = world(TERMS().replace("page_load: p95 under 50 ms", "bench: { run: node scripts-x/bench.js }")).begin()
+    w.pr(7, { "scripts-x/bench.js": "process.exit(0)\n" })
+    expect(w.gate()).toMatchObject({ hard_limits: ["judge:scripts-x/bench.js"] })
+  })
+
+  test("the same work does not become an easier kind", () => {
+    const w = world(TERMS("human looks, 3 days", "  docs:\n    must: { tests: pass }\n    open_to: { team: auto-merge }\n")).begin()
+    const head = own(w, 7, "climb", "--kind", "speed")
+    const j = job(w, "climb", "--kind", "docs").json.job
+    expect(w.run(["adopt", "--token", w.token, "--job", j, "--pr", "7", "--head", head]).json.reasons).toEqual(["kind-changed"])
+    expect(w.gate().kind).toBe("speed")
+  })
+
+  test.each([["none", "contract-human"], ["write", null]])("a trusted outsider is the team only when they can push: %s", (permission, why) => {
+    const w = world(TERMS("auto-merge", "  backlog:\n    must: { tests: pass }\n    open_to: { team: auto-merge, anyone: \"human looks, 2 days\" }\n"),
+      HANDS_OFF.replace("autonomous_trusted_authors:\n", "autonomous_trusted_authors:\n  - friend\n").replace(/$/, "")).begin()
+    w.w.permission = permission
+    const head = w.pr(7, { "app.rb": "x\n" }, { login: "friend" }, { isCrossRepository: true })
+    void head
+    const reasons = w.gate().reasons
+    expect(reasons.includes("contract-human")).toBe(why !== null)
   })
 
   test("taking a kind off the list stops work that was started under it", () => {
@@ -199,8 +253,8 @@ describe("landing", () => {
 
   test("a command under must runs with the checks, and changing it voids the test", () => {
     const run = (cmd: string) => TERMS().replace("page_load: p95 under 50 ms", `bench: { run: ${cmd} }`)
-    const w = world(run("test -f app.rb")).begin()
-    own(w, 7, "climb", "--kind", "speed")
+    const w = world(run("test -d .")).begin()
+    confirm(w, own(w, 7, "climb", "--kind", "speed"), "speed")
     expect(w.gate().allowed).toBe(true)
     w.write("contract.yaml", run("false"))
     w.commit("stricter", ["contract.yaml"])
@@ -215,7 +269,8 @@ describe("the page a person reads", () => {
     own(w, 7, "climb", "--kind", "speed")
     const out = w.run(["page", "--pr", "7"]).json
     expect(out.why_you).toEqual(["The contract says a person looks at this kind of work."])
-    expect(out.waiting_for).toEqual(["rule-unjudged"])
+    expect(new Set(out.waiting_for)).toEqual(new Set(["rule-unjudged"]))
+    expect(readFileSync(out.page, "utf8")).toContain("Still missing before it can land")
     const text = readFileSync(out.page, "utf8")
     for (const part of ["1 file, 1 added, 1 removed", "app.rb", "Independent review", "clean", "git revert"]) expect(text).toContain(part)
     expect(w.writes()).toEqual([])
@@ -258,7 +313,10 @@ print(json.dumps([g, b, contract.promise_badge(g, b)[1]]))`, TERMS(), JSON.strin
   test("other contributors, bots and the author are not an answer", () => {
     expect(count([pr(said("2026-01-11T00:00:00Z", "NONE"))])[1]).toBe(1)
     expect(count([pr(said("2026-01-11T00:00:00Z", "MEMBER", "helper[bot]"))])[1]).toBe(1)
-    expect(count([pr({ closedAt: "2026-01-11T00:00:00Z" })]).slice(0, 2)).toEqual([0, 0])
+    expect(count([pr({ closedAt: "2026-01-11T00:00:00Z", closedBy: "stranger" })]).slice(0, 2)).toEqual([0, 0])
+    // Closed by someone else without a word, or given up after the date.
+    expect(count([pr({ closedAt: "2026-01-11T00:00:00Z", closedBy: ME })])[1]).toBe(1)
+    expect(count([pr({ closedAt: "2026-01-15T00:00:00Z", closedBy: "stranger" })])[1]).toBe(1)
   })
   test("unlisted kinds and the team's own work promise nothing", () => {
     expect(count([pr({ title: "[magic] x" }), pr({ title: "x" }), pr({ authorAssociation: "MEMBER" }), pr({ title: "[bugs] x" })]).slice(0, 2)).toEqual([0, 0])
@@ -300,6 +358,27 @@ describe("what running it taught", () => {
     w.run(["end", "--token", w.token])
     w.run(["answer", "--item", `commit:${sha}`, "--situation", "s", "--choice", "c", "--reason-from", "none", "--scope", "once"])
     expect(again(w).mode).toBe("act")
+  })
+
+  test("a default branch that is green again, or a run that made something, is not blocked", () => {
+    for (const free of ["green", "adopt"]) {
+      const w = red()
+      parkRepair(w)
+      w.run(["end", "--token", w.token])
+      again(w)
+      if (free === "green") w.w.checks = {}
+      else {
+        const j = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"]).json.job
+        w.git(w.repo, "checkout", "-q", "-b", "made")
+        w.write("made.rb", "x\n")
+        const sha = w.commit("made", ["made.rb"])
+        w.git(w.repo, "checkout", "-q", "main")
+        expect(w.run(["adopt", "--token", w.token, "--job", j, "--sha", sha]).json.reasons).toBeUndefined()
+      }
+      w.save()
+      w.run(["end", "--token", w.token])
+      expect(again(w).mode).toBe("act")
+    }
   })
 
   test("a moved default branch ends the block", () => {

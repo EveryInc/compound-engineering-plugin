@@ -3,6 +3,7 @@
 Built from the commit, the gate and the receipts. The agent that did the work adds
 pictures and nothing else, so it cannot describe its own work.
 """
+import argparse
 import html
 import os
 import re
@@ -29,12 +30,12 @@ def build(core, repo, policy, rows, number, sha, shots):
         if not row:
             return None, ["not-adopted"]
         job = core.job_of(rows, row["job"])
+        reasons, facts = core.direct_gate(argparse.Namespace(sha=sha, job=row["job"]), repo, policy, rows)
+        if "head" not in facts:
+            return None, reasons
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
-        diff = core.diff_facts(repo, base, head, policy)
-        hard = core.stops(policy, diff, True)
-        said, promised = core.contract_says(policy, job, job["motion"], repo.login, True)
-        reasons = said + (["hard-limit"] if hard else []) + (["major-update"] if diff["major"] else []) \
-            + core.receipt_reasons(policy, rows, subject, head, base, core.guards_of(diff), core.kinds_of(policy, job, job["motion"]))
+        hard, promised = facts["hard_limits"], facts.get("promised")
+    kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
     mb = core.git("merge-base", base, head).stdout.strip()
     files, add, cut = [], 0, 0
     for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
@@ -42,20 +43,18 @@ def build(core, repo, policy, rows, number, sha, shots):
         add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
         files.append(name)
     checks = []
-    t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy))
+    t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
     r = core.receipt(rows, subject, head, base, "review") or core.carried_review(rows, subject, head, base)
     checks.append(("Independent review", "clean" if r and r.get("ok") else "found problems" if r else "not done on this version"))
-    texts = {core.rule_id(x): x for x in core.judged(policy)}
-    for rid, text in texts.items():
-        v = core.receipt(rows, subject, head, base, "rule", rule=rid)
-        if v:
-            checks.append((text, ("yes: " if v["ok"] else "NO: ") + v.get("why", "")))
+    for text in core.judged(policy, kinds):
+        v = core.receipt(rows, subject, head, base, "rule", rule=core.rule_id(text))
+        checks.append((text, ("yes: " if v["ok"] else "NO: ") + v.get("why", "") if v else "not confirmed on this version"))
     due = next((x.get("due") for x in reversed(rows) if x["event"] == "park" and x["item"] in (f"pr:{number}", f"commit:{sha}") and x.get("due")), None)
     terms = policy["contract"]["work"].get(kind) if policy.get("contract") and kind else None
     undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
-            "why_you": [WHY[x] for x in reasons if x in WHY] or ([] if not reasons else ["Not ready yet: " + ", ".join(reasons)]),
+            "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
             "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
@@ -76,13 +75,14 @@ h2{{font-size:17px;margin:26px 0 6px}}.why{{background:#9ce5f5;color:#121212;pad
 table{{width:100%;border-collapse:collapse}}td{{padding:6px 0;border-bottom:1px solid #8885;vertical-align:top}}td+td{{text-align:right;padding-left:16px}}
 figure{{margin:8px 0}}img{{max-width:100%;border:1px solid #8885;border-radius:8px}}code{{word-break:break-word}}</style>
 <h1>{e(p['title'])}</h1><p>{e(p['kind'] or 'Work')}, by {e(p['author'])}. {len(p['files'])} file{'s' if len(p['files']) != 1 else ''}, {p['added']} added, {p['removed']} removed.</p>
-<div class="why"><b>Why you</b><ul>{li(p['why_you'] or ['Nothing needs you: it can land.'])}</ul></div>{due}
+<div class="why"><b>Why you</b><ul>{li(p['why_you'] or (['It is not ready yet.'] if p['waiting_for'] else ['Nothing needs you: it can land.']))}</ul></div>{due}
 {f"<h2>What good looks like</h2><p>{e(p['examples'])}</p>" if p['examples'] else ""}{f"<h2>Before and after</h2>{shots}" if shots else ""}
 <h2>What the repository checked</h2><table>{rows}</table>
 <h2>Off limits that it touches</h2><ul>{li(p['touches'] or ['None'])}</ul>
 <h2>Files</h2><ul>{li(shown + ([f"and {len(p['files']) - 12} more"] if len(p['files']) > 12 else []))}</ul>
 <h2>If you are wrong</h2><p><code>{e(p['undo'])}</code></p>{link}
-<h2>Yes or no</h2><p>Yes: say so in a session and it lands. No: name the rule it misses. When no rule says it, write one, and it holds next time.</p>
+{f"<h2>Still missing before it can land</h2><ul>{li(p['waiting_for'])}</ul>" if p['waiting_for'] else ""}
+<h2>Yes or no</h2><p>Yes: say so in a session{', and it lands once the above is settled' if p['waiting_for'] else ' and it lands'}. No: name the rule it misses. When no rule says it, write one, and it holds next time.</p>
 """
 
 

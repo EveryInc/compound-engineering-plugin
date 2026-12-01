@@ -87,6 +87,8 @@ def budget():
     hours = c.get("my_hours")
     if hours is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d", str(hours)):
         raise contract.Unsound("my_hours is like 09:00-12:00")
+    if "tokens_per_month" not in c:
+        raise contract.Unsound("tokens_per_month is the limit, and has no default")
     out = {"tokens": number(c, "tokens_per_month", None, 1, 10 ** 12), "keep": percent(c.get("keep_for_me", "20%"), "keep_for_me"), "hours": hours,
            "jobs": number(c, "jobs_at_once", 1, 1, 8), "grant_hours": number(c, "grant_hours", 2, 1, 12),
            "grant_tokens": number(c, "grant_tokens", None, 1, 10 ** 12), "waiting": number(c, "waiting_limit", 5, 0, 1000), "repos": []}
@@ -131,6 +133,20 @@ def store(path, value):
     os.replace(tmp, path)
 
 
+def create(path, value):
+    """Written whole, and only where nothing is."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f)
+        os.link(tmp, path)
+        return True
+    except FileExistsError:
+        return False
+    finally:
+        os.unlink(tmp)
+
+
 def asked(path, *args):
     p = subprocess.run([sys.executable, SCRIPT, *args], cwd=path, capture_output=True, text=True, timeout=180)
     return json.loads(p.stdout)
@@ -148,7 +164,20 @@ def folders(path):
 
 
 def main_checkout(path):
+    if git(path, "rev-parse", "--is-bare-repository") == "true" or "\nbare" in git(path, "worktree", "list", "--porcelain").split("\n\n")[0]:
+        raise OSError("a bare repository keeps its allowance elsewhere")
     return os.path.realpath(folders(path)[0])
+
+
+def worked_in(path):
+    """This repository's folders, those that are gone included."""
+    out = set(folders(path))
+    try:
+        with open(os.path.join(os.path.dirname(allowance(path)), "worktrees.txt"), encoding="utf-8") as f:
+            out |= set(f.read().splitlines())
+    except FileNotFoundError:
+        pass
+    return sorted(out)
 
 
 def allowance(path, make=False):
@@ -169,7 +198,10 @@ def given(path):
     if not os.path.exists(f):
         return None
     with open(f, encoding="utf-8") as h:
-        return json.load(h)
+        held = json.load(h)
+    if not isinstance(held, dict):
+        raise OSError(f"{f} is not an allowance")
+    return held
 
 
 def rows(path, since):
@@ -203,14 +235,23 @@ def mine(hours):
 
 
 def waiting(b):
-    """Questions that runs left for the owner in these repositories. Their own pull requests are not waiting on anyone."""
-    paths = {r["path"] for r in b["repos"]}
+    """Questions that runs left for the owner in these repositories, or None when that cannot be known."""
+    paths, seen = {r["path"] for r in b["repos"]}, set()
     try:
         with open(os.path.join(home(), "board.json"), encoding="utf-8") as f:
             board = json.load(f)
-    except (OSError, ValueError):
-        return 0
-    return sum(i["who"] == "owner" and i["by"] == "afg" for r in board["repos"] if r["path"] in paths for i in r["items"])
+        seen = {r["path"] for r in board["repos"]}
+        count = sum(i["who"] == "owner" and i["by"] == "afg" for r in board["repos"] if r["path"] in paths for i in r["items"])
+    except FileNotFoundError:
+        count = 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    # A repository that has been worked in and is not on the board could hold any number.
+    return None if any(p not in seen and has_ledger(p) for p in paths) else count
+
+
+def has_ledger(path):
+    return os.path.exists(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"))
 
 
 def cmd_next(a):
@@ -224,6 +265,8 @@ def cmd_next(a):
         for c in s["claims"]:
             if not c.get("finished_at"):
                 close(c, "expired")
+            elif parsed(c["finished_at"]) > now() - timedelta(hours=26):
+                measure(c)
         if mine(b["hours"]):
             return emit({"run": False, "why": "my-hours"}, 1)
         used = sum(cost(c) for c in this_month(s))
@@ -231,7 +274,7 @@ def cmd_next(a):
         if left is not None and left <= 0:
             return emit({"run": False, "why": "budget-spent", "spent": used}, 1)
         queue = waiting(b)
-        only_auto = queue >= b["waiting"]
+        only_auto = queue is None or queue >= b["waiting"]
         skipped, able = {}, []
         for r in b["repos"]:
             try:
@@ -251,12 +294,16 @@ def cmd_next(a):
                  "expires_at": iso(t + timedelta(hours=b["grant_hours"]))}
         if a.dry_run:
             return emit({"run": True, "dry_run": True, "grant": {**claim, "id": None}, "skipped": skipped, "only_auto_merge": only_auto})
-        f = allowance(r["path"], make=True)
-        store(f, {"version": 1, "jobs": claim["jobs"], "expires_at": claim["expires_at"], "granted_at": claim["granted_at"], "claim": claim["id"],
-                  **({"work": work} if work is not None else {}), **({"tokens": tokens} if tokens is not None else {})})
         s["claims"].append(claim)
         # A year is enough to see where tokens went.
         s["claims"] = [c for c in s["claims"] if parsed(c["granted_at"]) > t - timedelta(days=366)]
+        # Recorded first: after a crash here the claim is known and nothing was given.
+        store(os.path.join(home(), "allocator.json"), s)
+        if not create(allowance(r["path"], make=True), {"version": 1, "jobs": claim["jobs"], "expires_at": claim["expires_at"], "granted_at": claim["granted_at"],
+                      "claim": claim["id"], **({"work": work} if work is not None else {}), **({"tokens": tokens} if tokens is not None else {})}):
+            claim.update(finished_at=iso(now()), why="another-allocator", spent=0)
+            skipped[r["path"]] = "another-allocator"
+            return emit({"run": False, "why": "nothing-fits", "repositories": skipped}, 1)
         return emit({"run": True, "grant": claim, "skipped": skipped, "only_auto_merge": only_auto, "waiting_for_me": queue})
 
 
@@ -270,6 +317,9 @@ def fits(r, s, only_auto):
         ours = any(c["id"] == held.get("claim") for c in s["claims"])
         if not ours:
             return "another-allocator", None
+        if any(c["id"] == held.get("claim") for c in s["claims"] if c.get("finished_at")):
+            # Closed, and its file could not be removed then.
+            os.unlink(allowance(path))
     last = next((c for c in reversed(s["claims"]) if c["path"] == path and c.get("finished_at")), None)
     if last and last.get("why") == "nothing-left" and parsed(last["finished_at"]) > now() - REST:
         return "nothing-left", None
@@ -297,7 +347,8 @@ def fits(r, s, only_auto):
 def close(c, why):
     c["finished_at"], c["why"] = iso(now()), why
     try:
-        c["spent"] = usage.spent(folders(c["path"]), c["granted_at"])
+        c.setdefault("spent", None)
+        measure(c)
         since = rows(c["path"], parsed(c["granted_at"]))
         c["landed"] = len({r.get("merge_sha") for r in since if r["event"] == "land"})
         c["parked"] = len({r["item"] for r in since if r["event"] == "park"})
@@ -306,8 +357,18 @@ def close(c, why):
             # A run by hand is not held to a schedule's grant.
             os.unlink(allowance(c["path"]))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
-        c.setdefault("spent", None)
         c["unread"] = str(e)[:200]
+
+
+def measure(c):
+    """Work that was going when a grant ended still counts as its own, for an hour."""
+    try:
+        until = iso(min(now(), parsed(c["finished_at"]) + timedelta(hours=1)) + timedelta(seconds=5))
+        n = usage.spent(worked_in(c["path"]), c["granted_at"], until)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return
+    if n is not None:
+        c["spent"] = max(n, c.get("spent") or 0)
 
 
 def cmd_finish(a):

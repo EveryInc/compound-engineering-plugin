@@ -76,6 +76,8 @@ def _split(text):
 
 def _value(text):
     text = text.strip()
+    if text[:2] in ("- ", "? "):
+        raise Unsound(f"one item a line: {text!r}")
     if text[:1] in "[{" and text[:1]:
         if text[-1] != {"[": "]", "{": "}"}[text[0]]:
             raise Unsound(f"brackets do not close in {text!r}")
@@ -89,8 +91,13 @@ def _value(text):
                 raise Unsound(f"{k} is set twice")
             out[k] = _value(v)
         return out
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+    if text[:1] in ("'", '"'):
+        # What real YAML would unescape is refused rather than read another way.
+        if len(text) < 2 or text[-1] != text[0] or text[0] in text[1:-1] or text[0] == '"' and "\\" in text:
+            raise Unsound(f"plain quotes only, with none inside: {text!r}")
         return text[1:-1]
+    if re.search(r":(\s|$)", text):
+        raise Unsound(f"quote text that has a colon: {text!r}")
     if text[:1] in ("&", "*", "!", "|", ">", "@", "`", "%"):
         raise Unsound(f"a contract does not use {text[0]!r}")
     return text
@@ -164,12 +171,16 @@ def outcome(text, who, kind):
 
 def read(text):
     """The contract, or None for a file of this name that is about something else. Raises Unsound."""
-    if not re.search(r"(?m)^contract:[ \t]*\S", text):
+    text = text.lstrip("\ufeff")
+    named = re.search(r"(?m)^[ \t]*[\"']?contract[\"']?[ \t]*:(.*)$", text)
+    terms = re.search(r"(?m)^[ \t]*[\"']?work[\"']?[ \t]*:", text)
+    if not (terms and (named or re.search(r"open_to[\"']?[ \t]*:", text)) or named and re.fullmatch(r"\s*[\"']?\d+[\"']?\s*(#.*)?", named[1])):
+        # About something else. Anything that could be meant as a contract is read, and refused when it cannot be.
         return None
     c = parse(text)
     if not isinstance(c, dict) or c.get("contract") != "1":
         raise Unsound("contract: 1 is the only version this reads")
-    known = {"contract", "owner", "late_answers_go_to", "start_here", "work", "not_listed", "never_auto_merge", "rules", "works_best_with"}
+    known = {"contract", "owner", "late_answers_go_to", "start_here", "work", "not_listed", "rules", "works_best_with"}
     if set(c) - known:
         raise Unsound(f"unknown: {', '.join(sorted(set(c) - known))}")
     for k in ("owner", "late_answers_go_to"):
@@ -186,6 +197,9 @@ def read(text):
             raise Unsound(f"work.{kind}: a kind is lower case words joined by -, with its terms under it")
         if set(w) - {"about", "must", "checked_by", "open_to", "motion", "examples"}:
             raise Unsound(f"work.{kind}: unknown {', '.join(sorted(set(w) - {'about', 'must', 'checked_by', 'open_to', 'motion', 'examples'}))}")
+        for key in ("about", "examples", "motion", "checked_by"):
+            if key in w and (not isinstance(w[key], str) or not w[key]):
+                raise Unsound(f"work.{kind}.{key} is text")
         motion = w.get("motion") or MOTION.get(kind)
         if motion not in MOTIONS:
             raise Unsound(f"work.{kind}: add motion, one of {', '.join(sorted(MOTIONS))}")
@@ -195,7 +209,7 @@ def read(text):
         rules = []
         for name, v in must.items():
             if isinstance(v, dict):
-                if set(v) - {"run", "shows"} or not v.get("run"):
+                if set(v) - {"run", "shows"} or not all(isinstance(x, str) and x for x in v.values()) or "run" not in v:
                     raise Unsound(f"work.{kind}.must.{name}: {{ run: <command>, shows: <what> }}")
                 runs.append(v["run"])
                 if v.get("shows"):
@@ -222,7 +236,7 @@ def read(text):
             to[who] = outcome(v, who, kind)
             if to[who]["then"] == "auto" and by != "repository":
                 raise Unsound(f"work.{kind}: {by} checks it, so it cannot auto-merge")
-        work[kind] = {"motion": motion, "rules": rules, "runs": runs, "must": must, "checked_by": by.lstrip("@").lower(),
+        work[kind] = {"motion": motion, "is": f"[{kind}] this is {w.get('about') or kind} and nothing else", "rules": rules, "runs": runs, "must": must, "checked_by": by.lstrip("@").lower(),
                       "open_to": to, "people": people, "about": w.get("about", ""), "examples": w.get("examples", "")}
     return {"owner": c["owner"], "late_answers_go_to": c["late_answers_go_to"], "work": work}
 
@@ -307,6 +321,26 @@ def who():
             "default_branch": repo["default_branch"], "why": "" if open_here else "nothing is open to this account"}, 0 if open_here else 1
 
 
+QUERY = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
+number title author{login} authorAssociation createdAt closedAt mergedAt mergedBy{login}
+comments(first:50){nodes{author{login __typename} authorAssociation createdAt}} reviews(first:50){nodes{author{login __typename} authorAssociation submittedAt}}
+timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{actor{login}}}}}}}}"""
+
+
+def outside(name, since):
+    out, after = [], None
+    for _ in range(20):
+        r = gh("api", "graphql", "-f", f"query={QUERY}", "-f", f"q=repo:{name} is:pr created:>={since}", *(("-f", f"after={after}") if after else ()))["data"]["search"]
+        for p in filter(None, r["nodes"]):
+            people = lambda xs: [x for x in xs["nodes"] if (x.get("author") or {}).get("__typename") != "Bot"]
+            closed = (p["timelineItems"]["nodes"] or [{}])[-1]
+            out.append({**p, "comments": people(p["comments"]), "reviews": people(p["reviews"]), "closedBy": ((closed or {}).get("actor") or {}).get("login") or ""})
+        if not r["pageInfo"]["hasNextPage"]:
+            return out
+        after = r["pageInfo"]["endCursor"]
+    raise OSError("too many pull requests to count completely")
+
+
 def parsed(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
@@ -329,11 +363,15 @@ def kept(c, prs, now):
         said = [parsed(x.get("createdAt") or x.get("submittedAt")) for x in p.get("comments", []) + p.get("reviews", [])
                 if x.get("authorAssociation") in ("OWNER", "MEMBER", "COLLABORATOR") and (x.get("createdAt") or x.get("submittedAt"))
                 and not ((x.get("author") or {}).get("login") or "").endswith("[bot]")]
-        # The contributor closing their own pull request is not an answer.
         by = ((p.get("mergedBy") or {}).get("login") or "").lower()
         if p.get("mergedAt") and by and by != login:
             said.append(parsed(p["mergedAt"]))
-        if p.get("closedAt") and not said and not p.get("mergedAt"):
+        if p.get("closedAt") and not p.get("mergedAt") and p.get("closedBy", "").lower() == login and not said and parsed(p["closedAt"]) <= due:
+            # Withdrawn in time by its own author: nobody owed it an answer any more.
+            continue
+        if p.get("closedAt") and not said:
+            # Closed without a word is a no that names nothing.
+            bad += 1
             continue
         if said and min(said) <= due:
             good += 1
@@ -410,10 +448,7 @@ def main():
             raise Unsound("no contract on the default branch")
         now = datetime.now(timezone.utc)
         since = (now - timedelta(days=PROMISE_DAYS)).date().isoformat()
-        prs = gh("pr", "list", "-R", repo["full_name"], "--state", "all", "--search", f"created:>={since}", "--limit", "500", "--json",
-                 "number,title,author,authorAssociation,createdAt,closedAt,mergedAt,mergedBy,comments,reviews")
-        if len(prs) >= 500:
-            raise OSError("too many pull requests to count completely")
+        prs = outside(repo["full_name"], since)
         good, bad = kept(c, prs, now)
         image, share = promise_badge(good, bad)
         if a.out:

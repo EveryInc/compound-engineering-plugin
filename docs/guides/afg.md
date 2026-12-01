@@ -94,13 +94,13 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 - **What a person decides comes as one page:** what changed, why they are needed, what the repository checked, what it touches, and how to undo it. The script writes it from the commit and the receipts, not from what the agent says.
 - **Promises are counted.** `contract.py promises` compares each outside pull request titled `[kind]` with when a maintainer first answered. Under ten in 90 days there is no share to show. The badge is optional, and it can look bad.
 
-A file named `contract.yaml` that does not say `contract: <version>` is about something else and is left alone. Work that has started is judged by the contract as it is when it lands.
+A file named `contract.yaml` that does not say `contract: <version>` is about something else and is left alone. Work that has started is judged by the contract as it is when it lands. Work keeps the kind it was first recorded under, and that it is that kind is confirmed with its other terms. `rules` and `start_here` are for readers; what is enforced is `work`.
 
 ## The budget
 
 `/afg setup` is for whoever pays, once: tokens a month, what is kept back, which repositories in which share. One hourly schedule runs `/afg next`, which picks the repository furthest below its share, writes it a grant (jobs, tokens, kinds of work, an end), runs `/afg` there, and takes the grant back. When too many questions wait for you, it grants only work that merges by itself.
 
-Tokens are read from Claude Code's transcripts on this machine. Where nothing can be read, a grant is charged in full. Subscription limits are not read. A run stops starting work at its grant's tokens; what is going finishes, so it can pass them.
+Tokens are read from Claude Code's transcripts on this machine. Where nothing can be read, a grant is charged in full. Work by other hosts inside a measured grant is not counted. Subscription limits are not read. A run stops starting work at its grant's tokens; what is going finishes, so it can pass them.
 
 ---
 

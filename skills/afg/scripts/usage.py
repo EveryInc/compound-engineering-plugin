@@ -13,10 +13,10 @@ def parsed(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
 
-def spent(folders, since):
+def spent(folders, since, until=None):
     """Input, cache writes and output; what a cache gives back costs a tenth and is counted so. None when nothing is recorded."""
     root = os.environ.get("AFG_USAGE_DIR") or os.path.expanduser("~/.claude/projects")
-    start = parsed(since)
+    start, end = parsed(since), parsed(until) if until else None
     homes = [os.path.realpath(f) for f in folders if f]
     seen, total = {}, None
     for path in glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True):
@@ -35,7 +35,7 @@ def spent(folders, since):
                         key = r["message"].get("id") or (path, r["timestamp"])
                     except (ValueError, KeyError, TypeError, AttributeError):
                         continue
-                    if at >= start and any(here == h or here.startswith(h + os.sep) for h in homes):
+                    if at >= start and (end is None or at < end) and any(here == h or here.startswith(h + os.sep) for h in homes):
                         # A streamed message is written several times; the last is whole.
                         seen[key] = max(n, seen.get(key, 0))
                         total = 0

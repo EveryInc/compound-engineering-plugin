@@ -54,6 +54,7 @@ describe("budget", () => {
     ["a share that is not one", (w: World) => PLAIN(w).replace("60%", "lots")],
     ["no repository", () => "budget: 1\nrepos: []\n"],
     ["one twice", (w: World) => PLAIN(w) + `  - { path: ${w.repo} }\n`],
+    ["no limit", (w: World) => PLAIN(w).replace("tokens_per_month: 10 million\n", "")],
     ["hours that are not", (w: World) => PLAIN(w, "my_hours: morning\n")],
   ])("refuses %s", (_n, text) => {
     const { go, file } = setup(text)
@@ -139,6 +140,49 @@ describe("next", () => {
     none.w.commit("off")
     none.w.git(none.w.repo, "push", "-q", "origin", "main")
     expect(none.go("next").repositories[none.w.repo]).toBe("no-profile")
+  })
+
+  test("what was spent in a worktree that is gone still counts", () => {
+    const { w, go } = setup(PLAIN)
+    const { grant } = go("next")
+    w.begin()
+    const tree = path.join(w.root, "tree")
+    w.git(w.repo, "worktree", "add", "-q", "--detach", tree)
+    spend(w, 900, tree)
+    w.run(["clean", "--token", w.token])
+    w.git(w.repo, "worktree", "remove", "--force", tree)
+    expect(go("finish", "--claim", grant.id, "--why", "done").report.spent).toBe(900)
+  })
+
+  test("a queue that cannot be read leaves only work that merges by itself", () => {
+    const { w, go } = setup(PLAIN)
+    writeFileSync(path.join(w.root, "ce/afg/board.json"), "not json")
+    expect(go("next", "--dry-run").only_auto_merge).toBe(true)
+  })
+
+  test("an allowance that is not one stops only its repository, and a bare repository is refused", () => {
+    const { w, go, file } = setup(PLAIN)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, "[]")
+    expect(go("next").repositories[w.repo]).toContain("not an allowance")
+    const bare = path.join(w.root, "origin.git")
+    writeFileSync(path.join(w.root, "ce/afg/budget.yaml"), PLAIN(w).replace(w.repo, bare))
+    expect(go("next").repositories[bare]).toContain("bare")
+  })
+
+  test("a claim whose allowance was never written can be cleared, and another's file is never replaced", () => {
+    const { w, go, file } = setup(PLAIN)
+    const { grant } = go("next")
+    const s = path.join(w.root, "ce/afg/allocator.json")
+    const st = JSON.parse(readFileSync(s, "utf8"))
+    st.claims[0].expires_at = "2020-01-01T00:00:00Z"
+    writeFileSync(s, JSON.stringify(st))
+    expect(JSON.parse(readFileSync(file, "utf8")).claim).toBe(grant.id)
+    expect(go("clear", "--path", w.repo).cleared).toBe(true)
+    const r = spawnSync("python3", ["-c", `
+import sys; sys.dont_write_bytecode = True; sys.path.insert(0, ${JSON.stringify(path.dirname(ALLOCATE))})
+import allocate; open(sys.argv[1], "w").write("theirs"); print(allocate.create(sys.argv[1], {}), open(sys.argv[1]).read())`, file], { encoding: "utf8" })
+    expect(r.stdout.trim()).toBe("False theirs")
   })
 
   test("never writes through a link", () => {
