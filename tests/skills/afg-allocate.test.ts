@@ -154,6 +154,21 @@ describe("next", () => {
     expect(go("finish", "--claim", grant.id, "--why", "done").report.spent).toBe(900)
   })
 
+  test("a grant charged in full is not made cheaper by what came after it, and one never given costs nothing", () => {
+    const { w, go } = setup(PLAIN)
+    const a = go("next").grant
+    go("finish", "--claim", a.id, "--why", "done")
+    spend(w, 15)
+    go("next", "--dry-run")
+    expect(go("status").charged).toBe(2_000_000)
+    const s = path.join(w.root, "ce/afg/allocator.json")
+    const st = JSON.parse(readFileSync(s, "utf8"))
+    st.claims.push({ ...a, id: "lost", expires_at: "2020-01-01T00:00:00Z", given: false })
+    writeFileSync(s, JSON.stringify(st))
+    go("next")
+    expect(JSON.parse(readFileSync(s, "utf8")).claims.find((c: { id: string }) => c.id === "lost").spent).toBe(0)
+  })
+
   test("a queue that cannot be read leaves only work that merges by itself", () => {
     const { w, go } = setup(PLAIN)
     writeFileSync(path.join(w.root, "ce/afg/board.json"), "not json")

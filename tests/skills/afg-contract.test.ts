@@ -57,6 +57,11 @@ const confirm = (w: World, head: string, kind: string, verdict = "pass") => {
 }
 
 describe("reading a contract", () => {
+  test("a contract of another sort that mentions numbers is not one", () => {
+    expect(world("name: x\nchain:\n  contract: 5\n").run(["policy"]).json).toMatchObject({ active: true, contract: null })
+    expect(world('{"openapi": "3"}\n').run(["policy"]).json).toMatchObject({ active: true, contract: null })
+  })
+
   test("a file of this name about something else is not a contract", () => {
     expect(world("openapi: 3\npaths: {}\n").run(["policy"]).json).toMatchObject({ active: true, contract: null })
   })
@@ -88,6 +93,9 @@ describe("reading a contract", () => {
     ["a space before the colon", TERMS("human looks, 3 days").replace("contract: 1", "contract : 1")],
     ["the value on the next line", TERMS("human looks, 3 days").replace("contract: 1", "contract:\n  1")],
     ["no version", TERMS("human looks, 3 days").replace("contract: 1\n", "")],
+    ["one flow map", `{contract: 1, owner: ${ME}, late_answers_go_to: x, work: {speed: {must: {tests: pass}, open_to: {team: "human looks, 3 days"}}}}\n`],
+    ["old line ends", TERMS("human looks, 3 days").replaceAll("\n", "\r")],
+    ["wide characters", TERMS("human looks, 3 days").split("").join("\0")],
     ["indented", TERMS("human looks, 3 days").split("\n").map((l) => l && "  " + l).join("\n")],
   ])("what could be meant as a contract is never taken for none: %s", (_n, text) => {
     const p = world(text).run(["policy"]).json

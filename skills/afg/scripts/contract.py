@@ -171,10 +171,17 @@ def outcome(text, who, kind):
 
 def read(text):
     """The contract, or None for a file of this name that is about something else. Raises Unsound."""
-    text = text.lstrip("\ufeff")
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text):
+        raise Unsound("the file is not plain UTF-8")
+    if text.lstrip().startswith("{"):
+        text = re.sub(r"(?m)^\s*\{|[{,]\s*(?=[\"']?(?:contract|work|open_to)[\"']?\s*:)", "\n", text)
+        if re.search(r"(?m)^[ \t]*[\"']?(work|contract)[\"']?[ \t]*:", text) and "open_to" in text:
+            raise Unsound("a contract is written one key a line")
+        return None
     named = re.search(r"(?m)^[ \t]*[\"']?contract[\"']?[ \t]*:(.*)$", text)
     terms = re.search(r"(?m)^[ \t]*[\"']?work[\"']?[ \t]*:", text)
-    if not (terms and (named or re.search(r"open_to[\"']?[ \t]*:", text)) or named and re.fullmatch(r"\s*[\"']?\d+[\"']?\s*(#.*)?", named[1])):
+    if not (terms and (named or re.search(r"open_to[\"']?[ \t]*:", text)) or re.search(r"(?m)^[\"']?contract[\"']?[ \t]*:\s*[\"']?\d+[\"']?\s*(#.*)?$", text)):
         # About something else. Anything that could be meant as a contract is read, and refused when it cannot be.
         return None
     c = parse(text)
@@ -321,7 +328,7 @@ def who():
             "default_branch": repo["default_branch"], "why": "" if open_here else "nothing is open to this account"}, 0 if open_here else 1
 
 
-QUERY = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
+QUERY = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
 number title author{login} authorAssociation createdAt closedAt mergedAt mergedBy{login}
 comments(first:50){nodes{author{login __typename} authorAssociation createdAt}} reviews(first:50){nodes{author{login __typename} authorAssociation submittedAt}}
 timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{actor{login}}}}}}}}"""
@@ -331,6 +338,9 @@ def outside(name, since):
     out, after = [], None
     for _ in range(20):
         r = gh("api", "graphql", "-f", f"query={QUERY}", "-f", f"q=repo:{name} is:pr created:>={since}", *(("-f", f"after={after}") if after else ()))["data"]["search"]
+        if r["issueCount"] > 1000:
+            # Search stops there without saying so.
+            break
         for p in filter(None, r["nodes"]):
             people = lambda xs: [x for x in xs["nodes"] if (x.get("author") or {}).get("__typename") != "Bot"]
             closed = (p["timelineItems"]["nodes"] or [{}])[-1]

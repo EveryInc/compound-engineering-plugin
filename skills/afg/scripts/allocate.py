@@ -265,8 +265,8 @@ def cmd_next(a):
         for c in s["claims"]:
             if not c.get("finished_at"):
                 close(c, "expired")
-            elif parsed(c["finished_at"]) > now() - timedelta(hours=26):
-                measure(c)
+            elif parsed(c["finished_at"]) > now() - timedelta(hours=26) and c.get("measured"):
+                measure(c, s)
         if mine(b["hours"]):
             return emit({"run": False, "why": "my-hours"}, 1)
         used = sum(cost(c) for c in this_month(s))
@@ -299,11 +299,17 @@ def cmd_next(a):
         s["claims"] = [c for c in s["claims"] if parsed(c["granted_at"]) > t - timedelta(days=366)]
         # Recorded first: after a crash here the claim is known and nothing was given.
         store(os.path.join(home(), "allocator.json"), s)
+        held = given(r["path"])
+        if held and any(c["id"] == held.get("claim") for c in s["claims"] if c.get("finished_at")):
+            # Closed, and its file could not be removed then.
+            os.unlink(allowance(r["path"]))
         if not create(allowance(r["path"], make=True), {"version": 1, "jobs": claim["jobs"], "expires_at": claim["expires_at"], "granted_at": claim["granted_at"],
                       "claim": claim["id"], **({"work": work} if work is not None else {}), **({"tokens": tokens} if tokens is not None else {})}):
             claim.update(finished_at=iso(now()), why="another-allocator", spent=0)
             skipped[r["path"]] = "another-allocator"
             return emit({"run": False, "why": "nothing-fits", "repositories": skipped}, 1)
+        claim["given"] = True
+        store(os.path.join(home(), "allocator.json"), s)
         return emit({"run": True, "grant": claim, "skipped": skipped, "only_auto_merge": only_auto, "waiting_for_me": queue})
 
 
@@ -317,9 +323,6 @@ def fits(r, s, only_auto):
         ours = any(c["id"] == held.get("claim") for c in s["claims"])
         if not ours:
             return "another-allocator", None
-        if any(c["id"] == held.get("claim") for c in s["claims"] if c.get("finished_at")):
-            # Closed, and its file could not be removed then.
-            os.unlink(allowance(path))
     last = next((c for c in reversed(s["claims"]) if c["path"] == path and c.get("finished_at")), None)
     if last and last.get("why") == "nothing-left" and parsed(last["finished_at"]) > now() - REST:
         return "nothing-left", None
@@ -346,6 +349,10 @@ def fits(r, s, only_auto):
 
 def close(c, why):
     c["finished_at"], c["why"] = iso(now()), why
+    if not c.get("given"):
+        # It was recorded, and the repository never got it.
+        c["spent"] = 0
+        return
     try:
         c.setdefault("spent", None)
         measure(c)
@@ -360,15 +367,17 @@ def close(c, why):
         c["unread"] = str(e)[:200]
 
 
-def measure(c):
+def measure(c, s=None):
     """Work that was going when a grant ended still counts as its own, for an hour."""
     try:
         until = iso(min(now(), parsed(c["finished_at"]) + timedelta(hours=1)) + timedelta(seconds=5))
+        later = [x["granted_at"] for x in (s or {}).get("claims", []) if x["path"] == c["path"] and x["granted_at"] > c["granted_at"]]
+        until = min([until, *later], key=parsed)
         n = usage.spent(worked_in(c["path"]), c["granted_at"], until)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return
     if n is not None:
-        c["spent"] = max(n, c.get("spent") or 0)
+        c["spent"], c["measured"] = max(n, c.get("spent") or 0), True
 
 
 def cmd_finish(a):

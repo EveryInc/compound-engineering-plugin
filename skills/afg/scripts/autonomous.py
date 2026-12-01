@@ -2214,7 +2214,7 @@ def cmd_adopt(a, repo):
         if not mine and not set(via) & set(callees):
             # Asked once per job: a later head is a fix or a rebase of the same work.
             return deny("callee-missing", callees=callees)
-        if any(r["event"] == "adopt" and (r.get("pr") or r.get("sha")) == (what.get("pr") or what.get("sha")) and (job_of(rows, r["job"]) or {}).get("kind") != job.get("kind") for r in rows):
+        if any(r["event"] == "adopt" and (r.get("pr") or r.get("sha")) == (what.get("pr") or what.get("sha")) and (job_of(rows, r["job"]) or {}).get("kind") not in (None, job.get("kind")) for r in rows):
             # The same work does not become another kind because its terms are easier.
             return deny("kind-changed")
         if any(r.get("pr") != what.get("pr") for r in mine) or job_landed(rows, a.job):
