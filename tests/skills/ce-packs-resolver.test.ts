@@ -715,3 +715,46 @@ print(m._private_root_usable(root), oct(stat.S_IMODE(os.stat(root).st_mode)))
     expect(probe.stdout.trim()).toBe("True 0o700")
   })
 })
+
+describe("compound.yaml uses:", () => {
+  test("a uses: entry resolves like a packs: entry, with no CE config at all", () => {
+    const repo = makePackRepo(["rails", "inertia"])
+    const dir = tempDir("project")
+    git(dir, "init", "-q")
+    writeFileSync(
+      path.join(dir, "compound.yaml"),
+      `uses:\n  - source: file://${repo}\n    ref: v1\n    pack: [rails]\nwelcome:\n  owner: someone\n  work:\n    bugs:\n      open_to: { team: auto-merge }\n`,
+    )
+    const out = resolve(dir)
+    expect(ids(out)).toEqual(["rails"])
+    expect(out.errors).toEqual([])
+    expect(out.entries).toBe(1)
+  })
+
+  test("a uses: entry with modules: names a stack and is not a pack source", () => {
+    const dir = tempDir("project")
+    git(dir, "init", "-q")
+    writeFileSync(
+      path.join(dir, "compound.yaml"),
+      "uses:\n  - source: https://example.invalid/stack\n    ref: 0.13.1\n    modules: [frontend, auth]\n",
+    )
+    expect(resolve(dir)).toEqual({ roots: [], warnings: [], errors: [], entries: 0 })
+    expect(resolve(dir, undefined, {}, ["--declared-only"])).toEqual({ declared: false, entries: 0, errors: [] })
+  })
+
+  test("compound.yaml is declared first, so a config.yaml duplicate is the one dropped", () => {
+    const shared = tempDir("shared")
+    writeKnowledgeFile(path.join(shared, "house"), "rule.md", "shared rule")
+    const dir = makeProject("packs:\n  - source: local-packs\n")
+    writeKnowledgeFile(path.join(dir, "local-packs", "house"), "rule.md", "config rule")
+    writeFileSync(path.join(dir, "compound.yaml"), `uses:\n  - source: ${shared}\n`)
+    const out = resolve(dir)
+    expect(out.roots.map((r: { dir: string }) => realpathSync(r.dir))).toEqual([realpathSync(path.join(shared, "house"))])
+    expect(out.errors.join(" ")).toContain("duplicate pack id `house`")
+  })
+
+  test("modules: is refused under packs:, where no stack entry belongs", () => {
+    const out = resolve(makeProject("packs:\n  - source: x\n    modules: [auth]\n"))
+    expect(out.errors.join(" ")).toContain("unknown packs entry key `modules:`")
+  })
+})

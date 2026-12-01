@@ -28,6 +28,8 @@ Two other things make `docs_root` unlike the other settings:
 
 > Full guide — authoring rule files, publishing multi-pack repos, per-stage behavior, troubleshooting: [Compound Packs](./packs.md). This section is the config-key reference.
 
+> Packs can also be declared under `uses:` in a root `compound.yaml`, which is read before this key. See [`compound.yaml`](./packs.md#compoundyaml-one-list-every-tool-reads).
+
 A **Compound Pack** is a folder of prescriptive domain knowledge that planning reads alongside `docs/solutions/` learnings. Where a learning records what a past problem taught, a pack says what work in its domain must honor — "Rails owns routes and props; pages do not get a parallel JSON API", "recovery flows re-verify identity". Packs are **declared, never scanned**: each pack participates because a `packs` entry in CE config names it.
 
 ```yaml

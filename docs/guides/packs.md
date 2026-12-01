@@ -159,6 +159,23 @@ Field reference:
 
 **Layering:** `config.yaml` is the team's list; `config.local.yaml` **adds** personal packs on top — it can never replace or drop team packs. A duplicate id across the two errors loudly and keeps the first-declared entry (the team's), dropping the later one.
 
+### `compound.yaml`: one list every tool reads
+
+A pack is not tied to Compound Engineering: other tools read the same folders. So the list can live in a tool-neutral file at the repository root, `compound.yaml`, under `uses:`. The entry shape is the one above.
+
+```yaml
+# compound.yaml
+# What this repo takes from compound libraries.
+uses:
+  - source: https://github.com/org/ce-packs
+    ref: v2.0.0
+    pack: [rails, inertia]
+```
+
+Compound Engineering reads `uses:` first, then `packs:` in `config.yaml`, then `config.local.yaml`. All three add up, and a duplicate id keeps the first-declared entry. A repository needs no `.compound-engineering/` folder for its packs to resolve.
+
+A `uses:` entry that carries `modules:` names a compound stack, not a pack source, and pack resolution skips it. Other top-level keys in `compound.yaml` are not read here.
+
 ## Publish a pack for others
 
 A pack source is just a repo (or folder) laid out by convention — no manifest, no registration:

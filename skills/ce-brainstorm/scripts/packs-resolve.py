@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Resolve the Compound Packs declared in this repo's CE config into pack roots.
 
-Reads the `packs:` list from `<repo-root>/.compound-engineering/config.yaml`
-and `config.local.yaml` (both layers concatenate; local adds, never replaces),
-validates each entry, resolves path and git sources, enumerates the packs each
+Reads the `uses:` list from `<repo-root>/compound.yaml`, then the `packs:` list
+from `<repo-root>/.compound-engineering/config.yaml` and `config.local.yaml`
+(all layers concatenate; a later layer adds, never replaces), validates each entry, resolves path and git sources, enumerates the packs each
 source publishes, applies selection, and prints one JSON object to stdout:
 
     {"roots": [{"id": "...", "dir": "/abs/path", "nested_rule_shaped": 0}],
@@ -26,8 +26,13 @@ cache: it parses both config layers, shape-checks each entry, and prints
 
 where `declared` is true when any entry parsed or the `packs:` block is
 malformed (a broken declaration is still a declaration the consumer should
-surface), false when neither config layer names packs, and null when no
+surface), false when no layer names packs, and null when no
 repository -- and so no config -- could be located.
+
+`compound.yaml` is the tool-neutral file at the repository root: `uses:` lists
+what the repository takes from compound libraries, in the entry shape below. An
+entry there that carries `modules:` names a compound stack, not a pack source;
+this resolver skips it. Every other top-level key in that file is ignored here.
 
 Entry shape (documented subset -- anything else under `packs:` is a loud error):
 
@@ -76,7 +81,9 @@ _EFFECTIVE_UID = _uid_getter() if _uid_getter is not None else None
 GIT_TIMEOUT = float(os.environ.get("CE_PACKS_GIT_TIMEOUT") or 60)
 
 CONFIG_FILES = ("config.yaml", "config.local.yaml")
+SHARED_FILE = "compound.yaml"  # repo root; its `uses:` list precedes both config layers
 KNOWN_KEYS = {"source", "ref", "path", "pack", "id"}
+LIST_KEYS = {"packs": ("pack",), "uses": ("pack", "modules")}
 SCALAR_KEYS = ("source", "ref", "path", "id")  # every known key but the list-valued `pack`
 _TREE_URL_RE = re.compile(
     r"^(?P<base>https?://github\.com/[^/\s]+/[^/\s]+?)(?:\.git)?/tree/(?P<ref>[^/\s]+)(?:/(?P<path>[^\s]*))?/?$"
@@ -196,8 +203,9 @@ def _parse_value(raw: str):
     return _scalar(raw)
 
 
-def parse_packs_block(path: str, errors: list) -> list:
-    """Return the entry dicts under this file's top-level `packs:` key."""
+def parse_packs_block(path: str, errors: list, block: str = "packs") -> list:
+    """Return the entry dicts under this file's top-level `block:` key."""
+    list_keys = LIST_KEYS[block]
     if not os.path.isfile(path):
         return []
     with open(path, encoding="utf-8-sig", errors="replace") as fh:
@@ -212,12 +220,12 @@ def parse_packs_block(path: str, errors: list) -> list:
             # A new top-level key ends the packs block; a zero-indent list item
             # (`- source: ...`) is still part of it -- YAML allows both styles.
             key, sep, rest = line.partition(":")
-            in_packs = bool(sep) and key.strip() == "packs" and rest.strip() in ("", "[]")
-            if sep and key.strip() == "packs" and not in_packs:
+            in_packs = bool(sep) and key.strip() == block and rest.strip() in ("", "[]")
+            if sep and key.strip() == block and not in_packs:
                 # `packs: <inline value>` is malformed, not absent: say so rather
                 # than letting a flow list or a bare path declare nothing.
                 errors.append(
-                    f"{os.path.basename(path)}:{lineno}: `packs:` must be a block list of"
+                    f"{os.path.basename(path)}:{lineno}: `{block}:` must be a block list of"
                     f" `- source: ...` entries (got `{line.strip()}`)"
                 )
             current, pending_list_key = None, None
@@ -235,31 +243,32 @@ def parse_packs_block(path: str, errors: list) -> list:
             entries.append(current)
             if body:
                 if ":" not in body:
-                    errors.append(f"{loc}: unrecognized packs entry `{stripped}` -- expected `key: value`")
+                    errors.append(f"{loc}: unrecognized {block} entry `{stripped}` -- expected `key: value`")
                     continue
                 key, _, val = body.partition(":")
-                _set_key(current, key.strip(), val, loc, errors)
+                _set_key(current, key.strip(), val, loc, errors, block)
             continue
         if current is None:
-            errors.append(f"{loc}: unrecognized line under packs: `{stripped}` -- expected a `- source: ...` entry")
+            errors.append(f"{loc}: unrecognized line under {block}: `{stripped}` -- expected a `- source: ...` entry")
             continue
         if ":" not in stripped:
-            errors.append(f"{loc}: unrecognized line under packs: `{stripped}` -- expected `key: value`")
+            errors.append(f"{loc}: unrecognized line under {block}: `{stripped}` -- expected `key: value`")
             continue
         key, _, val = stripped.partition(":")
         key = key.strip()
-        if val.strip() == "" and key == "pack":
+        if val.strip() == "" and key in list_keys:
             current[key] = []
             pending_list_key = key
             continue
         pending_list_key = None
-        _set_key(current, key, val, loc, errors)
+        _set_key(current, key, val, loc, errors, block)
     return entries
 
 
-def _set_key(entry: dict, key: str, raw_val: str, loc: str, errors: list) -> None:
-    if key not in KNOWN_KEYS:
-        errors.append(f"{loc}: unknown packs entry key `{key}:` -- accepted keys: {', '.join(sorted(KNOWN_KEYS))}")
+def _set_key(entry: dict, key: str, raw_val: str, loc: str, errors: list, block: str) -> None:
+    known = KNOWN_KEYS | set(LIST_KEYS[block])
+    if key not in known:
+        errors.append(f"{loc}: unknown {block} entry key `{key}:` -- accepted keys: {', '.join(sorted(known))}")
         return
     entry[key] = _parse_value(raw_val)
 
@@ -691,6 +700,11 @@ def _main(argv: list) -> int:
     if repo_root is None:
         warnings.append("not inside a git repository; no CE config to read")
         return _emit(args.declared_only, entries, roots, warnings, errors)
+    # A `uses:` entry with `modules:` names a compound stack: not a pack source.
+    entries.extend(
+        e for e in parse_packs_block(os.path.join(repo_root, SHARED_FILE), errors, "uses")
+        if "modules" not in e
+    )
     cfg_dir = os.path.join(repo_root, ".compound-engineering")
     for name in CONFIG_FILES:
         entries.extend(parse_packs_block(os.path.join(cfg_dir, name), errors))
@@ -706,8 +720,8 @@ def _main(argv: list) -> int:
         except Exception as exc:  # one entry's surprise is that entry's error, not everyone's
             errors.append(f"{_entry_label(entry)}: unexpected error resolving entry: {exc}")
 
-    # First declaration wins: config.yaml entries precede config.local.yaml in
-    # CONFIG_FILES, so a personal pack can never displace the team's.
+    # First declaration wins: compound.yaml, then config.yaml, then
+    # config.local.yaml, so a personal pack can never displace the team's.
     by_id = {}
     final = []
     for root in roots:
