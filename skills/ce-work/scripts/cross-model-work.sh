@@ -14,6 +14,7 @@
 # Exit: 0 host-resolvable terminal result, 1 failed/schema-invalid, 2 unavailable
 #
 # Introspection (no model call):
+#   cross-model-work.sh --emit-target <route> <model>
 #   cross-model-work.sh --emit-adapter <route>
 #   cross-model-work.sh --check-model antigravity <model>
 #     opens an Antigravity session for <model> without sending a prompt; exit 0
@@ -44,6 +45,7 @@ route_target() {
     codex|claude|cursor|composer|antigravity) printf '%s' "$1" ;;
     grok-cli|grok-cursor) printf 'grok' ;;
     opencode) printf 'opencode' ;;
+    cursor-model) cursor_model_target "${CE_WORK_MODEL_OVERRIDE:-}" ;;
     pi) printf 'pi' ;;
     *) return 1 ;;
   esac
@@ -54,7 +56,7 @@ route_harness() {
     codex) printf 'codex' ;;
     claude) printf 'claude' ;;
     grok-cli) printf 'grok' ;;
-    cursor|composer|grok-cursor) printf 'cursor-agent' ;;
+    cursor|composer|grok-cursor|cursor-model) printf 'cursor-agent' ;;
     opencode) printf 'opencode' ;;
     antigravity) printf 'antigravity' ;;
     pi) printf 'pi' ;;
@@ -66,6 +68,11 @@ route_model() {
   local route="$1" target override="${CE_WORK_MODEL_OVERRIDE:-}"
   if [ -n "${MODEL_REQUESTED:-}" ]; then
     printf '%s' "$MODEL_REQUESTED"
+    return
+  fi
+  if [ "$route" = cursor-model ]; then
+    validate_cursor_model_override "$override" "${CE_WORK_MODEL_OVERRIDE_TARGET:-}" || return 1
+    cursor_model_base_id "$override"
     return
   fi
   target="$(route_target "$route")" || return 1
@@ -87,13 +94,56 @@ route_available() {
     codex) command -v codex >/dev/null 2>&1 ;;
     claude) command -v claude >/dev/null 2>&1 ;;
     grok-cli) command -v grok >/dev/null 2>&1 ;;
-    cursor|composer|grok-cursor) command -v cursor-agent >/dev/null 2>&1 ;;
+    cursor|composer|grok-cursor|cursor-model) command -v cursor-agent >/dev/null 2>&1 ;;
     opencode) command -v opencode >/dev/null 2>&1 ;;
     antigravity) command -v agy_acp_server.par >/dev/null 2>&1 ;;
     pi) command -v pi >/dev/null 2>&1 ;;
     *) return 1 ;;
   esac
 }
+
+# --- pinned Cursor route (keep byte-identical across peer workers) ---------
+cursor_model_base_id() {
+  printf '%s' "${1%%\[*}"
+}
+
+cursor_model_target() {
+  local LC_ALL=C model="$1" base="${1%%\[*}" slug other_route
+  if [ -z "$model" ]; then
+    log "route 'cursor-model' requires a model id"
+    return 1
+  fi
+  if ! [[ "$base" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]; then
+    log "model id '$model' cannot map to a safe target for route 'cursor-model'"
+    return 1
+  fi
+  slug="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
+  case "$slug" in
+    composer|composer-*) other_route=composer ;;
+    grok|grok-*|cursor-grok-*) other_route=grok-cursor ;;
+    auto|auto-*) other_route=cursor ;;
+    *) printf 'cursor-%s' "$slug"; return 0 ;;
+  esac
+  log "model id '$model' belongs to another Cursor route; use the '$other_route' route"
+  return 1
+}
+
+validate_cursor_model_override() {   # <model> <override-target>
+  [ "$2" = cursor-model ] || { log "a model pin for 'cursor-model' requires the override target 'cursor-model'"; return 1; }
+  cursor_model_target "$1" >/dev/null
+}
+
+if [ "${1:-}" = "--emit-target" ]; then
+  if [ "${2:-}" = cursor-model ]; then
+    target="$(cursor_model_target "${3:-}")" || exit 2
+  else
+    target="$(route_target "${2:-}")"
+    [ -n "$target" ] || { log "unknown route '${2:-}'"; exit 2; }
+  fi
+  printf '%s\n' "$target"
+  exit 0
+fi
+# --- end pinned Cursor route ------------------------------------------------
 
 # --- acpx transport (keep byte-identical across migrated peer workers) -----
 # Every route reaches its agent through acpx, which speaks the Agent Client
@@ -115,7 +165,7 @@ acpx_agent() {   # <route> -> acpx built-in agent name
     codex) printf 'codex' ;;
     claude) printf 'claude' ;;
     grok-cli) printf 'grok-build' ;;
-    grok-cursor|cursor|composer) printf 'cursor' ;;
+    grok-cursor|cursor|cursor-model|composer) printf 'cursor' ;;
     opencode) printf 'opencode' ;;
     antigravity) printf 'antigravity' ;;
     pi) printf 'pi' ;;
@@ -330,10 +380,19 @@ acpx_reply_evidence() {   # <stream-log>
     | if length > 300 then .[0:147] + " ... " + .[-147:] else . end' "$1" 2>/dev/null
 }
 
-acpx_advertised_models() {   # <stream-log>
-  jq -nrR '[inputs | fromjson? | .result.models.availableModels[]?.modelId | sub("\\[.*$"; "")]
+# acpx can emit only a CLI error when it refuses a model. Its list uses
+# commas both between ids and inside presets, so strip presets first.
+acpx_advertised_models() {   # <stream-log> [route]
+  jq -nrR --arg route "${2:-}" '
+    (if $route == "cursor-model" then 2000 else 300 end) as $limit |
+    [inputs | fromjson? |
+      (.result.models.availableModels[]?.modelId,
+       (select($route == "cursor-model") | .error.message? // ""
+        | capture("Available models: (?<ids>[^\\r\\n]+)") | .ids
+        | rtrimstr(".") | gsub("\\[[^\\]]*\\]"; "") | split(", ")[]))
+      | sub("\\[.*$"; "")]
     | reduce .[] as $m ([]; if any(.[]; . == $m) then . else . + [$m] end)
-    | join(", ") | if length > 300 then .[0:296] + " ..." else . end' "$1" 2>/dev/null
+    | join(", ") | if length > $limit then .[0:($limit - 4)] + " ..." else . end' "$1" 2>/dev/null
 }
 
 # Exit 5 is acpx's permission refusal. Paired with stopReason cancelled, the
@@ -359,6 +418,10 @@ CURSOR_MODEL_RE='^([A-Za-z0-9][A-Za-z0-9._:/-]*)(\[[A-Za-z0-9._=,:-]*\])?$'
 
 validate_model_override() {
   local route="$1" override="${CE_WORK_MODEL_OVERRIDE:-}" override_target="${CE_WORK_MODEL_OVERRIDE_TARGET:-}" target base base_lower
+  if [ "$route" = cursor-model ]; then
+    validate_cursor_model_override "$override" "$override_target"
+    return
+  fi
   [ -n "$override" ] || { [ -z "$override_target" ]; return; }
   case "$override_target" in
     codex|claude|grok|cursor|composer|opencode|antigravity|pi) ;;
@@ -416,7 +479,7 @@ validate_effort_override() {
 adapter_argv() {
   local route="$1" model
   acpx_agent "$route" >/dev/null || return 1
-  model="$(route_model "$route")"
+  model="$(route_model "$route")" || return 1
   acpx_base_argv "$route" "$WORKSPACE" "$MCP_CONFIG" "$ACPX_TIMEOUT" "$CLAUDE_WRAPPER" "$GEMINI_HOME_DIR" "$PI_WRAPPER"
   printf '%s\0' --approve-all
   [ "$model" = auto ] || printf '%s\0' --model "$model"
@@ -426,7 +489,7 @@ adapter_argv() {
     # Claude otherwise starts in the user's default permission mode.
     claude) printf '%s\0' --config-option mode=default --config-option "effort=${EFFORT_REQUESTED:-high}" ;;
     grok-cli) printf '%s\0' --config-option "reasoning_effort=${EFFORT_REQUESTED:-xhigh}" ;;
-    cursor|composer|grok-cursor) printf '%s\0' --config-option mode=agent ;;
+    cursor|composer|grok-cursor|cursor-model) printf '%s\0' --config-option mode=agent ;;
     opencode) printf '%s\0' --config-option mode=build
       [ -z "${EFFORT_REQUESTED:-}" ] || printf '%s\0' --config-option "effort=$EFFORT_REQUESTED" ;;
     antigravity) printf '%s\0' --config-option mode=auto_edit --config-option "thinking_level=${EFFORT_REQUESTED:-high}" ;;
@@ -445,6 +508,10 @@ if [ "${1:-}" = "--emit-adapter" ]; then
   GEMINI_HOME_DIR="<gemini-home>"
   PI_WRAPPER="<pi-wrapper>"
   ROUTE="${2:-}"
+  if [ "$ROUTE" = cursor-model ]; then
+    CE_WORK_MODEL_OVERRIDE="${CROSS_MODEL_MODEL_OVERRIDE:-}"
+    CE_WORK_MODEL_OVERRIDE_TARGET="${CROSS_MODEL_MODEL_OVERRIDE_TARGET:-}"
+  fi
   EFFORT_REQUESTED="${CROSS_MODEL_EFFORT_OVERRIDE:-}"
   validate_model_override "$ROUTE" || {
     printf "model override '%s' not compatible with route '%s'\n" "${CE_WORK_MODEL_OVERRIDE:-}" "$ROUTE" >&2
@@ -538,7 +605,9 @@ if [ "${1:-}" = "--check-model" ]; then
     REASON="$(acpx_npm_failure_reason "$CHECK_DIR/stdout")"
     [ -n "$REASON" ] || REASON="$(acpx_failure_evidence "$CHECK_DIR/stdout")"
     [ -n "$REASON" ] || REASON="$(grep -m1 -e 'did not advertise' -e 'Error' "$CHECK_DIR/stderr" 2>/dev/null)"
+    MODELS="$(acpx_advertised_models "$CHECK_DIR/stdout" "$ROUTE")"
     printf 'transport unavailable (pre-egress, route): %s\n' "${REASON:-acpx exited $CHECK_EXIT while opening a session}" >&2
+    [ -z "$MODELS" ] || printf 'Advertised models: %s\n' "$MODELS" >&2
   fi
   exit 2
 fi
@@ -1287,6 +1356,10 @@ case "$OUTCOME" in
       else
         REASON="$(acpx_npm_failure_reason "$RAW_STDOUT")"
         [ -n "$REASON" ] || REASON="$(acpx_failure_evidence "$STREAM")"
+        if [ "$ROUTE" = cursor-model ]; then
+          MODELS="$(acpx_advertised_models "$RAW_STDOUT" "$ROUTE")"
+          [ -z "$MODELS" ] || REASON="${REASON:+$REASON. }Advertised models: $MODELS"
+        fi
         REASON="transport unavailable (pre-egress, route): ${REASON:-acpx exited $ROUTE_EXIT before sending the prompt}"
       fi
     fi
