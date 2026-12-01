@@ -23,6 +23,7 @@ A case a stated condition already covers is not a finding; answer it with the co
 - Every route ends in a result, a routed action, a required question, or a blocker. That includes pipeline, headless, lite, no-artifact, and failure paths. Routes reachable without a user end without a blocking question, and they report success only on positive evidence.
 - A condition that decides a mutation, an ask, or the next route is in always-loaded prose, or it is read before the first step it governs. Reference pointers often go unread on Codex.
 - A contract that several paths depend on lives in a reference every one of those paths reads.
+- A step that gathers input for a runnable command comes before that command's block, and the command shows a slot for the input. Agents run a command block when they reach it, so a step placed after the block is often skipped.
 - A blocking question offers at most three explicit options and no explicit "Other", because Codex's question tool renders no more and adds its own.
 
 ## Cited sources
