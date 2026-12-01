@@ -103,4 +103,4 @@ SESSION_FILE="<session-file>";
 "$PY" "$SKILL_DIR/scripts/session-history/extract-skeleton.py" --output "$RUN_DIR/$(basename "$SESSION_FILE").skeleton.txt" < "$SESSION_FILE"
 ```
 
-Run `extract-errors.py` the same way with an `.errors.txt` output. Cursor transcripts do not log tool results, so they yield no errors.
+Run `extract-errors.py` the same way with an `.errors.txt` output. Cursor transcripts do not log tool results, so they yield no errors. For an Antigravity transcript, run `scripts/antigravity.py skeleton` and `scripts/antigravity.py errors` instead, with the same `--output` and stdin. The shared extractors do not read its format. Name its outputs after the conversation id, because every Antigravity transcript has the same file name.
