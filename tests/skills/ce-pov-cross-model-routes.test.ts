@@ -248,6 +248,22 @@ describe("ce-pov pinned Cursor peers", () => {
     }
   })
 
+  test("a failed attempt retains its claim and the same route can recover in a fresh directory", () => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = runDir()
+    const retry = runDir()
+    const subject = payload()
+    mkdirSync(path.join(dir, `.claim-${target}`))
+    const duplicate = run(["claude", "cursor-model", subject, dir], dir, pinnedEnv(sb))
+    expect(duplicate.stderr).toContain("duplicate target")
+    expect(calls(sb)).toBe(0)
+    run(["claude", "cursor-model", subject, retry], retry, pinnedEnv(sb))
+    expect(calls(sb)).toBe(1)
+    expect(published(retry, target).cross_model_target).toBe(target)
+    expect(existsSync(path.join(dir, `.claim-${target}`))).toBe(true)
+    expect(existsSync(path.join(dir, `pov-${target}.json`))).toBe(false)
+  })
+
   test("distinct model pins publish distinct targets in a shared round directory", () => {
     const sb = sandbox(["cursor-agent"])
     const dir = runDir()

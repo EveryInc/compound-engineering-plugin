@@ -64,3 +64,17 @@ acpx validates `--model` against what the ACP session advertises before it sends
 - `docs/solutions/integration-issues/antigravity-acp-runtime-as-cross-model-peer.md`: the bare-id versus tier-suffixed advertised-list split, seen first on Antigravity.
 - `docs/solutions/integration-issues/codex-acp-refuses-editorial-model-and-effort-per-account.md`: pre-egress model refusal; user-named models stay exact.
 - `docs/solutions/skill-design/requested-vs-verified-model-identity.md`: why a request is not a receipt.
+
+## Allowlist and retry boundaries
+
+For a user-named pin, an unset `CROSS_MODEL_PEERS` leaves the explicitly chosen
+route eligible; a set value requires the literal `cursor-model` token, even
+when the value is empty. The three panel/review workers share that predicate.
+The existing Cursor and Composer routes and ce-work's separate authorization
+are unchanged.
+
+A claim protects a result directory, not a process lifetime. A worker cannot
+tell whether another job still owns that directory or may publish to it.
+A confirmed, recoverable dispatch crash with no usable artifact can be retried
+by the host in a separate private output directory. The original claim stays
+in place, and only one result per target and lens is folded in.

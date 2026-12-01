@@ -40,6 +40,7 @@ describe("pinned Cursor route parity", () => {
   test.each([
     { name: "pinned Cursor route", workers: WORKERS },
     { name: "Cursor receipt family", workers: WORKERS.slice(0, 3) },
+    { name: "pinned Cursor allowlist", workers: WORKERS.slice(0, 3) },
   ])("$name block is byte-identical across its workers", ({ name, workers }) => {
     const [canonical, ...copies] = workers
     const expected = block(canonical, name)
