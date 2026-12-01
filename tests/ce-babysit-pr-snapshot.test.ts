@@ -3433,8 +3433,8 @@ print(json.dumps({
     writeFileSync(statePath, JSON.stringify(st))
     const bare = spawnSync("python3", [SCRIPT, "snapshot", "--pr", "1", "--repo", "o/r", "--state-dir", sd,
       "--fetch-file", fetchFile(dir, "se2.json", FAILING)], { encoding: "utf8" })
-    expect(bare.status).not.toBe(0)
-    expect(bare.stderr).toContain("requires --start-invocation or --invocation-id")
+    expect(bare.status).toBe(2)
+    expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(st)
 
     const fresh = snapshot(sd, fetchFile(dir, "se3.json", FAILING), ["--start-invocation"])
     expect(fresh.invocation_elapsed_seconds).toBeLessThan(10)
