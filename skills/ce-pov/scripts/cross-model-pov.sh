@@ -7,10 +7,8 @@
 # subject payload. The peer also receives the caller-declared repository read
 # scope; private prompt/result scratch stays outside that repository.
 #
-# Independence is by PROVIDER, not CLI brand. A provider is reached by a ROUTE:
-# its dedicated CLI, or (for the fixed grok-cursor / composer routes) cursor-agent. All
-# peer runs on ONE model at HIGH reasoning (composer's
-# -fast tier is its ceiling, an accepted exception).
+# Independence is by serving family. A route can reach it through a dedicated
+# CLI or an intermediary such as cursor-agent.
 #
 # Usage:
 #   cross-model-pov.sh <host-serving-family> <fixed-route> <subject-payload> <run-dir>
@@ -24,7 +22,7 @@
 #                   explicitly named peer, but its receipt remains unverified;
 #                   automatic discovery must exclude it before calling this worker.
 #   <fixed-route>   one host-resolved and pre-sanctioned route: codex, claude,
-#                   grok-cli, grok-cursor, cursor, composer, opencode,
+#                   grok-cli, grok-cursor, cursor, cursor-model, composer, opencode,
 #                   antigravity, or pi. A route failure
 #                   returns no artifact; only the host may disclose and retry a
 #                   different recipient.
@@ -40,7 +38,7 @@
 #   cross-model-pov.sh --emit-target <route> <model>
 #   cross-model-pov.sh --emit-adapter <route>
 #     prints the exact argv the given route would run (route in:
-#     codex | claude | grok-cli | grok-cursor | cursor | composer | opencode |
+#     codex | claude | grok-cli | grok-cursor | cursor | cursor-model | composer | opencode |
 #     antigravity | pi). Both this mode and the
 #     live run build their argv from adapter_argv(), so the route-safety test
 #     asserts on the same command string the peer actually runs.
@@ -665,11 +663,11 @@ case "$HOST_HARNESS" in
 esac
 
 case "$FIXED_ROUTE" in
-  codex|claude|grok-cli|grok-cursor|cursor|composer|opencode|antigravity|pi) ;;
+  codex|claude|grok-cli|grok-cursor|cursor|cursor-model|composer|opencode|antigravity|pi) ;;
   *) skip "unknown fixed route '${FIXED_ROUTE:-<empty>}'; host must resolve one route before egress" ;;
 esac
-TARGET="$(route_target "$FIXED_ROUTE")" || skip "unknown fixed route '${FIXED_ROUTE:-<empty>}'; host must resolve one route before egress"
 apply_model_override "$FIXED_ROUTE" || skip "model override '${CROSS_MODEL_MODEL_OVERRIDE:-}' not compatible with route '$FIXED_ROUTE'"
+TARGET="$(route_target "$FIXED_ROUTE")" || skip "could not resolve a target for fixed route '$FIXED_ROUTE'"
 # An Antigravity or Pi host can serve several families; never send it to itself.
 if [ "$FIXED_ROUTE" = antigravity ] && { [ "$HOST_PROVIDER" = gemini ] || [ "$HOST_HARNESS" = antigravity ]; }; then
   skip "fixed route 'antigravity' is the host's own Gemini family or Antigravity harness; skipping before egress"
@@ -713,6 +711,10 @@ out_final() { [ -s "$RAW_OUT" ] && jq -e '.final == true' "$RAW_OUT" >/dev/null 
 # the Grok intermediary, while the distinct Cursor-default target requires the
 # new `cursor` key. Composer itself remains sanctioned by `composer`.
 route_allowlisted() {
+  if [ "$1" = cursor-model ]; then
+    [ -z "${CROSS_MODEL_PEERS+x}" ] || in_csv cursor-model "$ALLOW"
+    return
+  fi
   [ -z "$ALLOW" ] && return 0
   case "$1" in
     codex|claude|grok-cli) in_csv "$(route_target "$1")" "$ALLOW" ;;
@@ -974,13 +976,23 @@ run_peer_cmd() {   # CMD already built for PEER_ROUTE; streams to PEERLOG, diagn
   ACTIVE_PEER_PID=""
 }
 
-# Recover a POV object from the agent's reply text, which may wrap it in prose or a fence.
-recover_pov_json() {   # <logfile> <outfile>
+resolve_python() {
   # Probe execution, not just PATH presence — Windows Store's python3 stub
   # satisfies `command -v` then exits nonzero (see resolve-python convention).
+  local candidate
+  for candidate in python3 python py; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c '' >/dev/null 2>&1; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Recover a POV object from the agent's reply text, which may wrap it in prose or a fence.
+recover_pov_json() {   # <logfile> <outfile>
   local py
-  py="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"
-  [ -n "$py" ] || return 1
+  py="$(resolve_python)" || return 1
   "$py" - "$1" "$2" <<'PY' 2>/dev/null
 import sys, json
 txt = open(sys.argv[1], encoding="utf-8", errors="replace").read()
@@ -1122,7 +1134,7 @@ attempt_route() {   # <provider> <route>
 # Run the one fixed route. Any failure returns control to the host without
 # trying a different target, provider, or intermediary.
 run_fixed_route() {
-  local provider="$TARGET"
+  local provider="$TARGET" advertised
   OUT="$RUN_DIR/pov-$provider.json"
   ACTUAL_ROUTE="$FIXED_ROUTE"
   ROUTE_STARTED_AT="$(date +%s)"
@@ -1159,7 +1171,13 @@ run_fixed_route() {
       attempt_route "$provider" "$FIXED_ROUTE"
     fi
   fi
-  [ -z "$PRE_EGRESS" ] || { cleanup_private_scratch; skip "$PRE_EGRESS"; }
+  if [ -n "$PRE_EGRESS" ]; then
+    if [ "$FIXED_ROUTE" = cursor-model ]; then
+      advertised="$(acpx_advertised_models "$PEERLOG" "$FIXED_ROUTE")"
+      [ -z "$advertised" ] || log "  peer skip evidence (advertised models): $advertised"
+    fi
+    skip "$PRE_EGRESS"
+  fi
   # One bounded retry on the same route, target, model, and scope; the only
   # change is a final-answer instruction. The retry gets only what is left of
   # this worker's HARD_SECS window so both attempts stay inside the panel's
@@ -1261,6 +1279,26 @@ run_fixed_route() {
   fi
   cleanup_private_scratch
 }
+
+if [ "$FIXED_ROUTE" = cursor-model ]; then
+  # Keep the exclusive claim for the whole round, including after worker exit.
+  # The host removes it with the private round directory.
+  py="$(resolve_python)" || skip "cannot claim target $TARGET before egress: no working Python 3 interpreter"
+  "$py" - "$RUN_DIR/.claim-$TARGET" <<'PY' 2>/dev/null
+import os
+import sys
+
+try:
+    os.close(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+except FileExistsError:
+    sys.exit(3)
+PY
+  case "$?" in
+    0) ;;
+    3) skip "duplicate target $TARGET in this run" ;;
+    *) skip "could not claim target $TARGET in this run; skipping before egress" ;;
+  esac
+fi
 
 run_fixed_route
 exit 0
