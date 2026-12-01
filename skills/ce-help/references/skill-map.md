@@ -11,8 +11,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Plan multi-step work, or deepen a plan | `ce-plan` |
 | Build from a plan or a clear request | `ce-work` |
 | Hand off the remaining steps from any point, ending in an open PR for a code change | `lfg` |
-| Have a repository fix, update and land its own work on a schedule, within set tolerances | `afg` |
-| Say what work other people's agents may do in a repository, or share a token budget over several | `afg` |
+| Have a repository fix, update and land its own work on a schedule, within set tolerances; say what work other people's agents may do in it; or share a token budget over several | `afg` |
 | Capture a lesson from solved work that the final code does not show | `ce-compound` |
 | Review captured learnings: update, merge, shorten, or delete them, and keep standards current | `ce-compound` (refresh) |
 | An existing prompt or schedule uses the old refresh name, which still works but is deprecated | `ce-compound-refresh` |
