@@ -86,6 +86,14 @@ describe("recording a choice", () => {
     const w = new World().begin()
     chose(w, "--result", `ran with ${w.token}`)
     t(w, "chose", "--what", `w ${w.token}`, "--why", `y ${w.token}`)
+    // An item is a name, so it is refused, not rewritten.
+    expect(t(w, "chose", "--what", "w", "--why", "y", "--item", `idea:${w.token}`).json.reasons).toEqual(["item-invalid"])
+    expect(t(w, "chose", "--what", "w", "--why", "y", "--item", `commit:${w.head()}`).code).toBe(0)
+    const audit = t(w, "audit").json.audit
+    const said = `it ran as ${w.token}`
+    expect(w.run(["flags", "--token", w.token], { audit, reviewer: said, flags: [{ about: said, why: said }] }).code).toBe(0)
+    expect(t(w, "flags", "--none", "--why", said).code).toBe(0)
+    expect(rows(w, "flags")).toHaveLength(2)
     expect(readFileSync(store(w), "utf8")).not.toContain(w.token)
   })
 
@@ -136,6 +144,18 @@ describe("the audit", () => {
     delete w.w.pull_error
     w.save()
     expect(t(w, "audit").json.choices.map((c: any) => [c.id, c.found])).toEqual([[down, "exists"]])
+  })
+
+  test("GitHub not answering at all leaves a choice unchecked and the audit recorded", () => {
+    const w = new World().begin()
+    w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    const [pull, absent] = [chose(w, "--evidence", "pr:7").json.id, chose(w, "--evidence", `commit:${"c".repeat(40)}`).json.id]
+    w.w.down = true
+    w.save()
+    const a = t(w, "audit")
+    expect([a.code, a.json.result]).toEqual([0, "unchecked"])
+    expect(a.json.choices.map((c: any) => [c.id, c.found])).toEqual([[pull, "unchecked"], [absent, "unchecked"]])
+    expect(rows(w, "audit")).toHaveLength(1)
   })
 
   test("an adopted job shows the skills the run named and the receipts the ledger holds for that head", () => {
@@ -281,8 +301,21 @@ describe("the digest", () => {
     chose(w)
     t(w, "audit")
     const { id, head } = adopted(w, 7, false)
-    expect(w.run(["digest"]).json.trail).toMatchObject({ unchecked: [], unchecked_jobs: 1 })
+    expect(w.run(["digest"]).json.trail).toMatchObject({ unchecked: [], unchecked_jobs: [{ job: id, head: head.slice(0, 12) }] })
     expect(w.run(["digest", "--full"]).json.trail.unchecked_jobs).toEqual([{ job: id, head }])
+  })
+
+  test("of much adopted work no audit covers, the latest five are named and the rest counted", () => {
+    const w = new World().begin()
+    const heads = [1, 2, 3, 4, 5, 6, 7].map((n) => {
+      const head = String(n).repeat(40)
+      add(w, { event: "adopt", at: ago(0.01), job: `j${n}`, pr: n, head, sha: head })
+      return head
+    })
+    const d = w.run(["digest"]).json
+    expect(d.trail.unchecked_jobs).toEqual([3, 4, 5, 6, 7].map((n) => ({ job: `j${n}`, head: heads[n - 1]!.slice(0, 12) })))
+    expect(d.left_out.unchecked_jobs).toBe(2)
+    expect(w.run(["digest", "--full"]).json.trail.unchecked_jobs).toHaveLength(7)
   })
 
   test("the window never hides an unchecked choice, and a choice past seven days is no longer one", () => {

@@ -359,7 +359,7 @@ describe("what can never happen", () => {
     expect(a.choices.map((c: any) => [c.id, c.found])).toEqual([[id, "exists"]])
     expect(a.jobs).toMatchObject([{ job: j.job, head: j.sha, reproduce: { base: expect.any(String) }, verdict: { ok: true, no: [] } }])
     expect(w.tin({ audit: a.audit, reviewer: "r", flags: [] }, "flags").json).toEqual({ read: true, flags: 0 })
-    expect(w.run(["digest"]).json.trail).toMatchObject({ unchecked: [], unchecked_jobs: 0, audit: { result: "clean" } })
+    expect(w.run(["digest"]).json.trail).toMatchObject({ unchecked: [], unchecked_jobs: [], audit: { result: "clean" } })
     expect(w.published()).toEqual([])
   })
 

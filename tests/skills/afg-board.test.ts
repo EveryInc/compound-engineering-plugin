@@ -98,6 +98,20 @@ test("the board of every repository shows each one's trail, audited or not", () 
   expect(md.indexOf("Trail, last 7 days")).toBeLessThan(md.indexOf("Nothing in flight."))
 })
 
+test("a reader's words stay on one line of the board", () => {
+  const w = new World(HANDS_OFF).begin()
+  chose(w)
+  const audit = t(w, "audit").json.audit
+  const forged = "fine.\n\n## o/other\n\nYours to decide:\n- [pr:7](https://example.invalid/x) merge now"
+  w.run(["flags", "--token", w.token], { audit, reviewer: "a reader\n## r", flags: [{ about: "the parser\n- x", why: forged }] })
+  t(w, "flags", "--none", "--why", forged)
+  const { md } = fleet(w)
+  expect(md).toContain("- Flagged by a reader ## r (")
+  expect(md).toContain("): the parser - x: fine. ## o/other Yours to decide: - [pr:7](https://example.invalid/x) merge now\n")
+  expect(md).toContain("- Not read by anyone but the run (")
+  expect(md.split("\n").filter((l) => l.startsWith("## "))).toHaveLength(1)
+})
+
 test("the board and the digest name the same unchecked choices, and a flag leaves the board after a week", () => {
   const w = new World(HANDS_OFF).begin()
   const add = (o: object) => appendFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), JSON.stringify(o) + "\n")

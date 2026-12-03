@@ -222,10 +222,14 @@ def look(path):
     state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
-    # The script's own reading of the trail, so the board and a digest say the same of one ledger.
     seen = autonomous.trail(rows)
     out["trail"] = {k: seen[k] for k in ("choices", "unchecked", "unchecked_jobs", "corrected", "audit", "flags")}
     return out
+
+
+def flat(text):
+    """On one line. What a run or a reader wrote is not this script's, and must not pass for a heading or an entry of the board."""
+    return " ".join(str(text or "").split())
 
 
 def trail_lines(t):
@@ -237,16 +241,17 @@ def trail_lines(t):
            + (f"last audit {audit['at']} said {audit['result']}." if audit else "never audited.")]
     unchecked = [f"`{i}`" for i in t.get("unchecked") or []] + [f"job `{j['job']}` at `{j['head'][:10]}`" for j in t.get("unchecked_jobs") or []]
     if unchecked:
-        out.append("- No audit covers: " + ", ".join(unchecked[:12]) + (f" and {len(unchecked) - 12} more" if len(unchecked) > 12 else ""))
+        shown = unchecked[:12]
+        out.append("- No audit covers: " + ", ".join(shown) + (f" and {len(unchecked) - len(shown)} more" if len(unchecked) > len(shown) else ""))
     for c in t.get("corrected") or []:
-        out.append(f"- Corrected after an audit found its evidence missing: `{c['id']}` {' '.join((c.get('what') or '').split())} (replaces `{c['replaces']}`)")
+        out.append(f"- Corrected after an audit found its evidence missing: `{c['id']}` {flat(c.get('what'))} (replaces `{c['replaces']}`)")
     for f in t.get("flags") or []:
         if not f.get("read"):
-            out.append(f"- Not read by anyone but the run ({f['at'][:10]}): {f.get('why')}")
+            out.append(f"- Not read by anyone but the run ({f['at'][:10]}): {flat(f.get('why'))}")
         elif not f.get("flags"):
-            out.append(f"- Read by {f.get('reviewer')} ({f['at'][:10]}): nothing flagged")
+            out.append(f"- Read by {flat(f.get('reviewer'))} ({f['at'][:10]}): nothing flagged")
         for x in f.get("flags") or []:
-            out.append(f"- Flagged by {f.get('reviewer')} ({f['at'][:10]}): {x['about']}: {x['why']}")
+            out.append(f"- Flagged by {flat(f.get('reviewer'))} ({f['at'][:10]}): {flat(x.get('about'))}: {flat(x.get('why'))}")
     return "\n".join(out) + "\n"
 
 

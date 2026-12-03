@@ -3190,7 +3190,6 @@ def cmd_digest(a, repo):
 
     out = {k: of(k) for k in ("rejected", "close", "update", "answer", "drop")}
     seen = trail(history)
-    # The choices that still stand; the ones they replaced only when everything is asked for.
     out["chose"] = [{k: v for k, v in r.items() if v is not None and k != "event"}
                     for r in seen["live"] + (seen["replaced"] if a.full else []) if parse_iso(r["at"]) > cutoff]
     # A few facts each, because every landing is printed, with the start of the hash, which `drop --landed` takes.
@@ -3206,8 +3205,12 @@ def cmd_digest(a, repo):
         left_out = {k: len(v) - DIGEST_RECENT for k, v in {**out, "skills": skills}.items() if k not in told and len(v) > DIGEST_RECENT}
         out = {k: v if k in told else [{n: clip(x) for n, x in r.items()} for r in v[-DIGEST_RECENT:]] for k, v in out.items()}
         skills = dict(list(skills.items())[-DIGEST_RECENT:])
-    # Adopted work no audit covers is named on the board; a busy day's worth is only counted here.
-    waits = seen["unchecked_jobs"] if a.full else len(seen["unchecked_jobs"])
+    # Adopted work no audit covers: the latest few here, as with the other kinds; the board names more.
+    waits = seen["unchecked_jobs"]
+    if not a.full:
+        if len(waits) > DIGEST_RECENT:
+            left_out["unchecked_jobs"] = len(waits) - DIGEST_RECENT
+        waits = [{"job": j["job"], "head": j["head"][:DIGEST_HASH]} for j in waits[-DIGEST_RECENT:]]
     return emit({"since": iso(cutoff), **out, "left_out": left_out, "skills": skills,
                  # Guards changed without a person, told afterward.
                  "guards": [r for r in rows if r["event"] == "receipt" and r.get("kind") == "guard" and r["ok"]],
@@ -3237,7 +3240,6 @@ def trail(rows):
     chose = [r for r in rows if r.get("event") == "chose" and r.get("id")]
     audits = [r for r in rows if r.get("event") == "audit" and r.get("id")]
     replaced = {r["replaces"] for r in chose if r.get("replaces")}
-    # The last word on each choice, and every head a check has covered.
     found = {c["id"]: c.get("found") for a in audits for c in a.get("choices") or [] if isinstance(c, dict) and c.get("id")}
     heads = {(j.get("job"), j.get("head")) for a in audits for j in a.get("jobs") or [] if isinstance(j, dict)}
     live = [{**r, "found": found.get(r["id"])} for r in chose if r["id"] not in replaced]
@@ -3268,7 +3270,8 @@ def cmd_chose(a, repo):
     """Record a choice the ledger would otherwise miss: a fork taken, an approach dropped, a step skipped."""
     if a.evidence and not EVIDENCE.match(a.evidence):
         return deny("evidence-invalid")
-    if a.item and a.item.partition(":")[0] not in ITEM_KINDS:
+    # An item names something, so one holding what looks like a token is refused instead of rewritten.
+    if a.item and (a.item.partition(":")[0] not in ITEM_KINDS or without_token(a.item) != a.item):
         return deny("item-invalid")
     with locked(repo):
         require_lease(repo, a.token)
@@ -3311,9 +3314,14 @@ def evidence_found(repo, ref):
     if not ref:
         return {"found": "none"}
     kind, _, value = ref.partition(":")
-    if kind == "commit" and git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0:
-        return {"found": "exists", "where": "local"}
-    has, data = github_has(f"repos/{repo.name}/{'commits' if kind == 'commit' else 'pulls' if kind == 'pr' else 'issues'}/{value}")
+    try:
+        if kind == "commit" and git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0:
+            return {"found": "exists", "where": "local"}
+        name = repo.name
+    except UNREADABLE:
+        # Git or GitHub not answering at all is this choice unread, never the audit refused.
+        return {"found": "unchecked"}
+    has, data = github_has(f"repos/{name}/{'commits' if kind == 'commit' else 'pulls' if kind == 'pr' else 'issues'}/{value}")
     if has is None:
         return {"found": "unchecked"}
     if not has:
@@ -3357,8 +3365,9 @@ def cmd_audit(a, repo):
     choices = [{**r, **evidence_found(repo, r.get("evidence"))} for r in t["live"] if r["id"] in t["unchecked"]]
     jobs = [job_report(repo, rows, j["job"], j["head"]) for j in t["unchecked_jobs"]]
     done = {r["job"] for r in rows if r["event"] in ("adopt", "job-end")}
-    going = [{"job": r["job"], "what": r.get("what")} for r in rows if r["event"] == "job" and r["job"] not in done
-             and parse_iso(r["at"]) > now() - timedelta(days=TRAIL_DAYS)]
+    cutoff = now() - timedelta(days=TRAIL_DAYS)
+    going = [{"job": r["job"], "what": r.get("what")} for r in rows
+             if r["event"] == "job" and r["job"] not in done and parse_iso(r["at"]) > cutoff]
     with locked(repo):
         require_lease(repo, a.token)
         if not choices and not jobs:
@@ -3380,7 +3389,10 @@ def cmd_flags(a, repo):
     else:
         d = upstream.stdin_json(sys.modules[__name__])
         flags = (d or {}).get("flags")
-        said = lambda v: isinstance(v, str) and v.strip() and len(v) <= FLAG_TEXT  # noqa: E731
+
+        def said(v):
+            return isinstance(v, str) and v.strip() and len(v) <= FLAG_TEXT
+
         if d is None or not said(d.get("reviewer")) or not isinstance(d.get("audit"), str) or not isinstance(flags, list) \
                 or len(flags) > FLAG_MAX or not all(isinstance(f, dict) and said(f.get("about")) and said(f.get("why")) for f in flags):
             return deny("flags-unreadable")

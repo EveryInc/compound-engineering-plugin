@@ -16,7 +16,7 @@ A choice is never edited. To correct one, record the right one with `--replaces 
 
 Once no more work will be adopted, and before `clean`:
 
-1. `audit --token <t>`. It checks every standing choice and adopted head that no earlier audit covered, and prints them: whether each choice's evidence `exists`, is `missing`, could not be read (`unchecked`) or was not given (`none`), and for each job the skills this run named and whether a passing test and a review are recorded for its head. It always exits 0. `nothing-new` means there is nothing to read: go on to `clean`.
+1. `audit --token <t>`. It checks every standing choice and adopted head that no earlier audit covered, and prints them: whether each choice's evidence `exists`, is `missing`, could not be read (`unchecked`) or was not given (`none`), and for each job the skills this run named and whether a passing test and a review are recorded for its head. Nothing it finds or cannot read makes it fail; only a lost lease does, as for any command that takes the token. `nothing-new` means there is nothing to read: go on to `clean`.
 2. On `missing`, correct what was wrong once with `--replaces` and run `audit` once more. Whatever it says then, go on. Never replace a choice with one that names no evidence to make the result clean: the board shows every correction.
 3. Save the output of each audit this run made to a file in its scratch folder and start one reader on those files. The reader is a fresh context that took no part in the work, on a model the owner's limit allows. Give it:
    - the paths of those files and the repository, to read and not to change;
@@ -30,6 +30,6 @@ Run these one call at a time, never chained to `end`: a step that fails must not
 
 ## In the report
 
-`digest` prints the standing choices of its window, the last audit, what no audit covers and what was corrected, and every flag whole. Put what the reader flagged, or that nothing was read and why, last in the report, in the reader's words.
+`digest` prints the standing choices of its window, the last audit, what no audit covers and what was corrected, and every flag whole. Of adopted work no audit covers it names the latest five and counts the rest under `left_out`; `--full` and the board name more. Put what the reader flagged, or that nothing was read and why, last in the report, in the reader's words.
 
 A run that lost its lease can record nothing. It names the choices it had not recorded in its last report and says they are not in the ledger.

@@ -17,6 +17,8 @@ a = sys.argv[1:]
 open(os.path.join(d, "calls.jsonl"), "a").write(json.dumps(a) + "\\n")
 w = json.load(open(os.path.join(d, "world.json")))
 def out(o): print(json.dumps(o)); sys.exit(0)
+if w.get("down"): print("gh: error connecting to api.github.com", file=sys.stderr); sys.exit(1)
+def missing(): print('{"message":"Not Found","status":"404"}'); print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
 if a[:2] == ["repo", "view"]: out({"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}})
 if a[:2] == ["pr", "list"]:
     if "--base" in a: out([p for p in w["prs"].values() if p["baseRefName"] == a[a.index("--base") + 1]])
@@ -88,12 +90,12 @@ if a[0] == "api":
     m = re.search(r"pulls/(\\d+)$", u)
     if m:
         if w.get("pull_error"): print(w["pull_error"], file=sys.stderr); sys.exit(1)
-        if m[1] not in w["prs"]: print('{"message":"Not Found","status":"404"}'); print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
+        if m[1] not in w["prs"]: missing()
         p = w["prs"][m[1]]
         out({"number": p["number"], "state": "open" if p["state"] == "OPEN" else "closed", "merged": p["state"] == "MERGED"})
     m = re.search(r"issues/(\\d+)$", u)
     if m:
-        if m[1] not in w["issues"] and m[1] not in w["prs"]: print('{"message":"Not Found","status":"404"}'); print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
+        if m[1] not in w["issues"] and m[1] not in w["prs"]: missing()
         if m[1] not in w["issues"]:
             p = w["prs"][m[1]]
             out({"number": p["number"], "user": {"login": p["author"]["login"]}, "state": "open", "pull_request": {}, "updated_at": p["updatedAt"]})
