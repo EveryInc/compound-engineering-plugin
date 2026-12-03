@@ -659,6 +659,17 @@ describe("private quotes", () => {
     expect(out.json).toMatchObject({ sound: true, found: [{ private: true }] })
   })
 
+  test("a repository git cannot read is not taken for no repository", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-record-broken-")))
+    records.push(dir)
+    writeFileSync(path.join(dir, ".git"), "gitdir: ./nowhere\n")
+    writeFileSync(path.join(dir, "chat.txt"), CHAT)
+    writeFileSync(path.join(dir, "draft.receipts.json"), JSON.stringify(draft([design({ receipts: [heard({ source: "chat.txt" })] })])))
+    const p = spawnSync("python3", [CONTRACT, "receipts", "--file", "draft.receipts.json"], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+    expect(p.status).toBe(1)
+    expect(JSON.parse(p.stdout)).toEqual({ sound: false, error: expect.stringContaining("git") })
+  })
+
   test("the shareable copy keeps each private quote's pointer, speaker and date, and none of its words", () => {
     const r = record()
     r.write(SAVED, CHAT)

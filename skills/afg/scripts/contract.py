@@ -552,6 +552,20 @@ def _day(text):
         return False
 
 
+def _work_tree():
+    """The work tree this runs in, or "" outside any. A repository git cannot read is not taken for none."""
+    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True)
+    if p.returncode == 0 and p.stdout.strip():
+        return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
+    here = os.path.realpath(os.getcwd())
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            raise Unsound(f"git cannot say what it tracks here: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
+        if os.path.dirname(here) == here:
+            return ""
+        here = os.path.dirname(here)
+
+
 def _held(top, path):
     """How git holds a path: tracked, ignored, loose (a commit could take it), or outside the work tree."""
     real = os.path.realpath(path)
@@ -593,8 +607,7 @@ def receipts(path, contract=None):
     may = {x.strip().casefold() for x in speakers}
     bad, found, sources, held = [], [], {}, {}
     text = lambda x, key: x[key] if isinstance(x.get(key), str) and x[key].strip() else ""
-    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True)
-    top = os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n")) if p.returncode == 0 and p.stdout.strip() else ""
+    top = _work_tree()
 
     def hold(x):
         if x not in held:
