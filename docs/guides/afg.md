@@ -91,6 +91,7 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 - **It only makes a landing stricter.** Work the contract calls auto-merge still needs everything above. It binds the repository's own runs too, so list what they do.
 - **A stranger's work never auto-merges**, and their code is not run on the owner's machine.
 - **The terms are confirmed at the exact commit.** A command under `must` runs with the checks; a sentence under `must` is confirmed like a rule.
+- **A kind can be locked to a map.** `fits: MAP.md` on a kind points at a file that lists the project's areas and its gaps in rank order. Work of that kind is welcome only when it closes one open gap and names its id, and `create` and `climb` take their next target from it. Each result goes back on the gap's row, a failed attempt included, so nobody retries it. Only the owner adds or reopens a gap.
 - **What a person decides comes as one page:** what changed, why they are needed, what the repository checked, what it touches, and how to undo it. The script writes it from the commit and the receipts, not from what the agent says.
 - **Promises are counted.** `contract.py promises` compares each outside pull request titled `[kind]` with when a maintainer first answered. Under ten in 90 days there is no share to show. The badge is optional, and it can look bad.
 

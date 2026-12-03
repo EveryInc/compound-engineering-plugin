@@ -32,7 +32,7 @@ Show the resulting settings, write only the `autonomous_*` keys, preserve everyt
 
 Offer it after the settings: what other people's agents may work on here. Without one, a repository has not opted in. Ask, one at a time, with answers offered from the settings, the open issues and the project's goals:
 
-1. **Which work is welcome.** Each kind separately; what is not listed is refused, and that binds this repository's own runs, so list what they already do (`main-branch`, `bugs`, `backlog`, `dependencies`, and what `climb` does).
+1. **Which work is welcome.** Each kind separately; what is not listed is refused, and that binds this repository's own runs, so list what they already do (`main-branch`, `bugs`, `backlog`, `dependencies`, and what `climb` does). When the owner wants a kind kept to topics they choose, offer a map: `fits: <path>` on that kind welcomes only work that closes one of the map's open gaps, and `references/map.md` says how to start one.
 2. **From whom.** The team (accounts that can push), named people, anyone. A stranger's work never auto-merges, and their code never runs on this machine: on a public repository it is judged by hosted checks that run without secrets. Say so.
 3. **What each must show.** Something a command can check wherever possible (`{ run: <command>, shows: <what it proves> }`), run here first with `check --run`. `tests: pass` is the saved checks.
 4. **If it passes.** `auto-merge`, or `human looks, <n> days`. Work that needs taste names who decides in `checked_by`, points `examples` at what good looks like, and is always looked at.
