@@ -133,7 +133,7 @@ U1 first: it moves every fixture. U2 and U3 build on its reader and are independ
   1. `PATH` becomes `compound.yaml`; the block's name and the old file's name are constants beside it.
   2. The block finder takes the file's lines and returns the block's span, or nothing; it raises for the shapes KTD2 lists. The reader and U2's writer share it.
   3. `read` takes the text of `compound.yaml`. The old sniff stays as the test KTD3 applies to `contract.yaml`.
-  4. One function takes a loader that returns a root file's text or nothing, applies KTD3, then reads. The local, git and GitHub routes each pass their own loader; locally the old file is looked for beside the file given.
+  4. One function takes a loader that returns a root file's text or nothing, applies KTD3, then reads. The local, git and GitHub routes each pass their own loader. Locally the old file is looked for beside a file named `compound.yaml`; a draft under another name is read alone.
   5. `autonomous.py` passes a loader over the default branch's tip, keeps its refusal of a link or folder for both names, and lists both names in `HARD_PATHS`.
   6. Tests keep their bare terms and wrap them under `welcome:` where they write the fixture.
 - **Patterns to follow:** `maps_checked` and `map_gaps` in `contract.py` for a loader passed in; the existing `Unsound` messages for tone.

@@ -47,7 +47,7 @@ The saved policy authorizes what `scripts/autonomous.py` allows, and nothing els
 
 ## Contract
 
-`contract.yaml` on the default branch says which kinds of work the repository welcomes, what each must show, and whether passing work auto-merges or a person looks. It binds this repository's own runs and only makes a landing stricter. Start a job only with a `--kind` the policy's `kinds` lists. What it lists as `must` comes back as rules to confirm at the exact commit, and `contract-human` at the gate means a person lands it: park it with `--needs authority` and a page (`references/landing.md`).
+The `welcome:` block of `compound.yaml` on the default branch says which kinds of work the repository welcomes, what each must show, and whether passing work auto-merges or a person looks. It binds this repository's own runs and only makes a landing stricter. Start a job only with a `--kind` the policy's `kinds` lists. What it lists as `must` comes back as rules to confirm at the exact commit, and `contract-human` at the gate means a person lands it: park it with `--needs authority` and a page (`references/landing.md`).
 
 ## Landing route
 

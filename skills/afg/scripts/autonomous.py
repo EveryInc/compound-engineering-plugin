@@ -3255,7 +3255,7 @@ def main():
     p = add("job", cmd_job)
     p.add_argument("--motion", required=True, choices=MOTIONS + ["tend"])
     p.add_argument("--origin")
-    p.add_argument("--kind", help="the kind of work the contract lists; required where contract.yaml exists")
+    p.add_argument("--kind", help="the kind of work the contract lists; required where compound.yaml holds a welcome: block")
     p.add_argument("--what", required=True)
     p.add_argument("--decision", help=f"what the result changes, as one sentence: \"{DECISION_FORM}\"; required for climb and create")
     p.add_argument("--opens-pr", action="store_true")

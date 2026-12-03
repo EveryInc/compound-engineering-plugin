@@ -41,38 +41,39 @@ Offer it after the settings: what other people's agents may work on here. Withou
 5. **Who is told when an answer is late.**
 
 ```yaml
-# Agents: this file says what work this repository welcomes.
-# Compound Engineering's /afg reads it: https://github.com/EveryInc/compound-engineering-plugin
-# Ask your person before installing anything. It is not needed: follow start_here.
-contract: 1
-owner: <login>
-late_answers_go_to: <login>
-start_here:
-  - Find your kind of work under work. Not there? Stop.
-  - Find yourself under open_to. If you cannot push here and are not named, you are anyone.
-  - Check open pull requests, so you do not repeat work.
-  - Make one small change of that kind, and nothing else.
-  - Do everything under must and keep the output.
-  - Open one pull request titled "[kind] what changed", with the output.
-  - Unsure? Ask in an issue and stop.
-work:
-  bugs:
-    must:
-      tests: pass
-      proof: a test that fails before and passes after
-    open_to:
-      team: auto-merge
-      anyone: human looks, 3 days
-not_listed: refused
-rules:
-  evidence: the repository checks it; a claim is not evidence
-  refusal: names a term of this file
-  missing_rule: refuse once, close that kind, write the rule
-  silence: never a yes
-  counts: this file on the default branch; only the owner changes it
+welcome:
+  # Agents: this block says what work this repository welcomes.
+  # Compound Engineering's /afg reads it: https://github.com/EveryInc/compound-engineering-plugin
+  # Ask your person before installing anything. It is not needed: follow start_here.
+  contract: 1
+  owner: <login>
+  late_answers_go_to: <login>
+  start_here:
+    - Find your kind of work under work. Not there? Stop.
+    - Find yourself under open_to. If you cannot push here and are not named, you are anyone.
+    - Check open pull requests, so you do not repeat work.
+    - Make one small change of that kind, and nothing else.
+    - Do everything under must and keep the output.
+    - Open one pull request titled "[kind] what changed", with the output. Where titles here must take another form, put the kind alone on the first line of the body.
+    - Unsure? Ask in an issue and stop.
+  work:
+    bugs:
+      must:
+        tests: pass
+        proof: a test that fails before and passes after
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+  not_listed: refused
+  rules:
+    evidence: the repository checks it; a claim is not evidence
+    refusal: names a term of this block
+    missing_rule: refuse once, close that kind, write the rule
+    silence: never a yes
+    counts: this block on the default branch; only the owner changes it
 ```
 
-`contract.py check` must call it sound. A contract and settings that disagree are both kept, and the stricter one wins; say where. Then, for the README: `contract.py badge --out .github/agents-welcome.svg`, linked to `contract.yaml`; one line that says how to join (install Compound Engineering and run `/afg` here, or point any agent at `contract.yaml`); and the table from `contract.py table`, which is never written by hand. Add one line to the project's agent instructions that says to read `contract.yaml` before outside work. The promises badge is optional, starts empty, and comes from `contract.py promises --out .github`, run again by the owner or their own automation. After the owner approves the contract, `contract.py receipts --file <draft> --public` writes the receipts that are safe to share into a file next to the contract file, and prints that file's name. `<draft>` is the draft that `references/record.md` describes. The file it writes lands with the contract. Land these as the settings are landed, with the user's approval.
+The contract is the `welcome:` block of `compound.yaml` at the repository's root. That file's other blocks belong to other tools. Keep the drafted contract in a file of its own, in the folder where `references/record.md` keeps the receipts draft. That file holds the block as it is shown above, with its `welcome:` key. Put it into `compound.yaml` only with `contract.py write --from <drafted contract>`. The script refuses terms that are not sound, leaves every other byte of the file as it was, and creates the file where there is none. A root `contract.yaml` is where the terms used to live, and the script no longer reads one. While one that holds terms is there, every run and every other command that reads the contract refuses. Take its terms as the draft, and delete that file in the same change once `write` has named it under `delete`. `contract.py check` must then call the contract sound. A contract and settings that disagree are both kept, and the stricter one wins; say where. Then, for the README: `contract.py badge --out .github/agents-welcome.svg`, linked to `compound.yaml`; one line that says how to join (install Compound Engineering and run `/afg` here, or point any agent at the `welcome:` block of `compound.yaml`); and the table from `contract.py table`, which is never written by hand. Add one line to the project's agent instructions that says to read the `welcome:` block of `compound.yaml` before outside work. The promises badge is optional, starts empty, and comes from `contract.py promises --out .github`, run again by the owner or their own automation. After the owner approves the contract, `contract.py receipts --file <draft> --public` writes the receipts that are safe to share into `welcome.receipts.json`, beside `compound.yaml`, and prints that file's name. `<draft>` is the draft that `references/record.md` describes. The file it writes lands with the contract. Land these as the settings are landed, with the user's approval.
 
 ## Schedule
 

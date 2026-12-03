@@ -1,6 +1,6 @@
 # Work locked to a map
 
-A map is a file on the default branch that lists the repository's areas and the gaps its owner wants closed. A kind in `contract.yaml` that carries `fits: <path>` welcomes one thing: a change that closes one open gap of that map. That holds for this repository's own runs and for every contributor. A kind without `fits` is not affected by anything here.
+A map is a file on the default branch that lists the repository's areas and the gaps its owner wants closed. A kind of the contract (`welcome:` in `compound.yaml`) that carries `fits: <path>` welcomes one thing: a change that closes one open gap of that map. That holds for this repository's own runs and for every contributor. A kind without `fits` is not affected by anything here.
 
 ## The file
 
@@ -38,7 +38,7 @@ A change of a fitting kind takes one open gap and closes that gap's row itself, 
 - `landed`, when the change holds the work. The result names the pull request (`#57`) once it has a number, in a commit pushed before the work is adopted. Where no pull request exists when the row is written, as on the `direct` route or on a branch a person opens later, the result says `this change`: a commit cannot hold its own hash, and blame on the row names it.
 - `tried`, when the attempt did not work. The change is that row alone, and its result says what was learned in a line the next person can act on. It is a change of its kind like any other, so where the kind's terms ask for what a failed attempt cannot show, it waits for the owner.
 
-The row keeps its id, its wording, its area and its place. The same change may move the gap's area forward, from `not explored` to `partly` to `explored`, and rewrite that area's note. The pull request is titled `[<kind>] <gap id> <what changed>`.
+The row keeps its id, its wording, its area and its place. The same change may move the gap's area forward, from `not explored` to `partly` to `explored`, and rewrite that area's note. The pull request is titled `[<kind>] <gap id> <what changed>`. Where the repository requires another form of title, the title keeps the gap's id and the kind stands alone on the first line of the body.
 
 The kind's own rule in `policy` says this, so it is confirmed at the exact commit with the kind's other terms.
 
