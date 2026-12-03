@@ -31,6 +31,7 @@ except ImportError:
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
 import usage  # noqa: E402
 
@@ -204,10 +205,10 @@ def given(path):
     return held
 
 
-def rows(path, since):
+def rows(path):
     try:
         with open(os.path.join(os.path.dirname(allowance(path)), "ledger.jsonl"), encoding="utf-8") as f:
-            return [r for r in map(json.loads, f) if parsed(r["at"]) >= since]
+            return list(map(json.loads, f))
     except FileNotFoundError:
         return []
 
@@ -359,9 +360,14 @@ def close(c, why):
     try:
         c.setdefault("spent", None)
         measure(c)
-        since = rows(c["path"], parsed(c["granted_at"]))
-        c["landed"] = len({r.get("merge_sha") for r in since if r["event"] == "land"})
+        history = rows(c["path"])
+        start = parsed(c["granted_at"])
+        since = [r for r in history if parsed(r["at"]) >= start]
+        c["landed"] = len({r.get("merge_sha") for r in counted_landings(history, since, c["path"])})
         c["parked"] = len({r["item"] for r in since if r["event"] == "park"})
+    except (Failure, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        c["unread"] = str(e)[:200]
+    try:
         held = given(c["path"])
         if held and held.get("claim") == c["id"]:
             # A run by hand is not held to a schedule's grant.

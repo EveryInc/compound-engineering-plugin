@@ -291,12 +291,45 @@ test("clean removes the branch a landed merge joined, and nobody's work on the t
   w.git(w.repo, "worktree", "add", "-q", "--detach", join, "origin/main")
   w.git(join, "merge", "-q", "--no-ff", "-m", "Merge work", "work")
   const sha = w.git(join, "rev-parse", "HEAD")
+  const source = w.git(work, "rev-parse", "HEAD")
+  expect(w.run(["adopt", "--token", w.token, "--job", job, "--sha", source]).code).toBe(0)
+  // A failed push of the source left an intent, but did not move the default branch.
+  appendFileSync(store(w), JSON.stringify({ event: "land-intent", at: ago(0), sha: source, head: source, base: w.git(work, "rev-parse", "HEAD^"), motion: "stack" }) + "\n")
   w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha])
   w.run(["test", "--token", w.token, "--sha", sha])
   w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha))
   expect(w.run(["direct", "--token", w.token, "--sha", sha, "--job", job]).json.landed).toBe(sha)
+  const recorded = readFileSync(store(w), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+  expect(recorded.filter((r) => r.event === "land")).toMatchObject([{ sha, by: "script" }])
+  // Old ledgers recorded both adoptions as landings, sometimes with the source first.
+  const legacy = { event: "land", at: ago(0), sha: source, head: source, merge_sha: source, motion: "stack", by: "person" }
+  const merge = recorded.findIndex((r) => r.event === "land")
+  recorded.splice(merge, 0, legacy)
+  writeFileSync(store(w), recorded.map((r) => JSON.stringify(r)).join("\n") + "\n")
+  expect(w.run(["digest", "--full"]).json.land).toMatchObject([{ sha, by: "script" }])
   expect(w.run(["clean", "--token", w.token]).json.removed.sort()).toEqual([join, work, "refs/heads/work"].sort())
+  // Before the ledger stored joined branches, only the commit graph identified the source.
+  for (const r of recorded) delete r.joined
+  legacy.by = "script"
+  writeFileSync(store(w), recorded.map((r) => JSON.stringify(r)).join("\n") + "\n")
+  expect(w.run(["digest", "--full"]).json.land).toMatchObject([{ sha, by: "script" }])
   expect(w.git(w.repo, "branch", "--format=%(refname:short)").split("\n").sort()).toEqual(["main", "theirs"])
+
+  const shallow = path.join(w.root, "shallow")
+  w.git(w.root, "clone", "-q", "--no-local", "--depth=1", path.join(w.root, "origin.git"), shallow)
+  const ledger = readFileSync(store(w), "utf8")
+  w.repo = shallow
+  w.git(shallow, "remote", "set-url", "origin", "https://github.com/o/r.git")
+  w.write(".context/compound-engineering/afg/ledger.jsonl", ledger)
+  expect(w.run(["digest", "--full"]).json.land).toMatchObject([{ sha, by: "script" }])
+  const old = recorded.map((r) => ({ ...r, at: ago(72) }))
+  // Both historical commit objects can be missing from another clone.
+  const other = new World(HANDS_OFF.replace("hands-off", "balanced"))
+  const rejection = { event: "rejected", at: ago(48), pr: 9, motion: "stack" }
+  const pr = { event: "land", at: ago(0), motion: "stack", pr: 8, merge_sha: other.head(), by: "person" }
+  other.write(".context/compound-engineering/afg/ledger.jsonl", [...old, rejection, pr].map((r) => JSON.stringify(r)).join("\n") + "\n")
+  expect(other.run(["digest", "--hours", "24", "--full"]).json.land).toEqual([pr])
+  expect(other.run(["policy"]).json.levels?.stack).toBe("babysit")
 })
 
 test("a merge that joins the default branch's tip does not claim what sits on it", () => {

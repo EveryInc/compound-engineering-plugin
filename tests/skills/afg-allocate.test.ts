@@ -87,6 +87,38 @@ describe("next", () => {
     expect(go("next").repositories[w.repo]).toBe("nothing-left")
   })
 
+  test("a finished grant releases its own allowance even if its ledger is unreadable", () => {
+    const { go, file } = setup(PLAIN)
+    const { grant } = go("next")
+    const at = new Date().toISOString()
+    const rows = [
+      { event: "adopt", job: "x", sha: "source" }, { event: "adopt", job: "x", sha: "merge", joined: true },
+      { event: "land", sha: "source", by: "person" }, { event: "land", sha: "merge", by: "script" },
+    ]
+    writeFileSync(path.join(path.dirname(file), "ledger.jsonl"), rows.map((r) => JSON.stringify({ at, ...r })).join("\n") + "\n")
+    expect(go("finish", "--claim", grant.id, "--why", "done").report.unread).toBeTruthy()
+    expect(existsSync(file)).toBe(false)
+  })
+
+  test("a timed-out ownership lookup closes the grant and preserves its allowance", () => {
+    const { w, go, file } = setup(PLAIN)
+    const { grant } = go("next")
+    const probe = `
+import subprocess, sys
+from unittest.mock import patch
+import allocate
+with patch.object(allocate, "given", side_effect=subprocess.TimeoutExpired("git", 1)):
+    sys.exit(allocate.main())
+`
+    const result = spawnSync("python3", ["-B", "-c", probe, "finish", "--claim", grant.id, "--why", "done"], {
+      cwd: path.dirname(ALLOCATE), env: w.env, encoding: "utf8",
+    })
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout).report.unread).toContain("timed out")
+    expect(JSON.parse(readFileSync(file, "utf8")).claim).toBe(grant.id)
+    expect(go("finish", "--claim", grant.id, "--why", "done").finished).toBe(false)
+  })
+
   test("only the kinds that were granted may start, and none once the tokens are spent", () => {
     const { w, go } = setup((x) => PLAIN(x, "", "[bugs]"))
     go("next")

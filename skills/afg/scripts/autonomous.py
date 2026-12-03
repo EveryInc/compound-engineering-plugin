@@ -979,20 +979,75 @@ def jobs_left(policy, rows):
     return max(0, policy["autonomous_jobs_per_hour"] - used)
 
 
+def joined_work(rows, merges, subjects, cwd=None):
+    """Adopted source commits included in the same job's confirmed direct merge."""
+    adoptions = {r["sha"]: r for r in rows if r["event"] == "adopt" and r.get("sha")}
+    relevant_jobs = {adoptions[sha]["job"] for sha in subjects & adoptions.keys()}
+    jobs = {}
+    for sha in (subjects | merges) & adoptions.keys():
+        adoption = adoptions[sha]
+        jobs.setdefault(adoption["job"], set()).add(sha)
+    included, unreadable = set(), set()
+    for sha in merges & adoptions.keys():
+        adoption = adoptions[sha]
+        same_job = jobs[adoption["job"]]
+        if adoption["job"] not in relevant_jobs or len(same_job) < 2:
+            continue
+        joined = adoption.get("joined")
+        if joined is None:
+            # Early ledgers predate joined. The commit header also works in a shallow clone.
+            obj = git("cat-file", "commit", sha, cwd=cwd, check=False)
+            if obj.returncode:
+                unreadable.add(sha)
+                continue
+            header = obj.stdout.partition("\n\n")[0]
+            parents = [line[7:] for line in header.splitlines() if line.startswith("parent ")]
+            joined = parents[1:]
+        elif not isinstance(joined, dict):
+            raise Failure("ledger contains unreadable joined commits")
+        included.update(same_job.intersection(joined))
+    # A shallow clone can prove inclusion from the merge even when its source object is absent.
+    if unreadable - included:
+        raise Failure("cannot verify historical direct landings: missing commit " + min(unreadable - included))
+    return included & subjects
+
+
+def counted_landings(rows, selected, cwd=None):
+    lands = [r for r in selected if r["event"] == "land"]
+    merges = {r["sha"] for r in rows if r["event"] == "land" and r.get("sha") and r.get("by") == "script"}
+    # Older ledgers also credited the adopted source, under either attribution.
+    included = joined_work(rows, merges, {r["sha"] for r in lands if r.get("sha")}, cwd)
+    return [r for r in lands if r.get("sha") not in included]
+
+
 def landed_count(repo, rows, motion):
     """Clean landings in this motion since its last revert or rejected PR."""
     lands = [r for r in rows if r["event"] == "land" and r.get("motion") == motion]
     resets = [parse_iso(r["at"]) for r in rows if r["event"] == "rejected" and r.get("motion") == motion]
+    last = max(resets, default=None)
     ours = {r.get("merge_sha") for r in lands}
     numbers = {r["pr"] for r in lands if r.get("pr")}
+    merges = {r["sha"] for r in lands if r.get("sha") and r.get("by") == "script"}
     log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01", repo.tip()).stdout
+    possible = []
     for entry in filter(None, (e.strip("\n") for e in log.split("\x01"))):
         when, _, body = entry.partition("\x00")
-        if ours & set(re.findall(r"This reverts commit ([0-9a-f]{40})", body)) \
-                or numbers & {int(n) for n in re.findall(r"[Rr]everts? (?:[\w.-]+/[\w.-]+)?#(\d+)", body)}:
-            resets.append(parse_iso(when))
-    last = max(resets, default=None)
-    return sum(1 for r in lands if last is None or parse_iso(r["at"]) > last)
+        at = parse_iso(when)
+        if last and at <= last:
+            continue
+        commits = set(re.findall(r"This reverts commit ([0-9a-f]{40})", body))
+        if ours & commits or numbers & {int(n) for n in re.findall(r"[Rr]everts? (?:[\w.-]+/[\w.-]+)?#(\d+)", body)}:
+            last = at
+        elif commits:
+            possible.append((at, commits))
+    # Only a later revert of a joined source can move the known reset forward.
+    for at, commits in sorted(possible, key=lambda r: r[0], reverse=True):
+        if last and at <= last:
+            break
+        if joined_work(rows, merges, commits):
+            last = at
+            break
+    return len(counted_landings(rows, (r for r in lands if last is None or parse_iso(r["at"]) > last)))
 
 
 # --- GitHub facts ------------------------------------------------------------
@@ -1621,13 +1676,20 @@ def settle(repo, rows):
     closed = {r["item"] for r in rows if r["event"] == "close"}
     recorded = {r["pr"] for r in rows if r["event"] == "adopt" and r.get("pr") and f"pr:{r['pr']}" not in closed}
     tip = repo.tip(fresh=True)
-    for sha in {r["sha"] for r in rows if r["event"] in ("land-intent", "adopt") and r.get("sha")}:
-        intent = next((r for r in reversed(rows) if r["event"] == "land-intent" and r.get("sha") == sha), None)
-        job = job_of(rows, next((r["job"] for r in rows if r["event"] == "adopt" and r.get("sha") == sha), None))
-        motion, by = (intent["motion"], "script") if intent else ((job or {}).get("motion"), "person")
-        if not any(r["event"] == "land" and r.get("merge_sha") == sha for r in rows) \
-                and git("merge-base", "--is-ancestor", sha, tip, check=False).returncode == 0:
-            append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha)
+    intents = {r["sha"]: r for r in rows if r["event"] == "land-intent" and r.get("sha")}
+    landed = {r.get("merge_sha") for r in rows if r["event"] == "land"}
+    confirmed = {r["sha"] for r in rows if r["event"] == "land" and r.get("sha") and r.get("by") == "script"}
+    adoptions = {r["sha"]: r for r in rows if r["event"] == "adopt" and r.get("sha")}
+    reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed
+               if git("merge-base", "--is-ancestor", sha, tip, check=False).returncode == 0}
+    included = joined_work(rows, confirmed | (reached & intents.keys()), reached)
+    for sha in reached - included:
+        if sha in intents:
+            motion, by = intents[sha]["motion"], "script"
+        else:
+            job = job_of(rows, adoptions[sha]["job"]) or {}
+            motion, by = job.get("motion"), "person"
+        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha)
     for number, h in heads.items():
         if (number, h["head"]) in ended:
             continue
@@ -3012,7 +3074,9 @@ def cmd_decisions(a, repo):
 
 def cmd_digest(a, repo):
     cutoff = now() - timedelta(hours=a.hours)
-    rows = [r for r in ledger(repo) if parse_iso(r["at"]) > cutoff]
+    history = ledger(repo)
+    rows = [r for r in history if parse_iso(r["at"]) > cutoff]
+    lands = counted_landings(history, rows)
 
     def brief(r, *names):
         return {k: r[k] for k in names if k in r}
@@ -3025,7 +3089,7 @@ def cmd_digest(a, repo):
 
     out = {k: of(k) for k in ("rejected", "close", "update", "answer", "drop")}
     # A few facts each, because every landing is printed, with the start of the hash, which `drop --landed` takes.
-    out["land"] = of("land") if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in of("land")]
+    out["land"] = lands if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in lands]
     # Ledgers from before the hash hold a run's token, which lets whoever reads it act as that run.
     out["run"] = [brief(r, "at", "reclaimed", "under_allowance") for r in of("run")]
     out["job"] = [brief(r, "at", "job", "motion", "what", "origin") for r in of("job")]
