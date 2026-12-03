@@ -659,6 +659,33 @@ describe("private quotes", () => {
     expect(out.json).toMatchObject({ sound: true, found: [{ private: true }] })
   })
 
+  // Each file is judged by the repository it sits in, wherever the command runs.
+  const nowhere = () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-record-away-")))
+    records.push(dir)
+    return dir
+  }
+  test.each([
+    ["the receipts file, run from another repository", () => record().dir, "notes/draft.receipts.json", SAVED],
+    ["the receipts file, run from no repository", nowhere, "notes/draft.receipts.json", SAVED],
+    ["the saved source, run from another repository", () => record().dir, DRAFT, "notes/chat.txt"],
+  ] as [string, () => string, string, string][])("a private quote is refused where a second repository could track %s", (_n, from, file, saved) => {
+    const r = record()
+    r.write(saved, CHAT)
+    r.write(file, JSON.stringify(draft([design({ receipts: [heard({ source: path.join(r.dir, saved) })] })])))
+    const p = spawnSync("python3", [CONTRACT, "receipts", "--file", path.join(r.dir, file)], { cwd: from(), env: GIT_ENV, encoding: "utf8" })
+    expect(p.status).toBe(1)
+    expect(JSON.parse(p.stdout).problems).toEqual([{ term: "work.design", problem: "private-quote-exposed", detail: expect.stringContaining("notes/") }])
+  })
+
+  test("a file another repository tracks is that repository's own, and its words stay private", () => {
+    const r = record()
+    const theirs = path.join(record().dir, "AGENTS.md")
+    const out = verify(r, draft([term({ receipts: [said(PROOF, { source: theirs })] })]), ["--public"])
+    expect(out.json).toMatchObject({ sound: true, found: [{ source: theirs, private: true }] })
+    expect(readFileSync(path.join(r.dir, "contract.receipts.json"), "utf8")).not.toContain("before the fix")
+  })
+
   test("a repository git cannot read is not taken for no repository", () => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-record-broken-")))
     records.push(dir)

@@ -552,31 +552,33 @@ def _day(text):
         return False
 
 
-def _work_tree():
-    """The work tree this runs in, or "" outside any. A repository git cannot read is not taken for none."""
-    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True)
+def _work_tree(folder):
+    """The work tree a folder is in, or "" when it is in none. A repository git cannot read is not taken for none."""
+    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True)
     if p.returncode == 0 and p.stdout.strip():
         return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
-    here = os.path.realpath(os.getcwd())
+    here = os.path.realpath(folder)
     while True:
         if os.path.lexists(os.path.join(here, ".git")):
-            raise Unsound(f"git cannot say what it tracks here: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
+            raise Unsound(f"git cannot say what it tracks in {here}: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
         if os.path.dirname(here) == here:
             return ""
         here = os.path.dirname(here)
 
 
-def _held(top, path):
-    """How git holds a path: tracked, ignored, loose (a commit could take it), or outside the work tree."""
+def _held(here, path):
+    """How git holds a path, asked of the repository the path is in: tracked (in the work tree this runs in),
+    elsewhere (tracked in another), ignored, loose (a commit could take it), or outside every work tree."""
     real = os.path.realpath(path)
-    try:
-        if not top or os.path.commonpath([real, top]) != top:
-            return "outside"
-    except ValueError:
+    folder = os.path.dirname(real)
+    while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+        folder = os.path.dirname(folder)
+    top = _work_tree(folder)
+    if not top:
         return "outside"
     git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
     if git("ls-files", "--error-unmatch") == 0:
-        return "tracked"
+        return "tracked" if top == here else "elsewhere"
     # Anything but a plain yes, a failed probe included, is a file a commit could take.
     return "ignored" if git("check-ignore", "-q") == 0 else "loose"
 
@@ -610,11 +612,11 @@ def receipts(path, contract=None):
     text = lambda x, key: x[key] if isinstance(x.get(key), str) and x[key].strip() else ""
     flag = lambda term, problem, detail: bad.append({"term": term, "problem": problem, "detail": detail})
     undated = lambda x: f"answered {x['answered']!r} is not a day written YYYY-MM-DD"
-    top = _work_tree()
+    here = _work_tree(os.getcwd())
 
     def hold(x):
         if x not in held:
-            held[x] = _held(top, x)
+            held[x] = _held(here, x)
         return held[x]
 
     def entry(x, keys):
@@ -638,7 +640,9 @@ def receipts(path, contract=None):
             return flag(name, "missing-field", f"{under}: {', '.join(missing)}")
         private = r["private"] is not False if "private" in r else hold(r["source"]) != "tracked"
         if private:
-            open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in ("ignored", "outside")]
+            # The draft is this run's own file. A source another repository already tracks is that repository's own.
+            safe = {r["source"]: ("ignored", "outside", "elsewhere"), path: ("ignored", "outside")}
+            open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in safe[x]]
             if open_to_git:
                 flag(name, "private-quote-exposed", f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them")
         if not _day(r["when"]):
