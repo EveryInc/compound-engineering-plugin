@@ -36,7 +36,7 @@ Starting a `climb` or `create` job takes one sentence that names what the run do
 
 - R1. A job in `climb` or `create` starts only when it carries one sentence that names both outcomes, of the form "if this comes out X we do Y, otherwise Z". Without it `job` denies with the reason `decision-missing`, as JSON, exit 1.
 - R2. The sentence is recorded on the job's ledger entry.
-- R3. `digest` prints each job's sentence beside the job's outcome.
+- R3. `digest` prints the sentence of each job that carries one beside that job's outcome.
 - R4. `main-red`, `bugs`, `security`, `backlog`, `stack` and `tend` start exactly as before, with or without a sentence.
 
 **Follow-up limit**
@@ -83,8 +83,8 @@ Considered and not built:
 - KTD3. **Two jobs have the same target when they carry the same `idea:<slug>` origin.** That is the only identity for self-chosen work the ledger holds. The job that first led to an idea carries `internal` and nothing links it to the idea, so it is not counted: an idea gets its first attempt plus two follow-ups before the limit can apply. One function maps a job row to its target.
 - KTD4. **"In a row" is counted over the motion's own job rows, in ledger order.** The chain is the run of most recent jobs of that motion that share the origin. A job of the same motion on anything else ends it, and so does an owner's `answer` on the idea (R5), because an answer settles an item everywhere else in the ledger. Jobs of other motions are ignored. Every started job counts, whatever became of it.
 - KTD5. **An untried target is a currently parked idea, other than the refused one, that the run parked for itself and no job has ever named as its origin.** "For itself" has the meaning `drop` already uses: `needs: later` and never a question for the owner. An idea still waiting on its `--until` is left out, since the run cannot take it up now.
-- KTD6. **The denial is yielded by `job_denials` beside the other idea-origin checks and recorded by `start_job` under the lock.** `job_denials` keeps recording nothing. The busy pre-check, which by contract neither records nor renews the lease, leaves this denial out and answers `machine-busy`; the refusal then arrives, recorded, on the locked path. So every `follow-up-limit` answer has its `park` row. The row carries the chain's job ids, and a repeat refusal of the same chain appends nothing, so one chain leaves one record and its `tried` text never quotes an earlier refusal.
-- KTD7. **A job's outcome in `digest` is derived from the whole ledger, not the window.** In order of precedence: `landed`, `rejected`, `ended` with the `job-end` reason, `in flight` once work is adopted, else `started`. The same derivation supplies "what the jobs learned" for KTD6, joined with the `tried` text of any `park` rows for the idea since the chain began.
+- KTD6. **The denial is yielded by `job_denials` after the other idea-origin checks and `job-unfinished`, and recorded by `start_job` under the lock.** A job on the idea whose PR is still to come keeps its existing answer, so nothing is parked while it is unfinished. `job_denials` keeps recording nothing. The busy pre-check, which by contract neither records nor renews the lease, leaves this denial out and answers `machine-busy`; the refusal then arrives, recorded, on the locked path. So every `follow-up-limit` answer has its `park` row. The row carries the chain's job ids, and a repeat refusal with the same jobs and nothing new to say about them appends nothing. A refusal made while the second job was still going is therefore told again once that job has ended. The `tried` text never quotes an earlier refusal.
+- KTD7. **A job's outcome in `digest` is derived from the whole ledger, not the window, and shown only where a sentence is.** In order of precedence: `landed`, `rejected`, `ended` with the `job-end` reason, `in flight` once work is adopted, else `started`. The same derivation supplies "what the jobs learned" for KTD6, joined with the `tried` text of any `park` rows for the idea since the chain began.
 
 ### Assumptions
 
@@ -94,7 +94,7 @@ No person was available, so each of these is a choice made without confirmation.
 - The shape check is English ("if ... otherwise ..."), matching the form the request quotes.
 - The limit applies to `climb` and `create` only, the two motions the request names for the sentence.
 - An untried idea counts whichever motion would take it up (see Scope Boundaries).
-- `digest` gives every job row an `outcome`, not only the rows that carry a sentence.
+- `digest` gives an `outcome` only to the job rows that carry a sentence. Giving one to every job pushed a busy day's digest past the size the existing digest test holds it to, and the other motions are to read as before.
 - The refused idea's `park` row uses `why: follow-up-limit`, `needs: later`, a `recommend` that names the untried ideas, and `tried` for what the jobs learned.
 
 ### Sources and Research
@@ -130,12 +130,12 @@ No person was available, so each of these is a choice made without confirmation.
 - **Requirements:** R3.
 - **Dependencies:** U1.
 - **Files:** `skills/afg/scripts/autonomous.py`, `tests/skills/afg-decision.test.ts`.
-- **Approach:** one helper derives a job's outcome per KTD7; `cmd_digest` adds `decision` and the outcome to each job entry. Long text is cut by the existing `clip` unless `--full`.
+- **Approach:** one helper derives a job's outcome per KTD7; `cmd_digest` adds `decision` and the outcome to each job entry that carries a sentence, and prints every other job as before. Long text is cut by the existing `clip` unless `--full`.
 - **Patterns to follow:** `brief` and `clip` in `cmd_digest`; `job_landed`.
 - **Test scenarios:**
   - A job with a sentence that was ended with `job-end` shows the sentence, `outcome: ended` and the reason.
   - A job whose adopted work landed shows `landed`; one whose PR was closed shows `rejected`; one adopted and not settled shows `in flight`; one only started shows `started`.
-  - A job whose `job-end` fell outside the digest window still shows `ended`.
+  - A job that stated no decision prints with the fields it always had, and another job's landing is not counted as this one's.
   - The busy-day digest test still holds its size bound and its `left_out` counts.
 - **Verification:** `digest` output for a ledger with one job of each outcome matches the scenarios.
 
@@ -157,6 +157,8 @@ No person was available, so each of these is a choice made without confirmation.
   - An owner's `answer` on `idea:a` after the two jobs: the next job starts.
   - Two `stack` jobs on `idea:a` and a third: it starts, since the limit covers `climb` and `create` only.
   - Asking again after a refusal denies again and appends no second `park` row.
+  - A third job asked while the second job's PR is still to come answers `job-unfinished` and parks nothing.
+  - A refusal made while the second job was still going is parked again, with how that job ended, when the job is asked for after it ended.
   - On a busy machine without `--wait`, the answer is `machine-busy`, the ledger is unchanged and the lease is not renewed.
   - After the refusal, `observe` lists `idea:a` under `parked_other` with the new row.
 - **Verification:** every scenario passes, and `tests/skills/afg-work.test.ts` still passes its busy-machine cases.
