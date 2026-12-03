@@ -392,6 +392,23 @@ describe("merge gate", () => {
     expect(w.run(["test", "--token", w.token, "--pr", "9"]).json.reasons).toEqual(["no-check-applies"])
   })
 
+  test("a clean retry rebuilds the prerequisites of the failing check", () => {
+    const check = "test -f prepared && (test -f ../flag || { touch ../flag; false; })"
+    const w = new World(HANDS_OFF.replace("  - { run: true }\n", `  - { run: "touch prepared" }\n  - { run: "${check}" }\n`)).begin()
+    w.pr(7, { "app.rb": "two\n" })
+    const result = w.run(["test", "--token", w.token, "--pr", "7"]).json
+    expect(result).toMatchObject({ ok: true, flaky: [check] })
+  })
+
+  test("failed retry preparation still records the failing check", () => {
+    const w = new World(HANDS_OFF.replace("run: true", "run: 'touch $(git rev-parse --git-path index.lock) && exit 3'")).begin()
+    w.pr(7, { "app.rb": "two\n" })
+    const result = w.run(["test", "--token", w.token, "--pr", "7"]).json
+    expect(result).toMatchObject({ ok: false, exit: 3, ran: [{ attempts: 1 }] })
+    expect(w.gate().reasons).toContain("test-failed")
+    expect(readFileSync(result.log, "utf8")).toContain("Could not prepare check retry")
+  })
+
   test("every check runs, and one that passes on a retry is named", () => {
     const flag = "test -f ../flag || { touch ../flag; false; }"
     const w = new World(HANDS_OFF.replace("  - { run: true }\n", `  - { run: "exit 3" }\n  - { run: "${flag}" }\n`)).begin()

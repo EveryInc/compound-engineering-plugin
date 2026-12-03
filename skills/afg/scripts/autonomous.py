@@ -2352,16 +2352,29 @@ def cmd_test(a, repo):
             print(f"log: {log}", file=sys.stderr, flush=True)
             with open(log, "wb") as out:
                 deadline = now() + timedelta(seconds=a.timeout)
-                code, failed_at = 0, None
-                for command in commands:
-                    # Every check runs, so one failure never hides another. A failure is tried once more and recorded.
-                    for attempt in (1, 2):
-                        calm = now() + timedelta(seconds=600)
-                        while attempt == 2 and not machine_calm() and now() < min(calm, deadline):
-                            # The one retry is not spent on a machine that may be the cause.
+                first = []
+                for attempt in (1, 2):
+                    if attempt == 2:
+                        calm = min(deadline, now() + timedelta(seconds=600))
+                        while not machine_calm() and now() < calm:
                             time.sleep(5)
-                        for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]) if attempt == 2 else ():
-                            subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree, env=env, capture_output=True)
+                        if now() >= deadline:
+                            break
+                        # Earlier checks may install dependencies used by later ones.
+                        # Recreate the entire ordered sequence after cleaning the tree.
+                        for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
+                            result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
+                                                    env=env, capture_output=True, text=True)
+                            if result.returncode:
+                                out.write(f"Could not prepare check retry: {result.stderr.strip()}\n".encode())
+                                break
+                        if result.returncode:
+                            # Keep the failed first pass as the latest receipt for this head.
+                            break
+                    ran = []
+                    code, failed_at = 0, None
+                    for command in commands:
+                        start = out.tell()
                         out.write(f"\n$ {command}  (attempt {attempt})\n".encode())
                         out.flush()
                         proc = subprocess.Popen(command, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=out,
@@ -2373,18 +2386,21 @@ def cmd_test(a, repo):
                         kill_group(proc)
                         if one == 0 and not still_at(tree, head):
                             one = "changed-the-tree"
-                        if one in (0, "timeout", "changed-the-tree"):
-                            break
-                    ran.append({"run": command, "exit": one, "attempts": attempt, "load": load_now()})
-                    out.seek(0, os.SEEK_END)
-                    if one != 0 and failed_at is None:
-                        # What failed first is what the caller needs to see.
-                        failed_at = out.tell()
-                    if one != 0 and code == 0:
-                        code = one
-            with open(log, "rb") as f:
-                f.seek(max(0, (failed_at or 0) - 3000))
-                tail = f.read(3000 if failed_at is None else min(3000, failed_at)).decode("utf-8", "replace")
+                        ran.append({"run": command, "exit": one, "attempts": attempt, "load": load_now()})
+                        out.seek(0, os.SEEK_END)
+                        if one != 0 and code == 0:
+                            code, failed_at = one, (start, out.tell())
+                    if attempt == 1:
+                        first = ran
+                    if code == 0 or any(r["exit"] in ("timeout", "changed-the-tree") for r in ran):
+                        break
+                flaky = [r["run"] for original, r in zip(first, ran) if original["exit"] != 0 and r["exit"] == 0]
+            tail = ""
+            if failed_at:
+                start, end = failed_at
+                with open(log, "rb") as f:
+                    f.seek(max(start, end - 3000))
+                    tail = f.read(min(3000, end - start)).decode("utf-8", "replace")
         finally:
             if proc is not None:
                 kill_group(proc)
@@ -2394,7 +2410,7 @@ def cmd_test(a, repo):
         require_lease(repo, a.token)
         append(repo, "receipt", kind="test", subject=subject, head=head, base=base, ok=code == 0, exit=code,
                checks=checks_id(policy), ran=ran, **ran_for(policy, kinds_of(policy, named, motion)))
-    return emit({"ok": code == 0, "exit": code, "ran": ran, "log": log, "guards": guards_of(facts), "flaky": [x["run"] for x in ran if x["exit"] == 0 and x["attempts"] > 1], "head": head, "base": base, "tail": tail if code != 0 else ""}, 0 if code == 0 else 1)
+    return emit({"ok": code == 0, "exit": code, "ran": ran, "log": log, "guards": guards_of(facts), "flaky": flaky, "head": head, "base": base, "tail": tail if code != 0 else ""}, 0 if code == 0 else 1)
 
 
 def cmd_room(a, repo):
