@@ -129,7 +129,7 @@ TOKEN_HEX = 16
 
 # Changes a human always lands. Matched against old and new paths, lowercased.
 HARD_PATHS = [
-    ("judge", r"^(compound|contract)\.yaml$|^\.github/promises\.svg$"),
+    ("judge", rf"^(?:{re.escape(contract.PATH)}|{re.escape(contract.OLD)})$|^\.github/promises\.svg$"),
     ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|compound-engineering|claude|codex|cursor|agents|vscode|devcontainer)/"),
     ("judge", r"(^|/)(\.gitlab-ci\.ya?ml|\.travis\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|jenkinsfile|appveyor\.yml|\.drone\.yml)$|(^|/)\.githooks/"),
     ("judge", r"(^|/)(karma\.conf\.[^/]+|\.mocharc[^/]*|\.eslintrc[^/]*|phpunit\.xml[^/]*|[^/]*\.workspace\.[^/]+|jest\.setup\.[^/]+|tsconfig[^/]*\.json|turbo\.json|nx\.json|build\.gradle[^/]*|\.swcrc|biome\.jsonc?)$"),
@@ -534,11 +534,13 @@ def load_policy(repo):
         # Hosted CI that does not run says nothing. Its own failures still count.
         p["autonomous_ci"] = "if-running"
     def at_tip(name):
-        entry = git("ls-tree", "--full-tree", tip, "--", name).stdout.split()
-        if entry and entry[0] not in ("100644", "100755"):
+        if modes.get(name, "100644") not in ("100644", "100755"):
             raise contract.Unsound(f"{name} is a link or a folder")
-        return git("show", f"{tip}:{name}").stdout if entry else None
+        return git("show", f"{tip}:{name}").stdout if name in modes else None
     try:
+        # One listing for both names: {path: mode} of those the tip holds at its root.
+        listed = git("ls-tree", "--full-tree", tip, "--", contract.OLD, contract.PATH).stdout.splitlines()
+        modes = {row.split("\t", 1)[1]: row.split()[0] for row in listed}
         p["contract"] = contract.contract_of(at_tip)
     except (contract.Unsound, UnicodeError) as e:
         # A contract that says something this cannot read permits nothing.
