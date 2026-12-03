@@ -632,24 +632,38 @@ ROUTE_CONTRACTS = {
     "opencode": {"target": "opencode", "harness": "opencode", "intermediaries": [], "default_model": "auto", "restriction_posture": "cooperative"},
     "antigravity": {"target": "antigravity", "harness": "antigravity", "intermediaries": [], "default_model": "gemini-4-argon", "restriction_posture": "cooperative"},
     "pi": {"target": "pi", "harness": "pi", "intermediaries": [], "default_model": "auto", "restriction_posture": "cooperative"},
+    "cursor-model": {"target": None, "harness": "cursor-agent", "intermediaries": ["cursor"], "default_model": None, "restriction_posture": "cooperative"},
 }
 # Cursor's ACP model ids may carry a bracketed preset; route families apply to
 # the id before the bracket.
 CURSOR_MODEL = re.compile(r"([A-Za-z0-9][A-Za-z0-9._:/-]*)(?:\[[A-Za-z0-9._=,:-]*\])?")
 
 
-def route_model_allowed(route: str, model: str) -> bool:
-    if route in {"cursor", "composer", "grok-cursor"}:
+def cursor_model_target(model: str) -> str | None:
+    base = model.split("[", 1)[0]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", base):
+        return None
+    slug = base.lower()
+    if slug in {"composer", "grok", "auto"} or slug.startswith(("composer-", "grok-", "cursor-grok-", "auto-")):
+        return None
+    return "cursor-" + slug
+
+
+def route_model_allowed(route: str, model: str | None) -> bool:
+    if model is None:
+        return False
+    if route == "cursor":
+        return model == "auto"
+    if route == "cursor-model":
+        return CURSOR_MODEL.fullmatch(model) is not None and cursor_model_target(model) is not None
+    if route in {"composer", "grok-cursor"}:
         match = CURSOR_MODEL.fullmatch(model)
         if not match:
             return False
         base = match.group(1)
         if route == "composer":
             return bool(re.fullmatch(r"composer-[A-Za-z0-9._-]+", base))
-        if route == "grok-cursor":
-            return bool(re.fullmatch(r"(?:cursor-)?grok-[A-Za-z0-9._-]+", base))
-        lowered = base.lower()
-        return not (lowered in {"composer", "grok"} or lowered.startswith(("composer-", "grok-", "cursor-grok-")))
+        return bool(re.fullmatch(r"(?:cursor-)?grok-[A-Za-z0-9._-]+", base))
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", model):
         return False
     if route == "codex":
@@ -685,24 +699,29 @@ def fixed_route_contract(binding: dict, egress: dict, word: str = "BLOCKED") -> 
     if not contract:
         allowed = ", ".join(ROUTE_CONTRACTS)
         raise Operational(word, f"unsupported egress route {route!r}; expected one of: {allowed}")
-    if binding.get("target") != contract["target"]:
-        raise Operational(word, "binding target does not match the sanctioned fixed route")
-    intermediaries = egress.get("intermediaries")
-    if intermediaries != contract["intermediaries"]:
-        raise Operational(word, "egress intermediaries do not match the fixed route")
     model = binding.get("model")
     if model is not None and (not isinstance(model, str) or not model):
         raise Operational(word, "binding model must be null or a non-empty string")
     requested_model = model or contract["default_model"]
     if not route_model_allowed(route, requested_model):
+        if route == "cursor":
+            raise Operational(word, "binding model is not compatible with the sanctioned fixed route; re-run with 'cursor-model' for an explicit Cursor model")
         raise Operational(word, "binding model is not compatible with the sanctioned fixed route")
+    target = contract["target"]
+    if route == "cursor-model":
+        target = cursor_model_target(requested_model)
+        requested_model = requested_model.split("[", 1)[0]
+    if binding.get("target") != target:
+        raise Operational(word, "binding target does not match the sanctioned fixed route")
+    if egress.get("intermediaries") != contract["intermediaries"]:
+        raise Operational(word, "egress intermediaries do not match the fixed route")
     restrictions = egress.get("restrictions", [])
     if not isinstance(restrictions, list) or not all(isinstance(item, str) for item in restrictions):
         raise Operational(word, "egress restrictions must be a string list")
     effort = egress.get("effort")
     if effort is not None and (not isinstance(effort, str) or not EFFORT_TOKEN.fullmatch(effort)):
         raise Operational(word, "egress effort must be a short plain token")
-    return contract
+    return {**contract, "target": target, "model_requested": requested_model}
 
 
 def attempt_authorization(
@@ -716,8 +735,6 @@ def attempt_authorization(
     egress = doc.get("egress")
     contract = fixed_route_contract(binding, egress)
     route = egress.get("route")
-    intermediaries = egress.get("intermediaries")
-    model = binding.get("model")
     restrictions = egress.get("restrictions", [])
     authorization = {
         "schema_version": 1,
@@ -728,7 +745,7 @@ def attempt_authorization(
         "target": contract["target"],
         "harness": contract["harness"],
         "intermediaries": list(contract["intermediaries"]),
-        "model_requested": model or contract["default_model"],
+        "model_requested": contract["model_requested"],
         "restriction_posture": contract["restriction_posture"],
         "restrictions": list(restrictions),
         "activity_posture": activity_posture,

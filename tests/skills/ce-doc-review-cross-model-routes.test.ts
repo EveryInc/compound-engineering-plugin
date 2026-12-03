@@ -460,7 +460,8 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
       "utf8",
     )
     expect(ref).toContain("`CROSS_MODEL_PEERS` is an optional egress restriction, not a required approval")
-    expect(ref).toContain("when it is unset or empty, no recipient is filtered and the pass proceeds")
+    expect(ref).toContain("when it is unset or empty, routes other than `cursor-model` are not filtered")
+    expect(ref).toContain("If `CROSS_MODEL_PEERS` is set, even to an empty string, the route requires the literal `cursor-model` token.")
     expect(ref).not.toMatch(/verify every (actual )?recipient against/)
     const skill = readFileSync(path.join(__dirname, "../../skills/ce-doc-review/SKILL.md"), "utf8")
     expect(skill).not.toMatch(/verify every (actual )?recipient against/)
@@ -468,9 +469,10 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
     const twin = readFileSync(path.join(__dirname, "../../skills/ce-code-review/references/cross-model-review.md"), "utf8")
     expect(twin).toContain("`CROSS_MODEL_PEERS` is an optional egress restriction, not a required approval")
     expect(twin).not.toMatch(/verify every (actual )?recipient against/)
-    const retryDisclosure = "Retrying the same resolved route retains its existing sanction and disclosure; changing the route or any recipient requires a new resolution, sanction, and disclosure before dispatch."
-    expect(ref).toContain(retryDisclosure)
-    expect(twin).toContain(retryDisclosure)
+    for (const reference of [ref, twin]) {
+      expect(reference).toContain("Retrying the same resolved route retains its existing sanction and disclosure.")
+      expect(reference).toContain("A changed route or recipient requires fresh resolution, sanction, and disclosure before dispatch.")
+    }
     expect(ref).not.toContain("Any host-owned retry uses a newly resolved and disclosed fixed route")
     expect(twin).not.toContain("A failure may be retried only after resolving, sanctioning, and disclosing a new route")
     expect(ref).not.toContain("fail-closed-by-default")
@@ -1325,5 +1327,160 @@ describe("cross-model-doc-review fixed-recipient dispatch (R15, R16)", () => {
     expect(r.files).not.toContain("adversarial-grok.json")
     expect(r.stderr).toContain("requires Cursor intermediary sanction")
     expect(calls(sb)).toBe(0)
+  })
+})
+describe("named Cursor model review", () => {
+  const model = "gemini-4-neon"
+  const target = "cursor-gemini-4-neon"
+  const preset = "gemini-4-neon[context=300k,reasoning_effort=high]"
+  const override = {
+    CROSS_MODEL_FIXED_ROUTE: "cursor-model",
+    CROSS_MODEL_MODEL_OVERRIDE_TARGET: "cursor-model",
+    CROSS_MODEL_MODEL_OVERRIDE: model,
+  }
+
+  function runCursor(sb: ReturnType<typeof sandbox>, runDir: string, {
+    host = "claude", pin = model, candidate = target, allowlist, lens = "adversarial",
+  }: { host?: string; pin?: string; candidate?: string; allowlist?: string; lens?: string } = {}) {
+    const env: NodeJS.ProcessEnv = { ...sb.env, ...override, CROSS_MODEL_MODEL_OVERRIDE: pin }
+    delete env.CROSS_MODEL_PEERS
+    if (allowlist !== undefined) env.CROSS_MODEL_PEERS = allowlist
+    return run([host, candidate, lens, makeDoc(), "plan", "none", runDir], runDir, env)
+  }
+
+  test.each([
+    ["literal token", "cursor-model", true],
+    ["unset", undefined, true],
+    ["set but empty", "", false],
+    ["default Cursor only", "cursor", false],
+    ["Composer only", "composer", false],
+    ["derived target only", target, false],
+  ])("checks the allowlist with %s", (_label, allowlist, allowed) => {
+    const sb = sandbox(["cursor-agent"])
+    const runDir = makeRunDir()
+    const result = runCursor(sb, runDir, { allowlist })
+    expect(calls(sb)).toBe(allowed ? 1 : 0)
+    if (!allowed) {
+      expect(result.stderr).toContain("'cursor-model' not in CROSS_MODEL_PEERS allowlist")
+      expect(result.files).not.toContain(`adversarial-${target}.json`)
+      return
+    }
+    expect(argv(sb)).toEqual(expect.arrayContaining(["--model", model, "cursor", "mode=ask"]))
+    expect(published(runDir, `adversarial-${target}.json`)).toMatchObject({
+      reviewer: `adversarial-${target}`,
+      cross_model_target: target,
+      cross_model_route: "cursor-model",
+      cross_model_harness: "cursor-agent",
+      model_requested: model,
+      model_actual: "unverified",
+      serving_family: "unknown",
+      independence_verified: false,
+    })
+  })
+
+  test.each([
+    ["matching model on a different family", "claude", preset, "gemini", true],
+    ["matching model on the host family", "gemini", preset, "gemini", false],
+    ["different model in the requested family", "claude", "gemini-4-argon", "unknown", false],
+  ])("normalizes a receipt for a %s", (_label, host, served, family, independent) => {
+    const sb = sandbox(["cursor-agent"], acpStream({ text: review(), meta: { modelId: served } }))
+    const runDir = makeRunDir()
+    const result = runCursor(sb, runDir, { host })
+    expect(published(runDir, `adversarial-${target}.json`)).toMatchObject({
+      model_requested: model,
+      model_actual: served,
+      serving_family: family,
+      independence_verified: independent,
+    })
+    if (served !== preset) expect(result.stderr).toContain(`model mismatch - requested ${model}, adapter reported ${served}`)
+  })
+
+  test("a failed attempt retains its claim and the same route can recover in a fresh directory", () => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = makeRunDir()
+    const retry = makeRunDir()
+    const claim = path.join(dir, `.claim-adversarial-${target}`)
+    const name = `adversarial-${target}.json`
+    mkdirSync(claim)
+    expect(runCursor(sb, dir).stderr).toContain("duplicate target")
+    expect(calls(sb)).toBe(0)
+    expect(runCursor(sb, retry).files).toContain(name)
+    expect(calls(sb)).toBe(1)
+    expect(published(retry, name).cross_model_target).toBe(target)
+    expect(existsSync(claim)).toBe(true)
+    expect(existsSync(path.join(dir, name))).toBe(false)
+  })
+
+  test("a preset spelling claims the same target as the base id and preserves its artifact", () => {
+    const sb = sandbox(["cursor-agent"], acpStream({ text: review(), meta: { modelId: preset } }))
+    const runDir = makeRunDir()
+    runCursor(sb, runDir)
+    const name = `adversarial-${target}.json`
+    const first = published(runDir, name)
+    const duplicate = runCursor(sb, runDir, { pin: preset })
+    expect(duplicate.stderr).toContain(`duplicate target '${target}'`)
+    expect(calls(sb)).toBe(1)
+    expect(published(runDir, name)).toEqual(first)
+
+    const otherTarget = "cursor-gemini-4-argon"
+    const other = runCursor(sb, runDir, { pin: "gemini-4-argon", candidate: otherTarget })
+    expect(other.files).toContain(`adversarial-${otherTarget}.json`)
+    expect(other.files).toContain(name)
+  })
+
+  test("the whole-document sweep can use the same model as an activated lens", () => {
+    const sb = sandbox(["cursor-agent"])
+    const runDir = makeRunDir()
+    runCursor(sb, runDir)
+    const sweep = runCursor(sb, runDir, { lens: "whole-doc" })
+    expect(calls(sb)).toBe(2)
+    expect(sweep.files).toContain(`whole-doc-${target}.json`)
+    expect(sweep.files).toContain(`adversarial-${target}.json`)
+  })
+
+  test("an unadvertised id skips before the prompt and lists available base ids", () => {
+    const sb = sandbox(["cursor-agent", "codex"], path.join(STREAMS, "cursor-model-advertised"))
+    const runDir = makeRunDir()
+    const result = runCursor(sb, runDir, { pin: "not-a-model", candidate: "cursor-not-a-model,codex" })
+    expect(calls(sb)).toBe(1)
+    expect(result.stderr).toContain("transport unavailable (pre-egress, route)")
+    expect(result.stderr).toMatch(/advertised models\): [^\n]*\bgemini-4-neon\b/)
+    expect(result.stderr).not.toMatch(/advertised models\): [^\n]*\[/)
+    expect(result.files.filter((file) => file.endsWith(".json"))).toEqual([])
+  })
+
+  test.each([
+    ["unsafe id", "../gemini-4-neon", target, "cannot map to a safe target"],
+    ["other route's id", "AUTO-smart", target, "use the 'cursor' route"],
+    ["unmatched candidate", model, "cursor-gemini-4-argon", "does not match fixed route"],
+  ])("skips a pin with %s before launch", (_label, pin, candidate, reason) => {
+    const sb = sandbox(["cursor-agent"])
+    const runDir = makeRunDir()
+    const result = runCursor(sb, runDir, { pin, candidate })
+    expect(result.stderr).toContain(reason)
+    expect(calls(sb)).toBe(0)
+  })
+
+  test("plain Cursor still refuses a configured model and names the pin route", () => {
+    const sb = sandbox(["cursor-agent"])
+    const runDir = makeRunDir()
+    const result = run(["claude", "cursor", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+      ...sb.env,
+      CROSS_MODEL_PEERS: "cursor",
+      CROSS_MODEL_MODEL_OVERRIDE_TARGET: "cursor",
+      CROSS_MODEL_MODEL_OVERRIDE: model,
+    })
+    expect(result.stderr).toContain("not compatible with route 'cursor'")
+    expect(result.stderr).toContain("use 'cursor-model'")
+    expect(calls(sb)).toBe(0)
+  })
+
+  test("discovery cannot select a named Cursor model with an installed cursor-agent", () => {
+    expect(resolvePeers("claude", `cursor-model,${target},codex`, ["cursor-agent", "codex"], {
+      CROSS_MODEL_PEERS: "cursor-model,codex",
+      CROSS_MODEL_FIXED_ROUTE: "",
+      CROSS_MODEL_MODEL_OVERRIDE_TARGET: "cursor-model",
+      CROSS_MODEL_MODEL_OVERRIDE: model,
+    })).toBe("codex")
   })
 })

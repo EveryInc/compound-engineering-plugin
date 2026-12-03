@@ -73,8 +73,10 @@ function sandbox(providers: string[], stream = acpStream({ text: pov() })) {
   const root = temp("pov-route-")
   const bin = path.join(root, "bin")
   const home = path.join(root, "home")
+  const project = path.join(root, "project")
   mkdirSync(bin)
   mkdirSync(home)
+  mkdirSync(project)
   for (const [tool, actual] of realTools()) {
     try { symlinkSync(actual, path.join(bin, tool)) } catch { /* shell builtin */ }
   }
@@ -100,9 +102,11 @@ function sandbox(providers: string[], stream = acpStream({ text: pov() })) {
     home,
     logs,
     env: {
-      ...process.env,
       PATH: bin,
       HOME: home,
+      TMPDIR: root,
+      CROSS_MODEL_READ_ROOT: project,
+      CROSS_MODEL_REPO_ROOT: project,
       // Mask any real Codex.app bundle so discovery sees only what the test stages.
       CROSS_MODEL_CODEX_APP_DIRS: temp("pov-nobundle-"),
       ACP_STUB_NPX_STREAM: stream,
@@ -210,6 +214,155 @@ function emit(route: string, env: NodeJS.ProcessEnv = sandbox(PROVIDER_BINS).env
   expect(result.status).toBe(0)
   return result.stdout.trim()
 }
+
+describe("ce-pov pinned Cursor peers", () => {
+  const neon = "gemini-4-neon"
+  const target = `cursor-${neon}`
+
+  function pinnedEnv(sb: Sandbox, model = neon, allow?: string) {
+    return {
+      ...sb.env,
+      CROSS_MODEL_MODEL_OVERRIDE_TARGET: "cursor-model",
+      CROSS_MODEL_MODEL_OVERRIDE: model,
+      ...(allow === undefined ? {} : { CROSS_MODEL_PEERS: allow }),
+    }
+  }
+
+  test.each([
+    ["cursor", false], ["composer", false], ["", false], ["cursor-model", true], [undefined, true],
+  ] as const)("allowlist %p controls pinned Cursor dispatch", (allow, allowed) => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = runDir()
+    const result = run(["claude", "cursor-model", payload(), dir], dir, pinnedEnv(sb, neon, allow))
+    expect(result.code).toBe(0)
+    if (allowed) {
+      expect(calls(sb)).toBe(1)
+      const args = argv(sb)
+      expect(args.slice(args.indexOf("--model"), args.indexOf("--model") + 6))
+        .toEqual(["--model", neon, "cursor", "exec", "--config-option", "mode=ask"])
+      expect(result.files).toContain(`pov-${target}.json`)
+    } else {
+      expect(calls(sb)).toBe(0)
+      expect(result.files).toEqual([])
+      expect(result.stderr).toContain("fixed route 'cursor-model' is not fully sanctioned by CROSS_MODEL_PEERS")
+    }
+  })
+
+  test("a failed attempt retains its claim and the same route can recover in a fresh directory", () => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = runDir()
+    const retry = runDir()
+    const subject = payload()
+    mkdirSync(path.join(dir, `.claim-${target}`))
+    const duplicate = run(["claude", "cursor-model", subject, dir], dir, pinnedEnv(sb))
+    expect(duplicate.stderr).toContain("duplicate target")
+    expect(calls(sb)).toBe(0)
+    run(["claude", "cursor-model", subject, retry], retry, pinnedEnv(sb))
+    expect(calls(sb)).toBe(1)
+    expect(published(retry, target).cross_model_target).toBe(target)
+    expect(existsSync(path.join(dir, `.claim-${target}`))).toBe(true)
+    expect(existsSync(path.join(dir, `pov-${target}.json`))).toBe(false)
+  })
+
+  test("distinct model pins publish distinct targets in a shared round directory", () => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = runDir()
+    const subject = payload()
+    const otherModel = "claude-opus-5-5"
+    run(["codex", "cursor-model", subject, dir], dir, pinnedEnv(sb))
+    const result = run(["codex", "cursor-model", subject, dir], dir, pinnedEnv(sb, otherModel))
+    expect(calls(sb)).toBe(2)
+    expect(result.files.filter((name) => name.endsWith(".json")).sort()).toEqual([
+      `pov-cursor-${otherModel}.json`, `pov-${target}.json`,
+    ])
+    expect(published(dir, target).cross_model_target).toBe(target)
+    expect(published(dir, `cursor-${otherModel}`).model_requested).toBe(otherModel)
+  })
+
+  test("concurrent aliases for the same target admit just one worker", async () => {
+    const dir = runDir()
+    const args = ["bash", SCRIPT, "claude", "cursor-model", payload(), dir]
+    const first = sandbox(["cursor-agent"])
+    const second = sandbox(["cursor-agent"])
+    const one = Bun.spawn(args, { env: pinnedEnv(first), stderr: "pipe" })
+    const two = Bun.spawn(args, { env: pinnedEnv(second, `${neon}[context=300k,reasoning_effort=high]`), stderr: "pipe" })
+    const [firstExit, secondExit, firstLog, secondLog] = await Promise.all([
+      one.exited, two.exited, new Response(one.stderr).text(), new Response(two.stderr).text(),
+    ])
+    expect([firstExit, secondExit]).toEqual([0, 0])
+    expect(`${firstLog}\n${secondLog}`).toContain(`duplicate target ${target} in this run`)
+    expect(calls(first) + calls(second)).toBe(1)
+    expect(argv(calls(first) ? first : second)).toContain(neon)
+    expect(readdirSync(dir)).toContain(`.claim-${target}`)
+    expect(published(dir, target).cross_model_target).toBe(target)
+  })
+
+  test.each([
+    ["", "requires a model id"],
+    ["../gemini-4-neon", "cannot map to a safe target"],
+    ["auto-smart", "use the 'cursor' route"],
+    ["composer-2.5", "use the 'composer' route"],
+    ["grok-4.7", "use the 'grok-cursor' route"],
+  ] as const)("invalid or differently routed pin %s skips before acpx", (model, reason) => {
+    const sb = sandbox(["cursor-agent"])
+    const dir = runDir()
+    const result = run(["claude", "cursor-model", payload(), dir], dir, pinnedEnv(sb, model))
+    expect(result.code).toBe(0)
+    expect(result.stderr).toContain(reason)
+    expect(result.files).toEqual([])
+    expect(calls(sb)).toBe(0)
+  })
+
+  test.each([
+    ["unknown-model", "stub-model-z", "stub-model-a, stub-model-b"],
+    ["cursor-model-advertised", "not-a-model", "gemini-4-neon"],
+  ] as const)("%s labels the pre-egress refusal and lists advertised ids", (fixture, model, advertised) => {
+    const sb = sandbox(["cursor-agent"], path.join(STREAMS, fixture))
+    const dir = runDir()
+    const result = run(["claude", "cursor-model", payload(), dir], dir, pinnedEnv(sb, model))
+    expect(result.code).toBe(0)
+    expect(calls(sb)).toBe(1)
+    expect(result.files.filter((name) => name.endsWith(".json"))).toEqual([])
+    expect(result.stderr).toContain("transport unavailable (pre-egress, route)")
+    expect(result.stderr).toContain("did not advertise that model")
+    const ids = result.stderr.split("\n").find((line) => line.includes("peer skip evidence (advertised models):"))
+    expect(ids).toContain(advertised)
+    expect(ids).not.toContain("[context=")
+  })
+
+  test.each([
+    ["matching receipt", "claude", "gemini-4-neon[context=300k,reasoning_effort=high]", "gemini", true],
+    ["matching host family", "gemini", "gemini-4-neon[context=300k,reasoning_effort=high]", "gemini", false],
+    ["no receipt", "claude", "unverified", "unknown", false],
+    ["mismatched receipt", "claude", "gpt-5.6-sol", "unknown", false],
+  ] as const)("%s determines serving attribution and independence", (scenario, host, actual, family, independent) => {
+    const fixture = actual === "unverified" ? "cursor-model-end-turn" : "cursor-model-receipt-synthetic"
+    const stream = path.join(temp("pov-cursor-stream-"), "s")
+    const captured = readFileSync(path.join(STREAMS, `${fixture}.stdout`), "utf8")
+    // Supply a valid POV in the captured reply while retaining the ACP receipt shape.
+    let stdout = captured.replace('"text":"OK"', `"text":${JSON.stringify(pov())}`)
+    if (scenario === "mismatched receipt") {
+      stdout = stdout.replace('"_meta":{"modelId":"gemini-4-neon[context=300k,reasoning_effort=high]"}',
+        `"_meta":{"modelId":"${actual}"}`)
+    }
+    writeFileSync(`${stream}.stdout`, stdout)
+    const sb = sandbox(["cursor-agent"], stream)
+    const dir = runDir()
+    const result = run([host, "cursor-model", payload(), dir], dir, pinnedEnv(sb))
+    expect(result.code).toBe(0)
+    expect(published(dir, target)).toMatchObject({
+      cross_model_route: "cursor-model",
+      cross_model_harness: "cursor-agent",
+      model_requested: neon,
+      model_actual: actual,
+      serving_family: family,
+      independence_verified: independent,
+    })
+    const warning = `WARNING: model mismatch - requested ${neon}, adapter reported ${actual}`
+    if (scenario === "mismatched receipt") expect(result.stderr).toContain(warning)
+    else expect(result.stderr).not.toContain("WARNING: model mismatch")
+  })
+})
 
 describe("ce-pov cross-model route safety", () => {
   test("a provider-qualified codex model id is accepted; family is still checked", () => {
@@ -534,7 +687,7 @@ describe("ce-pov output gate and receipts", () => {
     run(["claude", "codex", payload(), dir], dir, sb.env)
     const pwd = envLog(sb).match(/^PWD=(.*)$/m)?.[1] ?? ""
     expect(path.basename(pwd)).toStartWith("xmodel-pov-peer-")
-    expect(pwd.startsWith(realpathSync(process.cwd()))).toBe(false)
+    expect(pwd.startsWith(realpathSync(sb.env.CROSS_MODEL_REPO_ROOT!))).toBe(false)
   })
 
   test("an explicitly named peer can run with unknown host family but is not independent", () => {
