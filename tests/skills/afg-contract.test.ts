@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, WELCOME, World } from "../helpers/afg-world"
@@ -54,6 +54,7 @@ const USES = `uses:
   again: { <<: *packs, more: !!str 1 }
 `
 const H3 = TERMS("human looks, 3 days")
+const MOVED = "contract.yaml is no longer read: move its keys under welcome: in compound.yaml, then delete contract.yaml"
 const job = (w: World, motion: string, ...more: string[]) =>
   w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", "--origin", "internal", ...more])
 // What a climb job needs besides its kind: the decision its result changes.
@@ -183,20 +184,19 @@ welcome:
     expect(p.detail).toContain(says)
   })
 
-  test("a link in its place is refused", () => {
+  test.each(["compound.yaml", "contract.yaml"])("a link in the place of %s is refused", (name) => {
     const w = world(null)
     w.write("other.yaml", WELCOME(TERMS()))
-    symlinkSync("other.yaml", path.join(w.repo, "compound.yaml"))
+    symlinkSync("other.yaml", path.join(w.repo, name))
     w.commit("link")
     w.git(w.repo, "push", "-q", "origin", "main")
-    expect(w.run(["policy"]).json).toMatchObject({ reason: "contract-malformed", detail: "compound.yaml is a link or a folder" })
+    expect(w.run(["policy"]).json).toMatchObject({ reason: "contract-malformed", detail: `${name} is a link or a folder` })
   })
 
   test("a contract that cannot be read stops the repository", () => {
     expect(world(TERMS().replace("contract: 1", "contract: 2")).run(["policy"]).json).toMatchObject({ active: false, reason: "contract-malformed" })
   })
 
-  const MOVED = "contract.yaml is no longer read: move its keys under welcome: in compound.yaml, then delete contract.yaml"
   test.each([
     ["alone", { "contract.yaml": TERMS() }],
     ["beside a sound block", { "contract.yaml": TERMS("human looks, 9 days"), "compound.yaml": WELCOME(TERMS()) }],
@@ -500,6 +500,26 @@ print(json.dumps([g, b, contract.promise_badge(g, b)[1]]))`, WELCOME(TERMS()), J
   ])("a title that starts with a bracketed word is the kind, whatever the body says: %s", (_n, title, body) => {
     expect(count([pr({ title, body })]).slice(0, 2)).toEqual([0, 0])
   })
+  test("the search asks GitHub for the body, so a kind named only there is counted", () => {
+    const node = {
+      number: 7, title: "fix(search): match inside words", body: "speed\n\nMatches inside words now.", author: { login: "stranger" }, authorAssociation: "NONE",
+      createdAt: "2026-01-10T00:00:00Z", closedAt: null, mergedAt: null, mergedBy: null, comments: { nodes: [] }, reviews: { nodes: [] }, timelineItems: { nodes: [] },
+    }
+    const r = spawnSync("python3", ["-c", `
+import sys, json, re; sys.path.insert(0, ${JSON.stringify(path.dirname(CONTRACT))}); sys.dont_write_bytecode = True
+import contract; from datetime import datetime, timezone
+node = json.loads(sys.argv[2])
+def gh(*args):
+    # GitHub answers with the fields a query names, and no others.
+    query = next(a for a in args if a.startswith("query="))
+    found = {k: v for k, v in node.items() if re.search(r"\\b" + k + r"\\b", query)}
+    return {"data": {"search": {"issueCount": 1, "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [found]}}}
+contract.gh = gh
+prs = contract.outside("o/r", "2026-01-01")
+print(json.dumps(contract.kept(contract.read(sys.argv[1]), prs, datetime(2026, 1, 20, tzinfo=timezone.utc))))`, WELCOME(TERMS()), JSON.stringify(node)], { env: GIT_ENV, encoding: "utf8" })
+    if (r.status !== 0) throw new Error(r.stderr)
+    expect(JSON.parse(r.stdout)).toEqual([0, 1])
+  })
   test("shows no share until ten are counted, and can look bad", () => {
     expect(count(Array(9).fill(pr(said("2026-01-11T00:00:00Z"))))[2]).toBeNull()
     expect(count([...Array(8).fill(pr(said("2026-01-11T00:00:00Z"))), pr(), pr()])[2]).toBe(80)
@@ -762,6 +782,13 @@ describe("receipts", () => {
     expect(out.code).toBe(uncovered.length ? 1 : 0)
   })
 
+  test("a contract beside terms left in contract.yaml is refused with the words every route uses", () => {
+    const r = record()
+    r.write("compound.yaml", WELCOME(TERMS()))
+    r.write("contract.yaml", TERMS())
+    expect(verify(r, draft([term()]), ["--contract", "compound.yaml"])).toMatchObject({ code: 1, json: { sound: false, error: MOVED } })
+  })
+
   test.each([
     ["not JSON", "receipts: 1", /not JSON/],
     ["another version", draft([term()], { receipts: 2 }), /receipts: 1/],
@@ -957,6 +984,25 @@ describe("writing the terms", () => {
     expect(readFileSync(path.join(out.dir, "compound.yaml")).equals(latin)).toBe(true)
     const r = spawnSync("python3", [CONTRACT, "check"], { cwd: out.dir, env: GIT_ENV, encoding: "utf8" })
     expect(JSON.parse(r.stdout)).toEqual({ sound: false, error: "the file is not plain UTF-8" })
+  })
+
+  test("a link in the file's place is refused, and what it points at is left as it was", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-write-")))
+    records.push(dir)
+    writeFileSync(path.join(dir, "other.yaml"), USES)
+    writeFileSync(path.join(dir, "draft.yaml"), WELCOME(TERMS()))
+    symlinkSync("other.yaml", path.join(dir, "compound.yaml"))
+    const p = spawnSync("python3", [CONTRACT, "write", "--from", "draft.yaml"], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+    expect(p.status).toBe(1)
+    expect(JSON.parse(p.stdout).error).toContain("link or a folder")
+    expect(readFileSync(path.join(dir, "other.yaml"), "utf8")).toBe(USES)
+    expect(lstatSync(path.join(dir, "compound.yaml")).isSymbolicLink()).toBe(true)
+  })
+
+  test("a contract.yaml about something else is not named to delete", () => {
+    const out = put({ "contract.yaml": "openapi: 3\npaths: {}\n" })
+    expect(out).toMatchObject({ code: 0, json: { created: true } })
+    expect(out.json).not.toHaveProperty("delete")
   })
 
   test("terms left in contract.yaml do not stop the write, which names that file to delete", () => {
