@@ -82,9 +82,7 @@ function firstNonNegativeNumber(values, fallback) {
   return fallback
 }
 
-// Drops binary floating-point residue (10.4 - 10 is 0.40000000000000036) from
-// a value a person will read.
-function tidy(value) {
+function withoutFloatResidue(value) {
   return value == null ? null : Number(value.toPrecision(12))
 }
 
@@ -112,14 +110,18 @@ function closedResult(fields) {
     rank_score: 0,
     regressions: [],
     holdout: null,
-    evidence: {
-      spread_measured: false,
-      cleared_spread: null,
-      runs: null,
-      reference_runs: null,
-      confirmed_by: null,
-    },
+    evidence: emptyEvidence(false),
     ...fields,
+  }
+}
+
+function emptyEvidence(spreadMeasured) {
+  return {
+    spread_measured: spreadMeasured,
+    cleared_spread: spreadMeasured ? false : null,
+    runs: null,
+    reference_runs: null,
+    confirmed_by: null,
   }
 }
 
@@ -240,12 +242,6 @@ function ladderCounts(spec) {
   }
 }
 
-// The measurement protocol in force. A spec that sets a mode is read as
-// written. An unset mode takes the protocol recorded with the baseline spread.
-// When that record is being built, an unset mode becomes three paired runs if
-// identical runs differed and one run if they agreed. The paired comparison
-// cannot see a gain from a zero reference, so it is not the default there.
-// Returns null when nothing has decided the protocol yet.
 function resolveProtocol(spec, { recorded, reproducible, zeroBaseline } = {}) {
   const method = spec.comparison?.method
   const mode = spec.stability_mode ?? (spec.ladder?.enabled ? "ladder" : null)
@@ -277,8 +273,6 @@ function resolveProtocol(spec, { recorded, reproducible, zeroBaseline } = {}) {
   return null
 }
 
-// The gain one objective must exceed under the configured comparison, in the
-// metric's own units. Null when a relative comparison has a zero reference.
 function configuredThreshold(comparison, type, baselineValue) {
   const judgeFloor = type === "judge" ? comparison.minimum_improvement : null
   if (comparison.method !== "relative" && comparison.method !== "paired") {
@@ -378,8 +372,6 @@ export function compareObjective({
     verdict = "inconclusive"
   }
 
-  // Identical runs of the unchanged baseline differed by `spread`, so a gain
-  // no larger than that is not evidence. Regressions are judged as before.
   const measuredSpread = finiteNumber(spread)
   const clearedSpread = measuredSpread == null ? null : delta > measuredSpread
   if (verdict === "improved" && clearedSpread === false) verdict = "inconclusive"
@@ -589,7 +581,7 @@ export function spreadRecord(input) {
       type: objective.type,
       value: bundle?.aggregate ?? null,
       runs: samples.length || (bundle?.aggregate != null ? 1 : 0),
-      spread: samples.length >= 2 ? tidy(Math.max(...samples) - Math.min(...samples)) : null,
+      spread: samples.length >= 2 ? withoutFloatResidue(Math.max(...samples) - Math.min(...samples)) : null,
     }
   })
   const runs = measured.length ? Math.min(...measured.map((item) => item.runs)) : 0
@@ -606,7 +598,7 @@ export function spreadRecord(input) {
   const objectives = {}
   for (const item of measured) {
     const threshold =
-      item.value == null ? null : tidy(configuredThreshold(comparison, item.type, item.value))
+      item.value == null ? null : withoutFloatResidue(configuredThreshold(comparison, item.type, item.value))
     objectives[item.name] = {
       runs: item.runs,
       spread: item.spread,
@@ -654,8 +646,6 @@ function runCount(bundles, required, snapshot) {
   )
 }
 
-// Who vouches for a gain: a measurement, a judge whose scores were checked
-// against the person's own labels, or a judge nobody checked.
 function confirmedBy(improved, required, calibration) {
   if (!improved.length) return null
   const judged = improved.some(
@@ -682,11 +672,7 @@ export function decide(input) {
   const ladder = spec.ladder ?? {}
   const ladderEnabled = Boolean(ladder.enabled || spec.stability_mode === "ladder")
   const { exploratoryPairs, confirmationRepeats } = ladderCounts(spec)
-  const closed = (fields) => {
-    const result = closedResult(fields)
-    if (spreadMeasured) Object.assign(result.evidence, { spread_measured: true, cleared_spread: false })
-    return result
-  }
+  const closed = (fields) => closedResult({ ...fields, evidence: emptyEvidence(spreadMeasured) })
 
   if (candidate.smoke_passed === false) {
     return closed({ decision: "degenerate", reason: "smoke test failed" })
@@ -815,7 +801,6 @@ export function decide(input) {
     reason = `violated ${violated.join(", ")}`
   }
 
-  // Once a spread is recorded, a repeat protocol keeps only on its full count.
   if (record && protocol?.mode === "repeat" && decision === "keep" && sampleCount < protocol.repeat_count) {
     decision = "promising"
     nextMeasurement = "confirm"
