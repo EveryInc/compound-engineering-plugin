@@ -34,8 +34,8 @@ Sources: dependency bot PRs first, then outdated direct dependencies and the fra
 
 Improve a number: speed, cost, size, coverage; or make code simpler without changing what it does. Look for what is slow in traces, logs, benchmarks and CI timings before choosing a target. Callee: `ce-optimize mode:return-to-caller <goal, workload and where it is slow>`. For simpler code the callee is `lfg`, asked to simplify one area, chosen for how often it changes and how hard it is to follow; the checks must already cover what it does, and public names stay. On `direct`, either ends as a commit. The `ce-optimize` return decides what happens next:
 
-- `complete` with a confirmed gain: ship its branch as a PR with `ce-commit-push-pr mode:pipeline babysit:off`, adopt it, and land it like any other.
-- `complete` without one: record the target as `idea:<slug>` with what was learned, and choose another target next time.
+- `complete` with `confirmed_gain` and `cleared_spread` both true, and not confirmed by a judge on a single run (`confirmed_by` names a judge while `runs` is 1): ship its branch as a PR with `ce-commit-push-pr mode:pipeline babysit:off`, adopt it, and land it like any other.
+- Any other `complete`: record the target as `idea:<slug>` with what was learned, and choose another target next time. A gain inside the spread between identical runs of the unchanged code, or one that rests on one unrepeated judged run, is not shipped.
 - `blocked`: remove the block when that is in-scope work, such as adding the missing benchmark or behavior check as its own PR. Otherwise park it.
 
 ## create

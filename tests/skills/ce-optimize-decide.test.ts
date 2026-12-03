@@ -2387,6 +2387,15 @@ describe("run-to-run spread pins", () => {
     expect(RETURN_TO_CALLER).toContain("`cleared_spread`, `runs`, `confirmed_by`")
     expect(RETURN_TO_CALLER).toContain("The log's `baseline.spread` record is complete")
   })
+
+  test("the climb motion reads return fields the contract defines", () => {
+    const motions = readFileSync(path.join(SKILL_DIR, "..", "afg", "references", "motions.md"), "utf8")
+    const climb = motions.slice(motions.indexOf("\n## climb"), motions.indexOf("\n## create"))
+    for (const field of ["confirmed_gain", "cleared_spread", "confirmed_by", "runs"]) {
+      expect(climb).toContain(`\`${field}\``)
+      expect(RETURN_TO_CALLER).toContain(`\`${field}\``)
+    }
+  })
 })
 
 describe("ce-optimize skill prose", () => {
