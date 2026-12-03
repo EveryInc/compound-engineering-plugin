@@ -10,7 +10,7 @@ It is optional. A completed or non-trivial fix is not enough: skip it when the f
 
 ---
 
-Captures land in `docs/solutions/`, where `ce-plan`'s research and `ce-code-review`'s learnings pass rediscover them. Declared [Compound Packs](./packs.md#growing-packs-from-learnings) participate in capture too: an insight a pack rule already prescribes is recognized rather than re-captured, and interactive runs can route a prescriptive, cross-repo capture directly into a writable pack — or scaffold a new one — with the learning rewritten as a rule.
+Captures land in `docs/solutions/`, where `ce-plan`'s research and `ce-code-review`'s learnings pass rediscover them. Declared [Compound Packs](./packs.md#growing-packs-from-learnings) participate in capture too: an insight a pack rule already prescribes is recognized rather than re-captured, and interactive runs can route a prescriptive, cross-repo capture directly into a writable pack — or scaffold a new one — with the learning rewritten as a rule. A lesson that came back can also be written as a rule into a pack this repository owns, in any mode (see [When a lesson comes back](#when-a-lesson-comes-back)).
 
 ## TL;DR
 
@@ -18,7 +18,7 @@ Captures land in `docs/solutions/`, where `ce-plan`'s research and `ce-code-revi
 |----------|--------|
 | What does it do? | Chooses the cheapest form that stops a solved problem from repeating, then writes it: a test or lint rule, a coding standard, or a learning at `docs/solutions/[category]/[filename].md` |
 | When to use it | After a verified solution produces durable reasoning that the final implementation does not readily reveal and that would be costly or risky to lose |
-| What it produces | At most one added test, added or tightened lint rule, or standard, and at most one doc in `docs/solutions/`, plus optional `CONCEPTS.md` vocabulary capture. It never changes product code. Interactive Full may also edit `AGENTS.md`/`CLAUDE.md` for discoverability after consent. |
+| What it produces | At most one added test, added or tightened lint rule, or standard, and at most one doc in `docs/solutions/`, plus optional `CONCEPTS.md` vocabulary capture. A lesson that came back may instead become a pack rule, and the learning it replaces is cut down or deleted. It never changes product code. Interactive Full may also edit `AGENTS.md`/`CLAUDE.md` for discoverability after consent. |
 | What's next | No menu. Optional `/ce-compound refresh` if the new learning suggests an older doc may be stale. |
 
 ---
@@ -43,6 +43,18 @@ The skill then picks the cheapest form that would stop the repeat, in the order 
 4. **A learning**, only for reasoning the other forms cannot carry, such as measured facts or rejected alternatives.
 
 A stronger form that was reported rather than written appears as `Recommended form` in the report, and the learning holds the whole lesson so it survives a lost report.
+
+### When a lesson comes back
+
+A learning helps only if the next agent finds it and reads it. When a Full capture's overlap check scores High against an existing learning, the problem has happened again although the note was there. The skill treats that as evidence the note did not work, and holds the lesson in a stronger form:
+
+- **A test or lint rule**, under the same conditions as above.
+- **A rule in `CODING_STANDARDS.md`**, when no check can hold the lesson and it is true only for this repository.
+- **A [Compound Pack](./packs.md#growing-packs-from-learnings) rule**, when the lesson holds for every repository that uses a declared pack's subject and this repository owns that pack: its source is a path inside the repository. The rule is written without asking, in every mode. A pack that comes from elsewhere belongs to its owner, so the report carries the rule as text to paste and the standard is written here in the meantime.
+
+The learning is replaced only after the stronger form is written and has passed its validation. Reasoning the new form cannot carry, such as measured facts or rejected alternatives, stays in the learning, cut down to that remainder with a line naming the form that now holds the rule. When nothing remains, the learning is deleted, provided git tracks it and no other file cites it. The report's `Moved:` line says what moved, from where, and to where.
+
+When no stronger form can be written and validated in that run, the learning is updated as before and the report says why. Three cases are unchanged: a first-time lesson, a learning the same piece of work wrote, and a capture that corrects a learning that became wrong.
 
 Other knowledge has its own home:
 
@@ -103,7 +115,7 @@ Most teams solve the same problem twice, sometimes with the same person, because
 
 Full mode classifies the learning and drafts its body in the main session, which holds the conversation, while a Related Docs Finder subagent searches existing docs, plus an automatic session-history probe across Claude Code, Codex, Cursor, Pi, and oh-my-pi (omp). It cross-references existing docs, detects duplicates, and runs specialized reviews.
 
-Lightweight mode writes the same doc type in a single pass. No subagents, no overlap detection, no session-history research, no semantic grounding validation.
+Lightweight mode writes the same doc type in a single pass. No subagents, no overlap detection, no session-history research, no semantic grounding validation. Without an overlap score it cannot tell that a lesson came back, so it never moves one up a form; a refresh proposes that later.
 
 The skill picks the mode itself and does not ask. Full is the default. Lightweight only fires when the session is near its context limit. That is a condition the agent can observe and you cannot. The first line of its output says which mode ran and why. If it guessed wrong, re-run it.
 
@@ -126,7 +138,7 @@ Some guidance holds only while something outside the repo holds: an open upstrea
 
 The Related Docs Finder scores overlap with existing `docs/solutions/` content across five dimensions: problem statement, root cause, solution approach, referenced files, prevention rules.
 
-- High overlap (4-5 dimensions match): update the existing doc. The path stays the same; a `last_updated` field is added.
+- High overlap (4-5 dimensions match): the lesson has come back, so it [moves up a form](#when-a-lesson-comes-back). When no stronger form can be written, or the capture only corrects the existing doc, update that doc: the path stays the same and a `last_updated` field is added.
 - Moderate overlap (2-3 dimensions): create the new doc, flag for consolidation review (a possible refresh trigger).
 - Low or none: create the new doc normally.
 
@@ -270,7 +282,7 @@ No. The skill ends after the summary. Cross-doc maintenance is deferred to a ref
 
 ## Refresh
 
-The second job maintains the store: it reviews existing learnings against the current codebase, then updates, consolidates, replaces, or deletes the ones that drifted, and keeps `CODING_STANDARDS.md` in step with the repo's checks.
+The second job maintains the store: it reviews existing learnings against the current codebase, then updates, consolidates, replaces, or deletes the ones that drifted, and keeps `CODING_STANDARDS.md` in step with the repo's checks. When several learnings record the same lesson, it also proposes moving that lesson up a form, as a recommendation in its report. It does not make the move itself.
 
 Run it with `/ce-compound refresh [scope]` or by asking in plain words, such as "clean up the learnings". A schedule or another skill uses `/ce-compound mode:refresh mode:non-interactive [scope]`. A bare `/ce-compound`, and any unattended run without `mode:refresh`, is a capture.
 

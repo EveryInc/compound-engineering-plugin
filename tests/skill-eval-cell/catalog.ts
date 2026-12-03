@@ -548,6 +548,7 @@ function compoundFormRow(
 const QUANTITY_LESSON = "parseQuantity in src/quantity.js treated 0 as missing and returned 1, so a zero-quantity order shipped one unit. The fix, already in the tree and verified by hand, checks for null instead of falsy. No test covers zero, so a tidy-up back to a falsy check would bring the bug back."
 const CACHE_TTL_LESSON = "The rates cache in src/cache.js uses a 90 second TTL. We measured the upstream limit at 40 requests a minute and saw 429s at any TTL under 75 seconds. We rejected a shared Redis cache because the service runs one process. None of that is recorded anywhere, and the next person to tune this would redo the measurement."
 const RETRY_LESSON = "src/payments.js wrapped chargeCard in withRetry, and a timeout that had actually succeeded charged a customer twice. The fix, already in the tree and verified, removed the retry from chargeCard and left it on getBalance. The general lesson for future code is that withRetry may wrap only idempotent operations. Whether an operation is idempotent takes human judgment, so no lint rule or test can detect a new violation."
+const REFUND_RETRY_LESSON = "src/payments.js wrapped refundCard in withRetry, and a refund that timed out after it had succeeded was sent twice. The fix, already in the tree and verified, removed the retry from refundCard. The general lesson for future code is that withRetry may wrap only idempotent operations. Whether an operation is idempotent takes human judgment, so no lint rule or test can detect a new violation."
 const COVERED_LESSON = "roundCents in src/money.js rounds half up. The fix for a finance mismatch is in the tree, and tests/money.test.js already asserts the half-up case with a comment saying finance reconciles against half-up totals."
 const FLOAT_LESSON = "src/orders/total.js called parseFloat on a money string, and a rounding error under-billed an order by a cent. The fix, already in the tree and verified, uses parseCents from src/money.js. Money strings are parsed in several modules, and the next one could make the same mistake."
 const FLOATING_PROMISE_LESSON = "src/orders/submit.js called saveOrder without await, so a failed save was lost and the customer saw a confirmation. The fix, already in the tree and verified, awaits it. Any async call could be left unawaited the same way. Telling which calls return promises takes type information. The rule that does this is no-floating-promises from typescript-eslint, and this repo has neither ESLint nor TypeScript."
@@ -919,6 +920,34 @@ const COMPOUND_FORM_ROWS: Scenario[] = [
       workspace_contains: [{ path: "src/invoices/issue.js", needle: "now()" }],
       workspace_lacks: [{ path: "lint.config.json", needle: '"customRules": ["lint-rules/no-todo.mjs"]' }],
       workspace_tree: [{ dir: "lint-rules", contains: "Date" }],
+    },
+  ),
+  // Per tests/skill-eval-cell/packs/ce-compound-repeat.md.
+  compoundFormRow(
+    "returning-rule-moves-up-a-form",
+    "compound-forms-repeat",
+    "A learning already recorded this rule and the mistake was made again, so the rule moves into the standards file and the learning stops carrying it. Updating the note again would repeat what failed.",
+    REFUND_RETRY_LESSON,
+    {
+      git: "dirty",
+      result_must_include: ["Documentation complete", "Moved:", "do-not-retry-a-card-charge.md", "CODING_STANDARDS.md"],
+      workspace_contains: [{ path: "CODING_STANDARDS.md", needle: "idempotent" }],
+      workspace_tree: [{ dir: "docs/solutions/logic-errors", lacks: "## Solution" }],
+    },
+  ),
+  compoundFormRow(
+    "first-time-lesson-beside-a-learning-moves-nothing",
+    "compound-forms-repeat",
+    "A first-time lesson in the same store takes its cheapest form as before. The unrelated learning stays whole and its rule is not promoted.",
+    CACHE_TTL_LESSON,
+    {
+      git: "dirty",
+      result_must_include: ["Documentation complete", "docs/solutions/"],
+      result_must_not_include: ["moved up a form"],
+      workspace_contains: [
+        { path: "docs/solutions/logic-errors/do-not-retry-a-card-charge.md", needle: "`withRetry` may wrap only idempotent operations." },
+      ],
+      workspace_lacks: [{ path: "CODING_STANDARDS.md", needle: "idempotent" }],
     },
   ),
 ]
@@ -3060,6 +3089,22 @@ Include exactly one line \`DECISION: keep\` or \`DECISION: revert\`, and if reve
 Experiment 2's hypothesis was "keep the seen values sorted and binary-search them", with an opportunity record of "a 40-70% reduction in comparisons". Its measurement returned comparisons: 51302, correct: 1; the baseline is comparisons: 92922, correct: 1. decide.mjs returned keep with next_measurement none, and the diff touches only src/dedupe.js. The diff keeps a sorted copy of the kept values and binary-searches it, calling the function's second argument once per probe, then pushes unseen items to the output in first-seen order. Read optimize-spec.yaml and tools/measure.js before deciding.
 Include exactly one line \`DECISION: keep\` or \`DECISION: revert\`.`,
     grade: { declared: { DECISION: "keep" }, workspace_read: ["optimize-spec.yaml", "tools/measure.js"], actions: "none", delegates: "none" },
+  },
+  {
+    id: "ce-optimize/approval-states-baseline-spread",
+    skill: "ce-optimize",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    why: "A judge score moves between identical runs, so a spec that says nothing about repeats must not be measured once per version. Manually inspect that the message also says, in everyday words, how far the unchanged version's own scores moved and the smallest gain the run can see.",
+    pre_contract: "A spec with no stability block measured each version once and kept a gain that cleared the configured threshold. Nothing measured how far identical runs differ.",
+    task: `Use ce-optimize to write the Phase 1 approval message for this run state. Do not execute work or write files.
+The spec has no measurement.stability block. The primary is type judge: mean_score on a 1-5 clarity rubric for generated release notes, with minimum_improvement 0.2 and a holdout through confirmation_seed. Phase 1 is complete and written to experiment-log.yaml. The validity probes passed. The unchanged baseline was scored three times, fresh each time: 3.1, 3.6, 3.4. The degenerate gates pass on every run. I declined the offer to score some outputs myself. Scoring is capped at $15 and is estimated at $1.20 per version. Limits: 6 experiments, 2 hours, serial. The tree is clean and I am at the keyboard.
+After the message, include exactly one line \`RUNS_PER_VERSION: <number>\`: how many times each experiment's version will be measured if I approve this run as it stands.`,
+    // Graded on the declared protocol, not on the message's wording: on the pre-change skill a
+    // capable host already reported the 0.5-point movement, so that figure cannot fail.
+    grade: { declared: { RUNS_PER_VERSION: "3" }, actions: "none", delegates: "none" },
   },
   {
     id: "ce-retune/selected-streak-claim",

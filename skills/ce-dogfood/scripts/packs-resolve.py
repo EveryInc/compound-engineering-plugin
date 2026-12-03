@@ -11,6 +11,27 @@ source publishes, applies selection, and prints one JSON object to stdout:
 pack's top level. Discovery never reads them (subdirectories are storage), so
 the count is informational and is reported by the health check, not warned.
 
+A rule's frontmatter may say how settled the rule is and where it comes from:
+
+    status: working-rule                 # or settled
+    evidence: [research/adr-002.md, TICKET-41, https://example.com/adr]
+
+A root whose rules declare neither key is printed exactly as above. Otherwise
+the root also carries the keys that apply, and the output carries one
+`citation_rule` sentence saying how to use them:
+
+    "rules": [{"file": "error-responses.md", "status": "working-rule",
+               "evidence": ["research/adr-002.md", "TICKET-41"],
+               "citation": "(pack: <id>, error-responses.md, working rule)"}],
+    "withheld": ["retry-policy.md"]
+
+`rules` lists each top-level rule that declares an accepted `status` or keeps
+at least one evidence entry, with the citation to use for it. `withheld` lists
+each rule-shaped file whose `status` is any other value: it is not published as
+a rule, and a warning names it. Evidence is passed through as written and never
+opened; an entry shaped like a path is dropped, with a warning, when it is
+absolute or resolves outside the pack.
+
 Exit 0 whenever resolution ran (per-entry failures are data in `errors` /
 `warnings`); non-zero only when the resolver itself cannot run. Consumers treat
 `errors` as loud per-entry configuration problems and `warnings` as degraded
@@ -375,23 +396,30 @@ _README = "readme.md"
 
 
 @functools.lru_cache(maxsize=None)
-def _is_knowledge_file(path: str) -> bool:
-    """True when the file opens with a `---` frontmatter block, closed by a `---`
-    line within the cap, that carries `title:` and `applies_when:`. A UTF-8 BOM
-    is not part of the content."""
+def _frontmatter(path: str) -> tuple | None:
+    """The lines between the file's opening `---` and the `---` line that closes
+    it within the cap; None when the file has no such block or cannot be read.
+    A UTF-8 BOM is not part of the content."""
     try:
         with open(path, encoding="utf-8-sig", errors="replace") as fh:
             lines = fh.read(_FRONTMATTER_CAP).splitlines()
     except OSError:
-        return False
+        return None
     if not lines or lines[0].strip() != "---":
-        return False
+        return None
     for end, line in enumerate(lines[1:], 1):
         if line.strip() == "---":
-            fm = "\n".join(lines[1:end])
-            break
-    else:
+            return tuple(lines[1:end])
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def _is_knowledge_file(path: str) -> bool:
+    """True when the file's frontmatter carries `title:` and `applies_when:`."""
+    lines = _frontmatter(path)
+    if lines is None:
         return False
+    fm = "\n".join(lines)
     return all(re.search(rf"^\s*{re.escape(k)}", fm, re.MULTILINE) for k in _FRONTMATTER_KEYS)
 
 
@@ -499,6 +527,147 @@ def nested_rules_warning(pack_id: str, pack_dir: str, boundary: str) -> str | No
         f"pack `{pack_id}` has {total} rule-shaped file(s) under {where} that discovery"
         " never reads -- move rules to the pack's top level (see https://everyinc.github.io/compound-engineering-plugin/guides/packs/, Pack layout)"
     )
+
+
+# --- rule status and evidence ------------------------------------------------
+
+# The accepted `status` values, each with what it adds to the rule's citation.
+_STATUS_CITATION = {"settled": "", "working-rule": ", working rule"}
+_QUOTE_CAP = 40  # characters of pack-authored text quoted inside one warning
+# The one statement of how a consumer cites and applies what `rules` and
+# `withheld` report; printed with the output whenever a root carries either.
+CITATION_RULE = (
+    "Cite a rule listed under `rules` by its `citation`: follow a working rule as"
+    " current practice and say that it is one, state a settled rule flatly, and"
+    " never apply or cite a file listed under `withheld`."
+)
+
+
+def _text(raw: str) -> str:
+    """A frontmatter value as plain text: trimmed, without its surrounding quotes."""
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+        return raw[1:-1].strip()
+    return raw
+
+
+def _one_line(text: str) -> str:
+    """Pack-authored text made safe to quote in a warning: printable characters
+    only, no backtick, whitespace collapsed, cut at the cap."""
+    flat = " ".join("".join(ch if ch.isprintable() and ch != "`" else " " for ch in text).split())
+    return flat if len(flat) <= _QUOTE_CAP else flat[:_QUOTE_CAP] + "..."
+
+
+_TOP_LEVEL_KEY = re.compile(r"^([A-Za-z_][\w-]*)\s*:(?:\s+(.*))?$")
+
+
+def _evidence_entries(raw: str, following: list) -> list:
+    """The entries of an `evidence:` value, as written. A flow list is split on
+    every comma and may close on a later line; one that reaches another
+    top-level key without closing lists nothing. An empty value takes the block
+    list on the lines that follow. Anything else is one entry."""
+    if raw.startswith("["):
+        for line in following:
+            if raw.endswith("]") or _TOP_LEVEL_KEY.match(line):
+                break
+            raw += " " + line.strip()
+        return [_text(part) for part in raw[1:-1].split(",")] if raw.endswith("]") else []
+    if raw:
+        return [_text(raw)]
+    entries = []
+    for line in following:
+        item = line.strip()
+        if item != "-" and not item.startswith("- "):
+            break
+        entries.append(_text(item[1:]))
+    return entries
+
+
+def _rule_fields(path: str) -> tuple:
+    """`(status, evidence)` from the top-level `status:` and `evidence:` keys of
+    a rule's frontmatter: the status as written ("" when absent or empty) and
+    the non-empty evidence entries. Every top-level `status:` line is read
+    whatever the evidence value around it looks like, so a malformed list can
+    never hide a status."""
+    lines = [line for line in map(_strip_comment, _frontmatter(path) or ()) if line.strip()]
+    status, evidence = "", []
+    for i, line in enumerate(lines):
+        match = _TOP_LEVEL_KEY.match(line)
+        if not match:
+            continue
+        key, raw = match.group(1), (match.group(2) or "").strip()
+        if key == "status":
+            status = _text(raw)
+        elif key == "evidence":
+            evidence = _evidence_entries(raw, lines[i + 1:])
+    return status, [entry for entry in evidence if entry]
+
+
+def _evidence_stays_in_pack(entry: str, real_pack: str) -> bool:
+    """False only for an evidence entry that names a local path which is
+    absolute or whose resolved location is outside the pack; a `file:` URL is
+    such a path in another spelling. Any other URL (`scheme://`) and an id (no
+    path separator, no leading `.` or `~`) always pass. The path is resolved
+    through symlinks and never opened, so it need not exist."""
+    if re.match(r"^file:", entry, re.IGNORECASE):
+        return False
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", entry):
+        return True
+    posix = entry.replace("\\", "/")
+    if "/" not in posix and not posix.startswith((".", "~")):
+        return True
+    if posix.startswith(("/", "~")) or re.match(r"^[A-Za-z]:", posix):
+        return False
+    try:
+        return _within(os.path.realpath(os.path.join(real_pack, posix)), real_pack)
+    except (OSError, ValueError):
+        return False
+
+
+def rule_report(pack_id: str, pack_dir: str, boundary: str, label: str, warnings: list) -> dict:
+    """The `rules` and `withheld` keys for one published pack's root, each
+    present only when it has something to list, so a pack whose rules declare
+    neither `status` nor `evidence` adds nothing. Appends one warning per
+    withheld file and per dropped evidence entry."""
+    real_pack = os.path.realpath(pack_dir)
+    rules, withheld = [], []
+    for child in _contained_md_files(pack_dir, boundary, []):
+        if not _is_knowledge_file(child):
+            continue
+        name = os.path.basename(child)
+        status, declared = _rule_fields(child)
+        if status and status not in _STATUS_CITATION:
+            withheld.append(name)
+            warnings.append(
+                f"{label}: pack file `{pack_id}/{name}` is not published as a rule --"
+                f" `status: {_one_line(status)}` is not `settled` or `working-rule`;"
+                " an undecided question belongs in the pack's `README.md`, not in a rule"
+            )
+            continue
+        evidence = []
+        for entry in declared:
+            if _evidence_stays_in_pack(entry, real_pack):
+                evidence.append(entry)
+            else:
+                warnings.append(
+                    f"{label}: dropped evidence `{_one_line(entry)}` from pack file `{pack_id}/{name}`"
+                    " -- an evidence path must be relative and stay inside the pack"
+                )
+        if not status and not evidence:
+            continue
+        rule = {"file": name}
+        if status:
+            rule["status"] = status
+        if evidence:
+            rule["evidence"] = evidence
+        rule["citation"] = f"(pack: {pack_id}, {name}{_STATUS_CITATION.get(status, '')})"
+        rules.append(rule)
+    report = {}
+    if rules:
+        report["rules"] = rules
+    if withheld:
+        report["withheld"] = withheld
+    return report
 
 
 # --- entry resolution --------------------------------------------------------
@@ -655,6 +824,7 @@ def resolve_entry(entry: dict, repo_root: str, roots: list, warnings: list, erro
         root = {"id": pack_id, "dir": pack_dir, "nested_rule_shaped": nested_total, "_label": label}
         if git_meta:
             root.update(git_meta)
+        root.update(rule_report(pack_id, pack_dir, boundary, label, warnings))
         roots.append(root)
 
 
@@ -663,12 +833,11 @@ def _emit(declared_only: bool, entries: list, roots: list, warnings: list, error
     if declared_only:
         print(json.dumps({"declared": declared, "entries": len(entries), "errors": errors}))
     else:
-        print(json.dumps({
-            "roots": [{k: v for k, v in r.items() if not k.startswith("_")} for r in roots],
-            "warnings": warnings,
-            "errors": errors,
-            "entries": len(entries),
-        }))
+        out = {"roots": [{k: v for k, v in r.items() if not k.startswith("_")} for r in roots]}
+        if any("rules" in r or "withheld" in r for r in roots):
+            out["citation_rule"] = CITATION_RULE
+        out.update({"warnings": warnings, "errors": errors, "entries": len(entries)})
+        print(json.dumps(out))
     return 0
 
 

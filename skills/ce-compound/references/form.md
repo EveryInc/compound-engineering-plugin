@@ -4,6 +4,8 @@ The counterfactual has passed. Choose the cheapest form that would stop the repe
 
 In a Full run, read `pack_overlap` in `related.json` before writing anything. When a pack rule already covers the lesson, write no check or standard here: assembly's Pack-covered row decides what happens.
 
+When no pack rule covers it, read the overlap score in the same file. A High score against an existing learning means the lesson has come back although a note recorded it, so a note that has to be looked up did not stop the repeat. "When the lesson has come back" below then decides the form. A High score is not a return in two cases, and assembly's High row then updates the learning as before: this same piece of work wrote that learning, or this capture corrects a learning that became wrong.
+
 Weigh any prevention idea already in the session, under any label, including a debug summary's Prevention line or a `prevention_signal` field. Read the repo's lint, type, and CI configuration, and the `CODING_STANDARDS.md` files that govern the affected code.
 
 1. **One owner and one way.** This holds when the mistake was possible because two ways to do the same thing exist. Consolidating them changes product code, so this skill never does it. Report it as work for whoever owns that code.
@@ -22,6 +24,18 @@ After writing a check or a standard, apply the counterfactual again to the updat
 
 A run handles one lesson, and it may produce one stronger form plus at most one learning. Do not commit: the caller or the user commits a check or standard the same way it commits a learning.
 
-When no learning remains to write, skip every later step that works on a written doc: assembly's write and validation steps, grounding validation, and enhancement. Vocabulary capture, the refresh and discoverability step, and the report still run.
+When no learning remains to write, skip every later step that works on a written doc: assembly's write and validation steps, grounding validation, and enhancement. Vocabulary capture, the refresh and discoverability step, and the report still run. A lesson that came back still goes through assembly, which writes a chosen pack rule and decides what happens to the learning the stronger form replaces.
 
 A log field, metric, or assertion in product code stays a proposal in the report. An assertion that fits in a test is a check.
+
+## When the lesson has come back
+
+The existing learning is the form that failed, so it stops being where the lesson rests while a stronger form can be written. Try a check first, under form 2's conditions. When no check holds the lesson, how far the lesson reaches decides the form:
+
+- **True only for this repository:** a standard, under form 3's conditions.
+- **True for every repository that uses the subject of a declared Compound Pack this checkout owns:** a rule in that pack, when the lesson is a standing rule. This checkout owns a pack when the pack's `roots` entry, in the resolver output `references/research.md` already produced, has no `url`/`ref` keys and its `dir` is inside this repository. The rule is written in every mode, without asking. The destination step in `references/assembly.md` owns its path, its shape, and its checks. When a pull request or commit solved the repeat, name it in an `evidence` list in the rule's frontmatter.
+- **True for the subject of a declared pack this checkout does not own:** that pack belongs to its owner. Write the standard here under form 3's conditions, and put the rule in the report as text its owner can paste.
+
+This run writes one stronger form. It counts only when this run wrote it and it passed its own validation: the pass and fail results form 2 requires, the bar form 3 requires, or assembly's frontmatter checks for a pack rule. A form this run only reported does not count. A rule proposed to another pack's owner is such a report, and the standard written beside it is what counts.
+
+When a stronger form counts, `references/assembly.md` decides what happens to the learning it replaces. When none counts, update the learning as assembly's High row describes, and say in the report why no stronger form was written.

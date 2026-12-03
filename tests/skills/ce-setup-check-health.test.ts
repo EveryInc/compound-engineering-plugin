@@ -4,7 +4,7 @@ import os from "os"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { ACPX_PIN, ACPX_RANGE } from "../helpers/acpx-pin"
-import { isolatedGitEnv, knowledgeFile } from "./helpers/packs-fixtures"
+import { isolatedGitEnv, knowledgeFile, writeRuleFile } from "./helpers/packs-fixtures"
 
 // check-health cases spawn bash + git + the packs resolver; under full-suite load
 // they can cross the 5000ms default (AGENTS.md documents this flake mode).
@@ -182,6 +182,7 @@ describe("ce-setup check-health", () => {
       "ce-sweep",
       "ce-work",
       "lfg",
+      "afg",
     ]) {
       const consumerDocs = await readFile(path.join(repoRoot, "docs", "guides", `${consumer}.md`), "utf8")
       expect(consumerDocs).toContain("./configuration.md")
@@ -1172,6 +1173,39 @@ describe("ce-setup check-health Compound Packs section", () => {
         "  🟡  compound.yaml:2: pack `house-rules` has 1 rule-shaped file(s) under `research/` that discovery never reads",
       )
       expect(result.stdout).not.toContain("Pack config error:")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("ce-setup check-health rule status", () => {
+  // A rule file whose `status` is neither accepted value is not published as a
+  // rule. The report names the file and says where an undecided question goes,
+  // as a warning: the pack itself is healthy and still resolves.
+  test("names a file withheld for an undecided status and points at the pack's README", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    try {
+      await initGitRepo(root)
+      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+      const pack = path.join(root, "compound-packs", "house-rules")
+      writeRuleFile(pack, "no-parallel-json-api.md", "Pages receive server data as props", "status: settled")
+      writeRuleFile(pack, "retry-policy.md", "Retries back off exponentially", "status: contested")
+      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: compound-packs/house-rules\n")
+
+      const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain("  🟢  pack house-rules\n")
+      const withheld = result.stdout.split("\n").filter((line) => line.includes("retry-policy.md"))
+      expect(withheld).toEqual([
+        "  🟡  compound.yaml:2: pack file `house-rules/retry-policy.md` is not published as a rule -- `status: contested` is not `settled` or `working-rule`; an undecided question belongs in the pack's `README.md`, not in a rule",
+      ])
+      expect(result.stdout).not.toContain("no-parallel-json-api.md")
+      expect(result.stdout).not.toContain("Pack config error:")
+      expect(result.stdout).toContain("Project config healthy")
     } finally {
       await rm(root, { recursive: true, force: true })
     }
