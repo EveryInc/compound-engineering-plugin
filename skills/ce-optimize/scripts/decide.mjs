@@ -24,8 +24,9 @@
 // identical runs differ per required objective, the protocol that follows, and
 // the smallest gain it can see. Pass that record back as the `spread` key of
 // the decide input, with the log's `harness_validation`. A gain inside the
-// recorded spread is `inconclusive`, never a keep. Without a `spread` key the
-// decision is the one this script always made.
+// recorded spread is `inconclusive`, never a keep. A record that is not
+// `complete` is an `error`: the baseline needs the runs its `reason` names.
+// Without a `spread` key the decision is the one this script always made.
 
 export function median(values) {
   if (!values.length) return null
@@ -372,8 +373,10 @@ export function compareObjective({
     verdict = "inconclusive"
   }
 
-  const measuredSpread = finiteNumber(spread)
-  const clearedSpread = measuredSpread == null ? null : delta > measuredSpread
+  // Both sides lose their float residue, so a gain equal to the spread in the
+  // metric's own decimals never reads as larger than it.
+  const measuredSpread = withoutFloatResidue(finiteNumber(spread))
+  const clearedSpread = measuredSpread == null ? null : withoutFloatResidue(delta) > measuredSpread
   if (verdict === "improved" && clearedSpread === false) verdict = "inconclusive"
 
   let violated = verdict === "regressed"
@@ -664,6 +667,12 @@ export function decide(input) {
     return closedResult({ decision: "error", reason: "missing primary metric" })
   }
   const record = input.spread && typeof input.spread === "object" ? input.spread : null
+  if (record && record.complete === false) {
+    return closedResult({
+      decision: "error",
+      reason: `baseline spread record is incomplete: ${record.reason ?? "measure the baseline again"}`,
+    })
+  }
   const protocol = resolveProtocol(spec, { recorded: record?.protocol })
   const comparison = comparisonDefaults(spec, protocol?.method)
   const required = requiredObjectives(spec)

@@ -1764,6 +1764,27 @@ describe("run-to-run spread of the unchanged baseline", () => {
       expect(result.decision).toBe("inconclusive")
     })
 
+    test("a gain equal to the spread in the metric's own decimals is inconclusive despite float residue", () => {
+      // 10.6 - 10.2 is 0.40000000000000036 in floating point; the recorded spread is 0.4.
+      const result = decide({ spec: explicitStable, baseline, spread, candidate: runs([10.6]) })
+      expect(result.comparisons.score.delta).toBeGreaterThan(0.4)
+      expect(result.comparisons.score.cleared_spread).toBe(false)
+      expect(result.decision).toBe("inconclusive")
+    })
+
+    test("an incomplete spread record is an error, not a keep on the threshold alone", () => {
+      const oneRun = runs([10])
+      const incomplete = spreadRecord({ spec: scoreSpec(), baseline: oneRun })
+      expect(incomplete.complete).toBe(false)
+      const result = decide({ spec: scoreSpec(), baseline: oneRun, spread: incomplete, candidate: runs([11]) })
+      expect(result.decision).toBe("error")
+      expect(result.eligible).toBe(false)
+      expect(result.reason).toBe(
+        "baseline spread record is incomplete: the baseline has 1 of 2 runs this protocol needs",
+      )
+      expect(decide({ spec: scoreSpec(), baseline: oneRun, candidate: runs([11]) }).decision).toBe("keep")
+    })
+
     test("a degenerate candidate still reports that a spread was recorded", () => {
       const spec = scoreSpec({
         measurement: { stability: { mode: "stable" } },
@@ -1902,6 +1923,29 @@ describe("run-to-run spread of the unchanged baseline", () => {
       const loud = spreadRecord({ spec: relative, baseline: runs([100, 110]) })
       expect(loud.objectives.score.threshold).toBe(5.25)
       expect(loud.objectives.score.smallest_visible_gain).toBe(10)
+    })
+
+    describe("the smallest visible gain is the boundary the decision uses", () => {
+      const relative = { comparison: { method: "relative", relative_threshold: 0.05 } }
+      const cases: [string, Record<string, unknown>, number[]][] = [
+        ["absolute, spread larger than the threshold", explicitStable, [100, 104]],
+        ["relative, threshold larger than the spread", scoreSpec(relative), [100, 100]],
+        ["relative, spread larger than the threshold", scoreSpec(relative), [100, 110, 104]],
+        ["paired, threshold larger than the spread", scoreSpec(), [100, 101, 100]],
+        ["paired, spread larger than the threshold", scoreSpec(), [100, 110, 104]],
+      ]
+      test.each(cases)("%s", (_label, spec, samples) => {
+        const baseline = runs(samples)
+        const spread = spreadRecord({ spec, baseline })
+        expect(spread.complete).toBe(true)
+        const smallest = spread.objectives.score.smallest_visible_gain as number
+        const runsPerVersion = spread.protocol?.repeat_count ?? 1
+        // One run per version is compared with the baseline's aggregate; repeated runs pair by index.
+        const reference = runsPerVersion === 1 ? [median(samples) as number] : samples
+        const gaining = (gain: number) => runs(reference.map((value) => value + gain))
+        expect(decide({ spec, baseline, spread, candidate: gaining(smallest) }).decision).toBe("inconclusive")
+        expect(decide({ spec, baseline, spread, candidate: gaining(smallest + 1) }).decision).toBe("keep")
+      })
     })
 
     test("a zero baseline value defaults to the absolute comparison, and later decisions reuse it", () => {

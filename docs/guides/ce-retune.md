@@ -136,7 +136,7 @@ Upstream: a model upgrade, or a run archive that already shows degradation.
 
 Downstream: `/ce-compound` records the mechanism and the hypotheses that died. `/ce-commit-push-pr` ships the per-pass commits.
 
-Adjacent: `/ce-optimize` is a generic metric-driven loop. It knows nothing about corpora, halt classes, or noise floors.
+Adjacent: `/ce-optimize` is a generic metric-driven loop. It measures how far identical runs of the unchanged target differ and keeps no gain inside that spread, but it knows nothing about corpora or halt classes.
 
 ---
 
