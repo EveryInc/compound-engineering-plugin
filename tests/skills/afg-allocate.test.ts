@@ -123,7 +123,8 @@ with patch.object(allocate, "given", side_effect=subprocess.TimeoutExpired("git"
     const { w, go } = setup((x) => PLAIN(x, "", "[bugs]"))
     go("next")
     w.begin()
-    const job = (motion: string, kind: string, origin: string) => w.run(["job", "--token", w.token, "--motion", motion, "--kind", kind, "--what", "x", "--origin", origin]).json
+    const job = (motion: string, kind: string, origin: string) => w.run(["job", "--token", w.token, "--motion", motion, "--kind", kind, "--what", "x", "--origin", origin,
+      "--decision", "If readers finish the page we keep it, otherwise we drop it"]).json
     expect(job("create", "polish", "internal").reasons).toEqual(["allowance-other-work"])
     spend(w, 2_000_000, path.join(w.repo, "app"))
     expect(job("bugs", "bugs", "external").reasons).toEqual(["allowance-tokens-spent"])

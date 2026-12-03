@@ -76,6 +76,10 @@ TABLE = {
 CALLEES = {"climb": ["ce-optimize", "lfg"], "tend": ["lfg"]}
 # A job that answers someone's request records who asked.
 ORIGIN_REQUIRED = {"bugs", "security", "backlog"}
+# Nobody asked for this work, so the run says before it starts what the result would change.
+DECIDES = {"climb", "create"}
+DECISION_FORM = "if this comes out X we do Y, otherwise Z"
+DECISION = re.compile(r"\s*if\b.+\botherwise\b.*\w", re.I | re.S)
 DEFAULTS = {"autonomous_motions": DEFAULT_MOTIONS, "autonomous_jobs_per_hour": None, "autonomous_open_pr_cap": 5,
             "autonomous_overrides": [], "autonomous_trusted_authors": [], "autonomous_babysit_authors": [],
             "autonomous_rules": [], "autonomous_landing_steps": [], "autonomous_judges": [], "autonomous_ignored_checks": [], "autonomous_checks": [],
@@ -2114,6 +2118,8 @@ def start_job(a, repo):
             return ["not-open-to-author"], {"listed": listed}
     if a.motion in ORIGIN_REQUIRED and (not a.origin or a.motion == "bugs" and (a.origin == "internal" or a.origin.startswith("idea:")) and not repo.upstream):
         return ["origin-missing"], {}
+    if a.motion in DECIDES and not DECISION.match(a.decision or ""):
+        return ["decision-missing"], {"form": DECISION_FORM}
     origin = a.origin or "internal"
     trusted = origin_trusted(repo, policy, origin)
     state, _, _ = checks_at(repo, repo.tip())
@@ -2137,7 +2143,7 @@ def start_job(a, repo):
         job = secrets.token_hex(6)
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
                red_tip=repo.tip() if a.motion == "main-red" else None, what=a.what,
-               opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}))
+               opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}), **({"decision": a.decision} if a.decision else {}))
     return [], {"job": job, "motion": a.motion, "origin_trusted": trusted}
 
 
@@ -3161,6 +3167,7 @@ def main():
     p.add_argument("--origin")
     p.add_argument("--kind", help="the kind of work the contract lists; required where contract.yaml exists")
     p.add_argument("--what", required=True)
+    p.add_argument("--decision", help=f"what the result changes, as one sentence: \"{DECISION_FORM}\"; required for climb and create")
     p.add_argument("--opens-pr", action="store_true")
     p.add_argument("--wait", type=int, default=0, help="seconds to wait for a place, up to two hours; any other denial answers at once")
     p = add("looked", cmd_looked)

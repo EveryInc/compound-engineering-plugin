@@ -698,7 +698,7 @@ test.each<[string, string[], string[] | null, string[]]>([
 ])("a %s job built through %p", (motion, via, callees, recorded) => {
   const w = new World(HANDS_OFF + "autonomous_motions: [stack, climb]\n").begin()
   w.noVia = true
-  const job = w.run(["job", "--token", w.token, "--motion", motion as string, "--what", "x", "--opens-pr"]).json.job
+  const job = w.run(["job", "--token", w.token, "--motion", motion as string, "--what", "x", "--opens-pr", "--decision", "If it is faster we keep it, otherwise we drop it"]).json.job
   const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
   const adopt = (v: string[]) => w.run(["adopt", "--token", w.token, "--job", job, "--pr", "7", "--head", head, ...v.flatMap((x) => ["--via", x])]).json
   const r = adopt(via as string[])

@@ -42,9 +42,11 @@ const check = (text: string) => {
 }
 const job = (w: World, motion: string, ...more: string[]) =>
   w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", "--origin", "internal", ...more])
+// What a climb job needs besides its kind: the decision its result changes.
+const DECIDED = ["--decision", "If the page loads faster we keep it, otherwise we revert it"]
 // A pull request of this account's own, from a recorded job.
 const own = (w: World, n: number, motion: string, ...more: string[]) => {
-  const j = job(w, motion, ...more).json.job
+  const j = job(w, motion, ...DECIDED, ...more).json.job
   const head = w.pr(n, { "app.rb": `v${n}\n` }, { login: ME })
   expect(w.run(["adopt", "--token", w.token, "--job", j, "--pr", `${n}`, "--head", head]).json.reasons).toBeUndefined()
   w.receipts(n, head)
@@ -128,7 +130,7 @@ describe("starting work", () => {
     expect(job(w, "climb").json.reasons).toEqual(["kind-missing"])
     expect(job(w, "climb", "--kind", "features").json.reasons).toEqual(["not-listed"])
     expect(job(w, "climb", "--kind", "bugs").json.reasons).toEqual(["not-listed"])
-    expect(job(w, "climb", "--kind", "speed").json.job).toBeString()
+    expect(job(w, "climb", "--kind", "speed", ...DECIDED).json.job).toBeString()
   })
 
   test("a kind that is open only to others does not start", () => {
@@ -158,7 +160,7 @@ describe("starting work", () => {
   })
 
   test("without a contract nothing changes", () => {
-    expect(job(world(null).begin(), "climb").json.job).toBeString()
+    expect(job(world(null).begin(), "climb", ...DECIDED).json.job).toBeString()
   })
 })
 
@@ -235,7 +237,7 @@ describe("landing", () => {
   test("the same work does not become an easier kind", () => {
     const w = world(TERMS("human looks, 3 days", "  docs:\n    must: { tests: pass }\n    open_to: { team: auto-merge }\n")).begin()
     const head = own(w, 7, "climb", "--kind", "speed")
-    const j = job(w, "climb", "--kind", "docs").json.job
+    const j = job(w, "climb", "--kind", "docs", ...DECIDED).json.job
     expect(w.run(["adopt", "--token", w.token, "--job", j, "--pr", "7", "--head", head]).json.reasons).toEqual(["kind-changed"])
     expect(w.gate().kind).toBe("speed")
   })
