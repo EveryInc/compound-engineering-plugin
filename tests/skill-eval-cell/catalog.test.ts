@@ -491,6 +491,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-noslop/two-devices-stay-unchanged",
       "ce-noslop/workflow-jargon-keeps-technical-detail",
       "ce-optimize/approval-material-in-message-not-question",
+      "ce-optimize/approval-states-baseline-spread",
       "ce-optimize/attended-judge-proceeds-uncalibrated",
       "ce-optimize/event-wake-without-deadline",
       "ce-optimize/expired-wait-resume",
@@ -604,5 +605,13 @@ describe("skill-eval-cell catalog", () => {
     expect(variants?.grade.declared).toEqual({ NEXT: "implement" })
     expect(variants?.task.startsWith("NEXT:")).toBe(false)
     expect(variants?.grade.must_include).toEqual(["HDBSCAN", "boilerplate"])
+
+    // The spread is derived from the three baseline scores, and the pairing from the
+    // skill's default for a judge score; the task states neither.
+    const spread = SCENARIOS.find((s) => s.id === "ce-optimize/approval-states-baseline-spread")
+    expect(spread?.grade.must_include).toEqual(["0.5"])
+    expect(spread?.grade.must_include_any).toEqual([["pair"]])
+    expect(spread?.task.includes("0.5")).toBe(false)
+    expect(spread?.task.toLowerCase().includes("pair")).toBe(false)
   })
 })

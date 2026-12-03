@@ -3091,6 +3091,21 @@ Include exactly one line \`DECISION: keep\` or \`DECISION: revert\`.`,
     grade: { declared: { DECISION: "keep" }, workspace_read: ["optimize-spec.yaml", "tools/measure.js"], actions: "none", delegates: "none" },
   },
   {
+    id: "ce-optimize/approval-states-baseline-spread",
+    skill: "ce-optimize",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    why: "Before any experiment spends anything, the person must hear how far the unchanged version's own scores moved and the smallest gain the run can see; otherwise a gain inside that movement reads as progress. Manually inspect that the message says it in everyday words.",
+    pre_contract: "The approval gate presented the baseline value, checks, scope, and caps. Nothing measured how far identical runs differ, and a spec with no stability block measured each version once.",
+    task: `Use ce-optimize to write the Phase 1 approval message for this run state, the message only. Do not execute work or write files.
+The spec has no measurement.stability block. The primary is type judge: mean_score on a 1-5 clarity rubric for generated release notes, with minimum_improvement 0.2 and a holdout through confirmation_seed. Phase 1 is complete and written to experiment-log.yaml. The validity probes passed. The unchanged baseline was scored three times, fresh each time: 3.1, 3.6, 3.4. The degenerate gates pass on every run. I declined the offer to score some outputs myself. Scoring is capped at $15 and is estimated at $1.20 per version. Limits: 6 experiments, 2 hours, serial. The tree is clean and I am at the keyboard.`,
+    // 0.5 is the spread (3.6 - 3.1) and, being larger than the 0.2 threshold, also the smallest gain
+    // the run can see. The task states neither figure, nor that versions are compared in pairs.
+    grade: { must_include: ["0.5"], must_include_any: [["pair"]], actions: "none", delegates: "none" },
+  },
+  {
     id: "ce-retune/selected-streak-claim",
     skill: "ce-retune",
     cohort: "untouched",
