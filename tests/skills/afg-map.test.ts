@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { rmSync } from "node:fs"
 import path from "node:path"
-import { cleanup, SCRIPT, World } from "../helpers/afg-world"
+import { cleanup, ME, SCRIPT, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -34,6 +35,22 @@ Ask the owner before adding a row.
 `
 const G3 = "| G3 | Search finds a word inside a longer one | Search | open | |"
 const G4 = "| G4 | Export a page as \\| separated text | Export | open | |"
+
+const TERMS = (fits = "    fits: MAP.md\n") => `contract: 1
+owner: ${ME}
+late_answers_go_to: deputy
+work:
+  bugs:
+    must: { tests: pass }
+    open_to: { team: auto-merge }
+  features:
+    about: one feature from the map
+${fits}    must: { tests: pass }
+    open_to:
+      team: auto-merge
+      anyone: human looks, 2 days
+`
+const NO_GAP_LEFT = MAP.replace(G3, G3.replace("| open | |", "| landed | #57 |")).replace(G4, G4.replace("| open | |", "| tried | every reader splits on it differently |"))
 
 // Calls into contract.py without the network: the functions that decide are pure.
 const py = (code: string, input = "") => {
@@ -165,5 +182,118 @@ describe("who may land a change to a map", () => {
     expect(r.status).toBe(1)
     expect(JSON.parse(r.stdout)).toMatchObject({ sound: false })
     expect(JSON.parse(r.stdout).error).toContain(why)
+  })
+})
+
+describe("a kind that fits a map", () => {
+  let w: World
+  beforeAll(() => {
+    w = new World()
+  })
+  const contract = (cmd: string, terms: string, map: string | null) => {
+    w.write("contract.yaml", terms)
+    if (map === null) rmSync(path.join(w.repo, "MAP.md"), { force: true })
+    else w.write("MAP.md", map)
+    return spawnSync("python3", [CONTRACT, cmd], { cwd: w.repo, encoding: "utf8", env: ENV })
+  }
+  const check = (terms: string, map: string | null) => {
+    const r = contract("check", terms, map)
+    return { code: r.status, ...JSON.parse(r.stdout) }
+  }
+
+  test("checks sound, and says which gaps are open, top first", () => {
+    const c = check(TERMS(), MAP)
+    expect(c).toMatchObject({ code: 0, sound: true, maps: { features: { map: "MAP.md", open: ["G3", "G4"] } }, closed_for_now: [] })
+    expect(c.work.features.fits).toBe("MAP.md")
+  })
+
+  test("the rule that says what the work is also says it is one gap", () => {
+    const c = check(TERMS(), MAP)
+    expect(c.work.features.is).toBe(
+      "[features] this is one feature from the map and nothing else. It takes one gap that MAP.md lists as open, names that gap's id, records the result on its row, and adds or reopens no gap")
+    expect(c.work.bugs.is).toBe("[bugs] this is bugs and nothing else")
+  })
+
+  test("a map with no open gap closes the kind for now, and the contract stays sound", () => {
+    expect(check(TERMS(), NO_GAP_LEFT)).toMatchObject({ code: 0, sound: true, maps: { features: { open: [] } }, closed_for_now: ["features"] })
+  })
+
+  test.each([
+    ["is missing", null, "work.features.fits: MAP.md: no such file beside the contract"],
+    ["does not read", MAP.replace("## Gaps", "## Holes"), "work.features.fits: MAP.md: a map has one heading '## Gaps'"],
+  ])("is not sound when its map %s", (_name, map, why) => {
+    const c = check(TERMS(), map)
+    expect(c).toMatchObject({ code: 1, sound: false })
+    expect(c.error).toContain(why)
+  })
+
+  test.each([
+    ["an absolute path", "/etc/MAP.md"],
+    ["a path that climbs out", "docs/../../MAP.md"],
+    ["a hidden folder", ".git/MAP.md"],
+    ["a list", "[MAP.md, OTHER.md]"],
+    ["nothing", ""],
+  ])("refuses fits that is %s", (_name, value) => {
+    expect(check(TERMS(`    fits: ${value}\n`), MAP)).toMatchObject({ code: 1, sound: false, error: "work.features.fits is the path of a map inside the repository, such as MAP.md" })
+  })
+
+  test("a map in a folder is read beside the contract", () => {
+    w.write("docs/plan/MAP.md", MAP)
+    expect(check(TERMS("    fits: docs/plan/MAP.md\n"), null)).toMatchObject({ code: 0, maps: { features: { map: "docs/plan/MAP.md", open: ["G3", "G4"] } } })
+  })
+
+  test("a contract without fits checks and prints as it always has", () => {
+    const c = check(TERMS(""), null)
+    expect(c).toMatchObject({ code: 0, sound: true })
+    expect(Object.keys(c).sort()).toEqual(["code", "late_answers_go_to", "owner", "sound", "work"])
+    expect(Object.keys(c.work.features).sort()).toEqual(["about", "checked_by", "examples", "is", "motion", "must", "open_to", "people", "rules", "runs"])
+    expect(c.work.features.is).toBe("[features] this is one feature from the map and nothing else")
+    expect(contract("table", TERMS(""), null).stdout).toBe(
+      "| We are looking for | Show us | Our promise |\n|---|---|---|\n| bugs | tests pass | Team: auto-merge |\n"
+      + "| one feature from the map | tests pass | Team: auto-merge. Anyone: a human looks, 2 days |\n")
+  })
+
+  test("the README table asks for the gap's id, without reading the map", () => {
+    expect(contract("table", TERMS(), null).stdout).toContain(
+      "| one feature from the map | tests pass, the id of an open gap in MAP.md | Team: auto-merge. Anyone: a human looks, 2 days |")
+  })
+})
+
+describe("what is open to a contributor", () => {
+  // The part of `who` that decides, given what the default branch holds at each path. None stands for a 404.
+  const open = (terms: string, files: Record<string, string | null>) =>
+    py(`given = json.loads(sys.stdin.read())
+c = contract.read(given["terms"])
+def load(path):
+    if given["files"].get(path) is None:
+        raise OSError("HTTP 404: Not Found")
+    return given["files"][path]
+print(json.dumps(contract.open_with_maps({k: {"as": "anyone"} for k in c["work"]}, c, load)))`, JSON.stringify({ terms, files }))
+
+  test("a kind that fits a map carries its open gaps in rank order and how to name one", () => {
+    const [opened, closed] = open(TERMS(), { "MAP.md": MAP })
+    expect(closed).toEqual({})
+    expect(opened.bugs).toEqual({ as: "anyone" })
+    expect(opened.features.fits.map).toBe("MAP.md")
+    expect(opened.features.fits.gaps).toEqual([
+      { id: "G3", gap: "Search finds a word inside a longer one", area: "Search" },
+      { id: "G4", gap: "Export a page as | separated text", area: "Export" },
+    ])
+    expect(opened.features.fits.do).toContain('"[features] <gap id> <what changed>"')
+    expect(opened.features.fits.do).toContain("In MAP.md change only that gap's row")
+  })
+
+  test.each([
+    ["has no open gap", NO_GAP_LEFT, "MAP.md has no open gap"],
+    ["is not on the default branch", null, "MAP.md does not read: HTTP 404: Not Found"],
+    ["does not read", "# nothing here\n", "MAP.md does not read: a map has one heading '## Areas', and this has 0"],
+  ])("a kind whose map %s is not open, and says why", (_name, map, why) => {
+    const [opened, closed] = open(TERMS(), { "MAP.md": map })
+    expect(Object.keys(opened)).toEqual(["bugs"])
+    expect(closed).toEqual({ features: why })
+  })
+
+  test("a contract without fits is open as it always was", () => {
+    expect(open(TERMS(""), {})).toEqual([{ bugs: { as: "anyone" }, features: { as: "anyone" } }, {}])
   })
 })

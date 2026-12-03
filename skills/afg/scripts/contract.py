@@ -202,6 +202,7 @@ def read(text):
         raise Unsound("work lists at least one kind")
     work = {}
     for kind, w in c["work"].items():
+        w, fits = fits_of(kind, w)
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", kind) or not isinstance(w, dict):
             raise Unsound(f"work.{kind}: a kind is lower case words joined by -, with its terms under it")
         if set(w) - {"about", "must", "checked_by", "open_to", "motion", "examples"}:
@@ -247,6 +248,8 @@ def read(text):
                 raise Unsound(f"work.{kind}: {by} checks it, so it cannot auto-merge")
         work[kind] = {"motion": motion, "is": f"[{kind}] this is {w.get('about') or kind} and nothing else", "rules": rules, "runs": runs, "must": must, "checked_by": by.lstrip("@").lower(),
                       "open_to": to, "people": people, "about": w.get("about", ""), "examples": w.get("examples", "")}
+        if fits:
+            work[kind] = fitted(work[kind], fits)
     return {"owner": c["owner"], "late_answers_go_to": c["late_answers_go_to"], "work": work}
 
 
@@ -366,6 +369,72 @@ def open_gaps(m):
     return [g for g in m["gaps"] if g["status"] == "open"]
 
 
+def fits_of(kind, w):
+    """(a kind's terms without `fits`, the map it names or ""), so the contract reader reads the rest as it always has."""
+    if not isinstance(w, dict) or "fits" not in w:
+        return w, ""
+    if not isinstance(w["fits"], str) or not MAP_FILE.fullmatch(w["fits"]):
+        raise Unsound(f"work.{kind}.fits is the path of a map inside the repository, such as MAP.md")
+    return {k: v for k, v in w.items() if k != "fits"}, w["fits"]
+
+
+def fitted(w, path):
+    """A kind that fits a map: the rule that says what it is also says it is one gap, so one confirmation covers both."""
+    return {**w, "fits": path,
+            "is": f"{w['is']}. It takes one gap that {path} lists as open, names that gap's id, records the result on its row, and adds or reopens no gap"}
+
+
+def map_gaps(c, load):
+    """{kind: (its map, that map's open gaps in rank order, or the words for why it does not read)} for each kind that fits one."""
+    out = {}
+    for k, w in c["work"].items():
+        if w.get("fits"):
+            try:
+                out[k] = w["fits"], open_gaps(read_map(load(w["fits"])))
+            except MAP_UNREADABLE as e:
+                out[k] = w["fits"], f"{e}"[:300] or "it cannot be read"
+    return out
+
+
+def maps_checked(c, folder):
+    """What `check` adds where a kind fits a map beside the contract. A map that is missing or does not read is not sound."""
+    def load(path):
+        full = os.path.join(folder, path)
+        if os.path.islink(full) or not os.path.isfile(full):
+            raise Unsound("no such file beside the contract")
+        with open(full, encoding="utf-8") as f:
+            return f.read()
+    found = map_gaps(c, load)
+    for k, (path, gaps) in found.items():
+        if isinstance(gaps, str):
+            raise Unsound(f"work.{k}.fits: {path}: {gaps}")
+    return {"maps": {k: {"map": path, "open": [g["id"] for g in gaps]} for k, (path, gaps) in found.items()},
+            "closed_for_now": [k for k, (_, gaps) in found.items() if not gaps]} if found else {}
+
+
+def open_with_maps(open_here, c, load):
+    """(what is open to this account, what is closed for now and why): a kind that fits a map is open while that map has an open gap."""
+    out, closed = dict(open_here), {}
+    for k, (path, gaps) in map_gaps(c, load).items():
+        if k not in out:
+            continue
+        if not gaps or isinstance(gaps, str):
+            closed[k] = f"{path} does not read: {gaps}" if gaps else f"{path} has no open gap"
+            del out[k]
+            continue
+        out[k] = {**out[k], "fits": {
+            "map": path,
+            "do": f'Take one gap, the first that no open pull request names. Title the pull request "[{k}] <gap id> <what changed>". '
+                  f"In {path} change only that gap's row: its status to landed and its result to the pull request's number, once it has one.",
+            "gaps": [{"id": g["id"], "gap": g["gap"], "area": g["area"]} for g in gaps]}}
+    return out, closed
+
+
+def shows_gap(w):
+    """What the README table adds to "Show us" for a kind that fits a map. The map is not read, so the table never goes stale."""
+    return f", the id of an open gap in {w['fits']}" if w.get("fits") else ""
+
+
 def owner_changes(before, after):
     """(the lines of this change to a map that only the owner lands, the gap ids it closes).
 
@@ -455,6 +524,11 @@ def remote_contract(repo):
     return read(base64.b64decode(f["content"]).decode("utf-8"))
 
 
+def remote_text(repo, path):
+    f = gh("api", f"repos/{repo['full_name']}/contents/{path}?ref={repo['default_branch']}")
+    return base64.b64decode(f["content"]).decode("utf-8")
+
+
 def who():
     repo, fork = target()
     c = remote_contract(repo)
@@ -468,8 +542,10 @@ def who():
         a = audience(c, k, login, team)
         if a:
             open_here[k] = {"as": a, **w["open_to"][a], "must": w["must"], "about": w["about"], "examples": w["examples"]}
+    open_here, closed = open_with_maps(open_here, c, lambda path: remote_text(repo, path))
     return {"welcome": bool(open_here), "repository": repo["full_name"], "fork": fork, "login": login, "team": team, "open": open_here,
-            "default_branch": repo["default_branch"], "why": "" if open_here else "nothing is open to this account"}, 0 if open_here else 1
+            "default_branch": repo["default_branch"], "why": "" if open_here else "nothing is open to this account",
+            **({"closed_for_now": closed} if closed else {})}, 0 if open_here else 1
 
 
 QUERY = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
@@ -563,6 +639,7 @@ def table(c):
     rows = ["| We are looking for | Show us | Our promise |", "|---|---|---|"]
     for k, w in c["work"].items():
         show = ", ".join(f"{n} {v['shows'] if isinstance(v, dict) and v.get('shows') else 'passes' if isinstance(v, dict) else v}" for n, v in w["must"].items())
+        show += shows_gap(w)
         people = {"team": "Team", "anyone": "Anyone", "named": "Named people"}
         promise = ". ".join(f"{people[who]}: {say[o['then']](o)}" for who, o in w["open_to"].items())
         rows.append(f"| {cell(w['about'] or k)} | {cell(show)} | {cell(promise)} |")
@@ -593,7 +670,7 @@ def main():
                 c = read(f.read())
             if c is None:
                 raise Unsound("no contract: 1 in this file")
-            print(table(c) if a.cmd == "table" else json.dumps({"sound": True, **c}, indent=2))
+            print(table(c) if a.cmd == "table" else json.dumps({"sound": True, **c, **maps_checked(c, os.path.dirname(a.file) or ".")}, indent=2))
             return 0
         if a.cmd == "who":
             out, code = who()
