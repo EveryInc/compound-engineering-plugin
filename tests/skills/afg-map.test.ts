@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync, rmSync } from "node:fs"
+import { readFileSync, rmSync, symlinkSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -92,11 +92,18 @@ describe("reading a map", () => {
     ["an open gap with a result", MAP.replace("| Search | open | |", "| Search | open | half done |"), "exactly when it is no longer open"],
     ["a closed gap without a result", MAP.replace("| landed | #41 |", "| landed | |"), "exactly when it is no longer open"],
     ["a row with too few cells", MAP.replace("| Search | open | |", "| Search | open |"), "a row has 5 cells, and this has 4"],
+    ["a line under the rows that is not a row", MAP.replace(G4, G4.slice(2)), "a table ends at an empty line"],
     ["an area listed twice", MAP.replace("| Export | not explored | |", "| Search | explored | |"), "an area has a name, once"],
     ["no area at all", MAP.replace(/\| (Search|Export) \| (partly|not explored) .*\n/g, ""), "at least one area"],
   ])("refuses %s", (_name, text, why) => {
     expect(text).not.toBe(MAP)
     expect(readMap(text).error).toContain(why)
+  })
+
+  test("text that is not plain UTF-8 is refused", () => {
+    const r = py("try:\n    contract.read_map(sys.stdin.read().replace('exact match only', 'exact \\udcff'))\n    print(json.dumps({}))\n"
+      + "except contract.Unsound as e:\n    print(json.dumps({'error': str(e)}))", MAP)
+    expect(r.error).toBe("the map is not plain UTF-8")
   })
 
   test("a refusal names the line", () => {
@@ -237,6 +244,18 @@ describe("a kind that fits a map", () => {
     expect(check(TERMS(`    fits: ${value}\n`), MAP)).toMatchObject({ code: 1, sound: false, error: "work.features.fits is the path of a map inside the repository, such as MAP.md" })
   })
 
+  test("a map that is a link is not read", () => {
+    contract("check", TERMS(), null)
+    w.write("REAL.md", MAP)
+    symlinkSync("REAL.md", path.join(w.repo, "MAP.md"))
+    try {
+      const r = spawnSync("python3", [CONTRACT, "check"], { cwd: w.repo, encoding: "utf8", env: ENV })
+      expect(JSON.parse(r.stdout)).toMatchObject({ sound: false, error: "work.features.fits: MAP.md: no such file beside the contract" })
+    } finally {
+      rmSync(path.join(w.repo, "MAP.md"), { force: true })
+    }
+  })
+
   test("a map in a folder is read beside the contract", () => {
     w.write("docs/plan/MAP.md", MAP)
     expect(check(TERMS("    fits: docs/plan/MAP.md\n"), null)).toMatchObject({ code: 0, maps: { features: { map: "docs/plan/MAP.md", open: ["G3", "G4"] } } })
@@ -281,6 +300,7 @@ print(json.dumps(contract.open_with_maps({k: {"as": "anyone"} for k in c["work"]
     ])
     expect(opened.features.fits.do).toContain('"[features] <gap id> <what changed>"')
     expect(opened.features.fits.do).toContain("In MAP.md change only that gap's row")
+    expect(opened.features.fits.do).toContain('or to the words "this change" while it has none')
   })
 
   test.each([
@@ -348,6 +368,17 @@ describe("starting a job on a gap", () => {
     const r = job(world(map), "create", "--kind", "features", "--gap", "G3").json
     expect(r).toMatchObject({ reasons: ["map-unreadable"], map: "MAP.md" })
     expect(r.detail).toContain(detail)
+  })
+
+  test("a map that the default branch holds as a link starts nothing of that kind", () => {
+    const w = new World(HANDS_OFF + "autonomous_motions: [climb, create]\n")
+    w.write("contract.yaml", TERMS() + SPEED)
+    w.write("REAL.md", MAP)
+    symlinkSync("REAL.md", path.join(w.repo, "MAP.md"))
+    w.commit("contract and a linked map")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    expect(job(w.begin(), "create", "--kind", "features", "--gap", "G3").json)
+      .toMatchObject({ reasons: ["map-unreadable"], map: "MAP.md", detail: "it is not a file on the default branch" })
   })
 
   test("the map that counts is the default branch's, not the working copy's", () => {

@@ -290,7 +290,7 @@ def verdict(c, kinds, login, team):
 
 # --- the map a kind fits (references/map.md) -------------------------------------
 
-AREA_STATES = ("not explored", "partly", "explored")  # a run moves an area only to the right
+AREA_STEPS = ("not explored", "partly", "explored")
 GAP_STATES = ("open", "landed", "tried")
 GAP_ID = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,31}")
 MAP_FILE = re.compile(r"(?=.{1,200}$)[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
@@ -299,7 +299,7 @@ MAP_UNREADABLE = (Unsound, OSError, KeyError, TypeError, ValueError, UnicodeErro
 
 
 def _lines(text):
-    return text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
 def _cells(line):
@@ -328,6 +328,8 @@ def _table(lines, name):
     for n in range(i + 2, len(lines)):
         cells = _cells(lines[n])
         if cells is None:
+            if lines[n].strip() and not lines[n].startswith("#"):
+                raise Unsound(f"line {n + 1}: a table ends at an empty line, and this line is not a row")
             break
         if len(cells) != len(head):
             raise Unsound(f"line {n + 1}: a row has {len(head)} cells, and this has {len(cells)}")
@@ -337,6 +339,8 @@ def _table(lines, name):
 
 def read_map(text):
     """A map's areas and gaps in file order, which is the gaps' rank. Raises Unsound for any other shape, naming the line."""
+    if "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text):
+        raise Unsound("the map is not plain UTF-8")
     if len(text.encode("utf-8", "surrogatepass")) > MAX:
         raise Unsound("the map is too large")
     lines = _lines(text)
@@ -347,8 +351,8 @@ def read_map(text):
     for a in areas:
         if not a["area"] or a["area"] in names:
             raise Unsound(f"line {a['line']}: an area has a name, once")
-        if a["status"] not in AREA_STATES:
-            raise Unsound(f"line {a['line']}: an area is {', '.join(AREA_STATES[:-1])} or {AREA_STATES[-1]}, not {a['status']!r}")
+        if a["status"] not in AREA_STEPS:
+            raise Unsound(f"line {a['line']}: an area is {', '.join(AREA_STEPS[:-1])} or {AREA_STEPS[-1]}, not {a['status']!r}")
         names.add(a["area"])
     for g in gaps:
         if not GAP_ID.fullmatch(g["id"]) or g["id"].lower() in ids:
@@ -385,15 +389,14 @@ def fitted(w, path):
 
 
 def map_gaps(c, load):
-    """{kind: (its map, that map's open gaps in rank order, or the words for why it does not read)} for each kind that fits one."""
-    out = {}
-    for k, w in c["work"].items():
-        if w.get("fits"):
-            try:
-                out[k] = w["fits"], open_gaps(read_map(load(w["fits"])))
-            except MAP_UNREADABLE as e:
-                out[k] = w["fits"], f"{e}"[:300] or "it cannot be read"
-    return out
+    """{kind: (its map, that map's open gaps in rank order, why the map does not read or "")} for each kind that fits one."""
+    read_once = {}
+    for path in {w["fits"] for w in c["work"].values() if w.get("fits")}:
+        try:
+            read_once[path] = open_gaps(read_map(load(path))), ""
+        except MAP_UNREADABLE as e:
+            read_once[path] = [], f"{e}"[:300] or "it cannot be read"
+    return {k: (w["fits"], *read_once[w["fits"]]) for k, w in c["work"].items() if w.get("fits")}
 
 
 def maps_checked(c, folder):
@@ -405,27 +408,28 @@ def maps_checked(c, folder):
         with open(full, encoding="utf-8") as f:
             return f.read()
     found = map_gaps(c, load)
-    for k, (path, gaps) in found.items():
-        if isinstance(gaps, str):
-            raise Unsound(f"work.{k}.fits: {path}: {gaps}")
-    return {"maps": {k: {"map": path, "open": [g["id"] for g in gaps]} for k, (path, gaps) in found.items()},
-            "closed_for_now": [k for k, (_, gaps) in found.items() if not gaps]} if found else {}
+    for k, (path, _, why) in found.items():
+        if why:
+            raise Unsound(f"work.{k}.fits: {path}: {why}")
+    return {"maps": {k: {"map": path, "open": [g["id"] for g in gaps]} for k, (path, gaps, _) in found.items()},
+            "closed_for_now": [k for k, (_, gaps, _) in found.items() if not gaps]} if found else {}
 
 
 def open_with_maps(open_here, c, load):
     """(what is open to this account, what is closed for now and why): a kind that fits a map is open while that map has an open gap."""
     out, closed = dict(open_here), {}
-    for k, (path, gaps) in map_gaps(c, load).items():
+    for k, (path, gaps, why) in map_gaps(c, load).items():
         if k not in out:
             continue
-        if not gaps or isinstance(gaps, str):
-            closed[k] = f"{path} does not read: {gaps}" if gaps else f"{path} has no open gap"
+        if not gaps:
+            closed[k] = f"{path} does not read: {why}" if why else f"{path} has no open gap"
             del out[k]
             continue
         out[k] = {**out[k], "fits": {
             "map": path,
             "do": f'Take one gap, the first that no open pull request names. Title the pull request "[{k}] <gap id> <what changed>". '
-                  f"In {path} change only that gap's row: its status to landed and its result to the pull request's number, once it has one.",
+                  f"In {path} change only that gap's row: its status to landed, and its result to the pull request's number, "
+                  'or to the words "this change" while it has none.',
             "gaps": [{"id": g["id"], "gap": g["gap"], "area": g["area"]} for g in gaps]}}
     return out, closed
 
@@ -452,13 +456,24 @@ def owner_changes(before, after):
     stood = {a["area"]: a for a in old["areas"]}
     for a in new["areas"]:
         o = stood.get(a["area"])
-        if o and AREA_STATES.index(a["status"]) > AREA_STATES.index(o["status"]):
+        if o and AREA_STEPS.index(a["status"]) > AREA_STEPS.index(o["status"]):
             now[a["line"] - 1] = then[o["line"] - 1]
     if now == then:
         return [], closed
-    a = next((i for i, (x, y) in enumerate(zip(then, now)) if x != y), min(len(then), len(now)))
-    z = next((i for i, (x, y) in enumerate(zip(then[a:][::-1], now[a:][::-1])) if x != y), min(len(then), len(now)) - a)
-    return [f"- {x}" for x in then[a:len(then) - z]][:3] + [f"+ {x}" for x in now[a:len(now) - z]][:3], closed
+    gone, come = _parted(then, now)
+    return [f"- {x}" for x in gone[:3]] + [f"+ {x}" for x in come[:3]], closed
+
+
+def _parted(then, now):
+    """The lines of each version between the start and the end that both share."""
+    shared = min(len(then), len(now))
+    start = 0
+    while start < shared and then[start] == now[start]:
+        start += 1
+    end = 0
+    while end < shared - start and then[-1 - end] == now[-1 - end]:
+        end += 1
+    return then[start:len(then) - end], now[start:len(now) - end]
 
 
 def _shown(ref, path):
@@ -491,7 +506,6 @@ def widens(path, base, head=None):
         try:
             owner, closed = owner_changes(before.decode("utf-8"), after.decode("utf-8"))
         except (Unsound, UnicodeError) as e:
-            # A map that does not read at either end is not a result a run recorded.
             owner = [f"{e}"]
     return {"widens": bool(owner), "map": path, "closed": closed, "owner": owner}, 1 if owner else 0
 
