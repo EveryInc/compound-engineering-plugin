@@ -1570,6 +1570,18 @@ def job_of(rows, job_id):
     return next((r for r in rows if r["event"] == "job" and r.get("job") == job_id), None)
 
 
+def outcome_of(rows, job_id):
+    """What became of a job, for a reader who sets it beside the decision it was to change."""
+    if job_landed(rows, job_id):
+        return {"outcome": "landed"}
+    if job_landed(rows, job_id, ("rejected",)):
+        return {"outcome": "rejected"}
+    end = next((r for r in reversed(rows) if r["event"] == "job-end" and r["job"] == job_id), None)
+    if end:
+        return {"outcome": "ended", "why": end["why"]}
+    return {"outcome": "in flight" if any(r["event"] == "adopt" and r["job"] == job_id for r in rows) else "started"}
+
+
 def motion_of(job, facts):
     """The caller never picks the motion: it is the recorded job's, or what the diff is."""
     return job["motion"] if job else "stack" if facts["only_dependencies"] else "backlog"
@@ -3098,7 +3110,9 @@ def cmd_digest(a, repo):
     out["land"] = lands if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in lands]
     # Ledgers from before the hash hold a run's token, which lets whoever reads it act as that run.
     out["run"] = [brief(r, "at", "reclaimed", "under_allowance") for r in of("run")]
-    out["job"] = [brief(r, "at", "job", "motion", "what", "origin") for r in of("job")]
+    # The decision a job was to change, beside what became of it. Other jobs read as before.
+    out["job"] = [{**brief(r, "at", "job", "motion", "what", "origin", "decision"), **(outcome_of(history, r["job"]) if r.get("decision") else {})}
+                  for r in of("job")]
     skills = {r["job"]: r["via"] for r in of("adopt") if r.get("via")}
     # What the owner must decide or be told is never left out or cut.
     left_out, told = {}, ("land", "close", "rejected", "answer", "drop")
