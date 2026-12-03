@@ -1192,10 +1192,8 @@ describe("ce-setup check-health rule status", () => {
       const pack = path.join(root, "compound-packs", "house-rules")
       writeRuleFile(pack, "no-parallel-json-api.md", "Pages receive server data as props", "status: settled")
       writeRuleFile(pack, "retry-policy.md", "Retries back off exponentially", "status: contested")
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        CURRENT_VERSION_LINE + "packs:\n  - source: compound-packs/house-rules\n",
-      )
+      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: compound-packs/house-rules\n")
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
 
@@ -1203,7 +1201,7 @@ describe("ce-setup check-health rule status", () => {
       expect(result.stdout).toContain("  🟢  pack house-rules\n")
       const withheld = result.stdout.split("\n").filter((line) => line.includes("retry-policy.md"))
       expect(withheld).toEqual([
-        "  🟡  config.yaml:3: pack file `house-rules/retry-policy.md` is not published as a rule -- `status: contested` is not `settled` or `working-rule`; an undecided question belongs in the pack's `README.md`, not in a rule",
+        "  🟡  compound.yaml:2: pack file `house-rules/retry-policy.md` is not published as a rule -- `status: contested` is not `settled` or `working-rule`; an undecided question belongs in the pack's `README.md`, not in a rule",
       ])
       expect(result.stdout).not.toContain("no-parallel-json-api.md")
       expect(result.stdout).not.toContain("Pack config error:")

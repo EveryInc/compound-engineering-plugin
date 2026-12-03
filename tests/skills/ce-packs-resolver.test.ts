@@ -400,7 +400,7 @@ describe("rule status and evidence", () => {
     const local = tempDir("status")
     const pack = path.join(local, "house-rules")
     for (const [name, extra] of Object.entries(rules)) writeRuleFile(pack, name, name.replace(/\.md$/, ""), extra)
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/house-rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/house-rules\n`))
     return { out, root: out.roots[0], pack }
   }
   const untouched = (pack: string) => ({
@@ -454,7 +454,7 @@ describe("rule status and evidence", () => {
     expect(root.rules.map((r: any) => r.file)).toEqual(["no-parallel-json-api.md"])
     expect(root.withheld).toEqual(["retry-policy.md"])
     expect(out.warnings.length).toBe(1)
-    expect(out.warnings[0]).toStartWith("config.yaml:2: ")
+    expect(out.warnings[0]).toStartWith("compound.yaml:2: ")
     expect(out.warnings[0]).toContain("`house-rules/retry-policy.md` is not published as a rule")
     expect(out.warnings[0]).toContain("`status: contested`")
     expect(out.warnings[0]).toContain("an undecided question belongs in the pack's `README.md`, not in a rule")
@@ -548,7 +548,7 @@ describe("rule status and evidence", () => {
   test("a pack renamed with `id:` is cited under the id it is published as", () => {
     const local = tempDir("status-rename")
     writeRuleFile(path.join(local, "rules"), "error-responses.md", "error responses", "status: working-rule")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n    id: team-rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/rules\n    id: team-rules\n`))
     expect(out.roots[0].rules[0].citation).toBe("(pack: team-rules, error-responses.md, working rule)")
   })
 
@@ -574,7 +574,7 @@ describe("rule status and evidence", () => {
       },
     ])
     expect(out.warnings.length).toBe(1)
-    expect(out.warnings[0]).toStartWith("config.yaml:2: ")
+    expect(out.warnings[0]).toStartWith("compound.yaml:2: ")
     expect(out.warnings[0]).toContain("`house-rules/error-responses.md`")
     expect(out.warnings[0]).toContain("`" + entry + "`")
   })
@@ -595,7 +595,7 @@ describe("rule status and evidence", () => {
     writeFileSync(path.join(local, "shared-notes", "adr-002.md"), "notes kept outside the pack\n")
     symlinkSync("../shared-notes", path.join(pack, "research"))
 
-    const out = resolve(makeProject(`packs:\n  - source: ${local}\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}\n`))
     expect(out.errors).toEqual([])
     expect(out.roots[0].rules).toEqual([
       { file: "error-responses.md", status: "settled", citation: "(pack: house-rules, error-responses.md)" },
@@ -610,7 +610,7 @@ describe("rule status and evidence", () => {
     writeKnowledgeFile(pack, "top-rule.md", "top rule")
     writeRuleFile(pack, "README.md", "About this pack", "status: contested")
     writeRuleFile(path.join(pack, "research"), "observation-001.md", "an open question", "status: open")
-    const out = resolve(makeProject(`packs:\n  - source: ${local}/house-rules\n`))
+    const out = resolve(makeProject(`uses:\n  - source: ${local}/house-rules\n`))
     expect(out).toEqual({
       roots: [{ id: "house-rules", dir: realpathSync(pack), nested_rule_shaped: 1 }],
       warnings: [],

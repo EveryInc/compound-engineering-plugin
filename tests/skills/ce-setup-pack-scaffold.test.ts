@@ -32,12 +32,8 @@ function resolvePackHolding(name: string, rule: string) {
   expect(init.status, init.stderr).toBe(0)
   const pack = path.join(project, "compound-packs", "house-rules")
   mkdirSync(pack, { recursive: true })
-  mkdirSync(path.join(project, ".compound-engineering"))
   writeFileSync(path.join(pack, name), rule)
-  writeFileSync(
-    path.join(project, ".compound-engineering", "config.yaml"),
-    "packs:\n  - source: compound-packs/house-rules\n",
-  )
+  writeFileSync(path.join(project, "compound.yaml"), "uses:\n  - source: compound-packs/house-rules\n")
   const res = spawnSync("python3", [RESOLVER], {
     cwd: project,
     encoding: "utf8",
