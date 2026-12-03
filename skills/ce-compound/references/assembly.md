@@ -26,7 +26,7 @@ The orchestrating agent (main conversation) performs these steps:
 
    - Reasoning the stronger form does not state moves into that form's own text where it fits: a check's comment or failure message, a pack rule's body.
    - Reasoning that fits nowhere there, such as measured facts or rejected alternatives, stays in the learning. Cut the learning down to that remainder, add a line naming the form that now holds the rule, add `last_updated: YYYY-MM-DD`, and have the stronger form point at it where that form can. Steps 5 and 8 and grounding validation then run on the learning.
-   - When nothing remains, delete the learning, provided version control tracks the file and no other file cites its path. When either condition fails, cut it down to the line naming the new form, and name a learning that other files cite on the report's refresh recommendation line.
+   - When nothing remains, delete the learning, provided you have confirmed that version control tracks the file and that no other file cites its path. When either is not confirmed, cut it down to the line naming the new form, and name a learning that other files cite on the report's refresh recommendation line.
 
 3. **Incorporate session history findings** (if available). When the internal session-history flow returned relevant prior-session context:
    - Fold investigation dead ends and failed approaches into the **What Didn't Work** section (bug track) or **Context** section (knowledge track)
