@@ -922,10 +922,7 @@ const COMPOUND_FORM_ROWS: Scenario[] = [
       workspace_tree: [{ dir: "lint-rules", contains: "Date" }],
     },
   ),
-  // A lesson that came back (references/form.md, "When the lesson has come back").
-  // The fixture's store already holds a learning for the retry rule, and the same
-  // mistake was made again in a second function. The spec and the reference
-  // results are in packs/ce-compound-repeat.md.
+  // Per tests/skill-eval-cell/packs/ce-compound-repeat.md.
   compoundFormRow(
     "returning-rule-moves-up-a-form",
     "compound-forms-repeat",
