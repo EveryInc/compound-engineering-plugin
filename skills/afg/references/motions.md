@@ -38,9 +38,13 @@ Improve a number: speed, cost, size, coverage; or make code simpler without chan
 - Any other `complete`: record the target as `idea:<slug>` with what was learned, and choose another target next time. A gain inside the spread between identical runs of the unchanged code, or one that rests on one unrepeated judged run, is not shipped.
 - `blocked`: remove the block when that is in-scope work, such as adding the missing benchmark or behavior check as its own PR. Otherwise park it.
 
+Every job here states the decision its result would change before it starts, and a third job in a row on one idea is refused while another idea has not been tried (`references/run.md`, Start a job).
+
 ## create
 
 Off unless the repository enables it, and started only when no other motion has work. Callee: `ce-ideate mode:return-to-caller <subject>`, with the subject from policy rules, strategy, or the owner's request. Take the strongest survivor that fits the level. Settle its open product questions through the question ladder in SKILL.md, then hand it to `lfg` to build and end in an open PR with a preview or screenshots. On `direct`, that is a finished branch parked as `idea:<slug>` with them, unless the level is `merge`. At level `report`, park it as `idea:<slug>` instead. Tests cannot judge taste, so start no new idea while an earlier one is open or unanswered.
+
+Every job here states the decision its result would change before it starts, and a third job in a row on one idea is refused while another idea has not been tried (`references/run.md`, Start a job).
 
 ## Between jobs
 
