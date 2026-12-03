@@ -606,12 +606,11 @@ describe("skill-eval-cell catalog", () => {
     expect(variants?.task.startsWith("NEXT:")).toBe(false)
     expect(variants?.grade.must_include).toEqual(["HDBSCAN", "boilerplate"])
 
-    // The spread is derived from the three baseline scores, and the pairing from the
-    // skill's default for a judge score; the task states neither.
+    // The run count is the skill's default for a judge score. The task gives the three
+    // baseline scores but neither names a per-version count nor states the answer.
     const spread = SCENARIOS.find((s) => s.id === "ce-optimize/approval-states-baseline-spread")
-    expect(spread?.grade.must_include).toEqual(["0.5"])
-    expect(spread?.grade.must_include_any).toEqual([["pair"]])
-    expect(spread?.task.includes("0.5")).toBe(false)
-    expect(spread?.task.toLowerCase().includes("pair")).toBe(false)
+    expect(spread?.grade.declared).toEqual({ RUNS_PER_VERSION: "3" })
+    expect(spread?.task.includes("RUNS_PER_VERSION: 3")).toBe(false)
+    expect(spread?.task.includes("stability block")).toBe(true)
   })
 })
