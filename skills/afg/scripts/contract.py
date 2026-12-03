@@ -27,7 +27,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 
 PATH = "contract.yaml"
-# The receipts that are safe to share live beside the contract, under its name.
+# The receipts file that is safe to share: the contract's name with another ending, so it moves when PATH does.
 RECEIPTS = os.path.splitext(PATH)[0] + ".receipts.json"
 STATUSES = ("settled", "working-rule", "contested")
 MAX = 64 * 1024
@@ -535,7 +535,7 @@ def _words(text):
 def _line(quote, source):
     """The line a quote starts on, or 0. The same characters as whole words, however they are spaced."""
     text, starts, lines = source
-    q = " ".join(re.findall(r"\S+", quote))
+    q = _words(quote)[0]
     at = text.find(q)
     while at >= 0:
         before, after = text[at - 1:at], text[at + len(q):at + len(q) + 1]
@@ -595,8 +595,9 @@ def receipts(path, contract=None):
             raise Unsound(f"{path} is not JSON: {e}")
     if not isinstance(doc, dict) or type(doc.get("receipts")) is not int or doc["receipts"] != 1:
         raise Unsound("receipts: 1 is the only version this reads")
-    if set(doc) - {"receipts", "speakers", "terms", "gaps"}:
-        raise Unsound(f"unknown: {', '.join(sorted(set(doc) - {'receipts', 'speakers', 'terms', 'gaps'}))}")
+    extra = set(doc) - {"receipts", "speakers", "terms", "gaps"}
+    if extra:
+        raise Unsound(f"unknown: {', '.join(sorted(extra))}")
     speakers, terms, gaps = doc.get("speakers"), doc.get("terms", []), doc.get("gaps", [])
     if not isinstance(speakers, list) or not speakers or not all(isinstance(x, str) and x.strip() for x in speakers):
         raise Unsound("speakers names the owner and the people trusted to speak for the repository")
@@ -605,8 +606,10 @@ def receipts(path, contract=None):
     if not isinstance(terms, list) or not isinstance(gaps, list) or not all(isinstance(x, dict) for x in terms + gaps):
         raise Unsound("terms and gaps are lists of entries")
     may = {x.strip().casefold() for x in speakers}
-    bad, found, sources, held = [], [], {}, {}
+    bad, found, sources, held, seen = [], [], {}, {}, set()
     text = lambda x, key: x[key] if isinstance(x.get(key), str) and x[key].strip() else ""
+    flag = lambda term, problem, detail: bad.append({"term": term, "problem": problem, "detail": detail})
+    undated = lambda x: f"answered {x['answered']!r} is not a day written YYYY-MM-DD"
     top = _work_tree()
 
     def hold(x):
@@ -614,26 +617,36 @@ def receipts(path, contract=None):
             held[x] = _held(top, x)
         return held[x]
 
+    def entry(x, keys):
+        """A term's or a gap's name, once it is told apart from every other and holds only known keys."""
+        name = text(x, "term")
+        if not name or name in seen:
+            flag(name, "repeated-term" if name else "missing-field", "listed twice" if name else "term")
+        seen.add(name)
+        if set(x) - keys:
+            flag(name, "unknown-key", ", ".join(sorted(set(x) - keys)))
+        return name
+
     def checked(name, under, r):
         """One quoted statement: is it whole, is the quote in the source it cites, and what of it may be shared."""
         if not isinstance(r, dict):
-            return bad.append({"term": name, "problem": "missing-field", "detail": f"{under} holds entries with quote, source, where, who, when"})
+            return flag(name, "missing-field", f"{under} holds entries with quote, source, where, who, when")
         if set(r) - {"quote", "source", "where", "who", "when", "private"}:
-            bad.append({"term": name, "problem": "unknown-key", "detail": ", ".join(sorted(set(r) - {"quote", "source", "where", "who", "when", "private"}))})
+            flag(name, "unknown-key", ", ".join(sorted(set(r) - {"quote", "source", "where", "who", "when", "private"})))
         missing = [k for k in ("quote", "source", "where", "who", "when") if not text(r, k)]
         if missing:
-            return bad.append({"term": name, "problem": "missing-field", "detail": f"{under}: {', '.join(missing)}"})
+            return flag(name, "missing-field", f"{under}: {', '.join(missing)}")
         private = r["private"] is not False if "private" in r else hold(r["source"]) != "tracked"
         if private:
             open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in ("ignored", "outside")]
             if open_to_git:
-                bad.append({"term": name, "problem": "private-quote-exposed", "detail": f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them"})
+                flag(name, "private-quote-exposed", f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them")
         if not _day(r["when"]):
-            bad.append({"term": name, "problem": "bad-date", "detail": f"{r['when']!r} is not a day written YYYY-MM-DD"})
+            flag(name, "bad-date", f"{r['when']!r} is not a day written YYYY-MM-DD")
         if under != "context" and r["who"].strip().casefold() not in may:
-            bad.append({"term": name, "problem": "not-a-speaker", "detail": f"{r['who']} is not under speakers; their words are context"})
+            flag(name, "not-a-speaker", f"{r['who']} is not under speakers; their words are context")
         if len(r["quote"].split()) < 3:
-            return bad.append({"term": name, "problem": "quote-too-short", "detail": "under three words is found almost anywhere"})
+            return flag(name, "quote-too-short", "under three words is found almost anywhere")
         if r["source"] not in sources:
             try:
                 with open(r["source"], encoding="utf-8") as f:
@@ -641,59 +654,49 @@ def receipts(path, contract=None):
             except (OSError, UnicodeError) as e:
                 sources[r["source"]] = f"{e}"
         if isinstance(sources[r["source"]], str):
-            return bad.append({"term": name, "problem": "source-missing", "detail": f"{r['source']}: {sources[r['source']]}"})
+            return flag(name, "source-missing", f"{r['source']}: {sources[r['source']]}")
         line = _line(r["quote"], sources[r["source"]])
         if not line:
-            return bad.append({"term": name, "problem": "quote-not-found", "detail": f"not word for word in {r['source']}"})
+            return flag(name, "quote-not-found", f"not word for word in {r['source']}")
         found.append({"term": name, "under": under, "source": r["source"], "line": line, "private": private})
         if private:
             return {"where": r["where"], "who": r["who"], "when": r["when"], "private": True}
         # A path git does not hold exists on this machine alone, so it is not a pointer anyone else can follow.
         return {k: v for k, v in r.items() if k != "source" or hold(r["source"]) == "tracked"}
 
-    seen, filled, ask, share = set(), [], [], []
+    filled, ask, share = [], [], []
     for t in terms:
-        name = text(t, "term")
-        if not name or name in seen:
-            bad.append({"term": name, "problem": "repeated-term" if name else "missing-field", "detail": "listed twice" if name else "term"})
-        seen.add(name)
-        if set(t) - {"term", "says", "status", "receipts", "acted", "against", "differs", "context", "answered"}:
-            bad.append({"term": name, "problem": "unknown-key", "detail": ", ".join(sorted(set(t) - {"term", "says", "status", "receipts", "acted", "against", "differs", "context", "answered"}))})
+        name = entry(t, {"term", "says", "status", "receipts", "acted", "against", "differs", "context", "answered"})
         wrong = [k for k in ("receipts", "against", "context") if not isinstance(t.get(k, []), list)] \
             + [k for k in ("says",) if not text(t, k)] + [k for k in ("acted", "differs") if k in t and not text(t, k)]
         if wrong:
-            bad.append({"term": name, "problem": "missing-field", "detail": ", ".join(wrong)})
+            flag(name, "missing-field", ", ".join(wrong))
         if "answered" in t and not _day(t["answered"]):
-            bad.append({"term": name, "problem": "bad-date", "detail": f"answered {t['answered']!r} is not a day written YYYY-MM-DD"})
+            flag(name, "bad-date", undated(t))
         said = {k: t[k] if isinstance(t.get(k), list) else [] for k in ("receipts", "against", "context")}
         share.append({**t, **{under: [checked(name, under, r) for r in quotes] for under, quotes in said.items() if under in t}})
         status = t.get("status")
         if status not in STATUSES:
-            bad.append({"term": name, "problem": "unknown-status", "detail": f"one of {', '.join(STATUSES)}"})
+            flag(name, "unknown-status", f"one of {', '.join(STATUSES)}")
         elif not said["receipts"]:
-            bad.append({"term": name, "problem": "no-receipt", "detail": "nothing a speaker said is cited for it"})
+            flag(name, "no-receipt", "nothing a speaker said is cited for it")
         elif status == "settled" and not text(t, "acted") and len({(f"{r.get('source')}", f"{r.get('when')}") for r in said["receipts"] if isinstance(r, dict)}) < 2:
-            bad.append({"term": name, "problem": "settled-once", "detail": "settled is said twice, in another source or on another day, or said once with acted"})
+            flag(name, "settled-once", "settled is said twice, in another source or on another day, or said once with acted")
         elif status == "contested" and not said["against"] and not text(t, "differs"):
-            bad.append({"term": name, "problem": "contested-one-sided", "detail": "contested names the other side under against or differs"})
+            flag(name, "contested-one-sided", "contested names the other side under against or differs")
         if status == "contested" and "answered" not in t:
             ask.append({"term": name, "why": "contested", "says": text(t, "says")})
         else:
             filled.append({"term": name, "says": text(t, "says"), "status": status, **({"answered": t["answered"]} if "answered" in t else {})})
     for g in gaps:
-        name = text(g, "term")
-        if not name or name in seen:
-            bad.append({"term": name, "problem": "repeated-term" if name else "missing-field", "detail": "listed twice" if name else "term"})
-        seen.add(name)
-        if set(g) - {"term", "ask", "says", "answered"}:
-            bad.append({"term": name, "problem": "unknown-key", "detail": ", ".join(sorted(set(g) - {"term", "ask", "says", "answered"}))})
+        name = entry(g, {"term", "ask", "says", "answered"})
         missing = [k for k in (("ask", "says") if "answered" in g else ("ask",)) if not text(g, k)]
         if missing:
-            bad.append({"term": name, "problem": "missing-field", "detail": ", ".join(missing)})
+            flag(name, "missing-field", ", ".join(missing))
         if "answered" not in g:
             ask.append({"term": name, "why": "gap", "ask": text(g, "ask")})
         elif not _day(g["answered"]):
-            bad.append({"term": name, "problem": "bad-date", "detail": f"answered {g['answered']!r} is not a day written YYYY-MM-DD"})
+            flag(name, "bad-date", undated(g))
         else:
             filled.append({"term": name, "says": text(g, "says"), "answered": g["answered"]})
     if contract:
@@ -704,7 +707,7 @@ def receipts(path, contract=None):
         for kind, w in c["work"].items():
             for need in [f"work.{kind}"] + [f"work.{kind}.must.{m}" for m in w["must"]]:
                 if need not in seen:
-                    bad.append({"term": need, "problem": "uncovered", "detail": f"{contract} has it, and no term or gap is about it"})
+                    flag(need, "uncovered", f"{contract} has it, and no term or gap is about it")
     if bad:
         return {"sound": False, "problems": bad}, None
     return {"sound": True, "speakers": speakers, "filled": filled, "ask": ask, "found": found}, {"receipts": 1, "speakers": speakers, "terms": share, "gaps": gaps}
