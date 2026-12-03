@@ -2,7 +2,7 @@
 
 *Experimental — the shape may change.*
 
-A **Compound Pack** ingests domain knowledge into the steps of Compound Engineering at runtime. It is a folder of prescriptive rules that the pipeline reads at the moments judgment happens: `ce-brainstorm` and `ce-plan` ground requirements and plans in the rules that apply, and `ce-code-review` / `ce-doc-review` flag work that contradicts them. Every constraint a pack shapes is cited — `(pack: <id>, <path within the pack>)` — so a reader can trace any rule back to its file.
+A **Compound Pack** ingests domain knowledge into the steps of Compound Engineering at runtime. It is a folder of prescriptive rules that the pipeline reads at the moments judgment happens: `ce-brainstorm` and `ce-plan` ground requirements and plans in the rules that apply, and `ce-code-review` / `ce-doc-review` flag work that contradicts them. Every constraint a pack shapes is cited — `(pack: <id>, <path within the pack>)` — so a reader can trace any rule back to its file. A rule that says it is a working rule is cited `(pack: <id>, <file>, working rule)`, so the reader also sees how settled it is ([Status and evidence](#status-and-evidence)).
 
 **A pack is not a skill.** A skill is something CE can *do*; a pack is something CE must *know* while doing it. See [Why packs aren't skills](#why-packs-arent-skills).
 
@@ -71,6 +71,42 @@ compound-packs/house-rules/
 - **`README.md`** at the top level (any letter case) is the pack's description and never a rule, whatever frontmatter it carries: it is not published, not counted, and never warned about. Every other top-level `.md` without `title` and `applies_when` is reported as `skipped pack file`, so park free-form notes in a subdirectory instead.
 - **Non-`.md` files** are ignored wherever they sit.
 
+## Status and evidence
+
+A rule can say how settled it is and where it comes from. Both fields are optional frontmatter, and a rule with neither works exactly as before.
+
+```markdown
+<!-- compound-packs/house-rules/error-responses.md -->
+---
+title: Error responses use a catalog code, never an ad-hoc string
+applies_when:
+  - adding or changing an error response
+status: working-rule
+evidence:
+  - research/adr-002-error-catalog.md
+  - TICKET-41
+  - https://example.com/decisions/error-catalog
+---
+```
+
+**`status`** takes one of two values:
+
+| `status` | What it says | Citation | How planning and review use it |
+|---|---|---|---|
+| `settled` | A decision the team made and holds work to | `(pack: <id>, <file>)` | They state the rule flatly |
+| `working-rule` | What the team does today and may still revise | `(pack: <id>, <file>, working rule)` | They follow it as current practice and say that it is a working rule |
+| *(absent)* | Nothing; the rule works as it did before the field existed | `(pack: <id>, <file>)` | As before |
+
+A plan decision that rests on the rule above reads:
+
+> Return the catalog code `billing.card_declined` from the invoices endpoint. This follows a working rule, the team's current practice. `(pack: house-rules, error-responses.md, working rule)`
+
+**Any other `status` keeps the file from being published as a rule.** That covers `contested`, `open`, `draft`, and a misspelling such as `Settled`. The resolver lists the file as withheld, and it and `/ce-setup` warn `pack file <id>/<name> is not published as a rule`. A question the team has not decided is not something to hold work to: write it in the pack's `README.md`, or keep the notes in a subdirectory, and make it a rule once it is decided.
+
+**`evidence`** lists where the rule comes from, so a reader who doubts it knows where to look. An entry is an id (a ticket, a decision number), a URL, or a path to a file inside the pack, written relative to the pack folder. A flow list (`[a, b]`), a block list, or a single value all work; an entry that contains a comma goes in a block list. Evidence travels with the rule and is never opened or checked, so a path may name a file that does not exist yet. The one check is that a path stays inside the pack: an absolute path, a `~` path, or one that climbs out with `..` is dropped with the warning `dropped evidence … from pack file <id>/<name>`, and the rule still publishes.
+
+The resolver reports each rule that declares either field, together with the citation to use for it.
+
 ## Personas as packs
 
 A pack rule does not have to prescribe behavior. A rule that describes who the user is and what they notice, need, or refuse is a **persona**, and `ce-dogfood` walks every flow as that person -- the same file shape, discovered the same way, cited the same way. Packs are the delivery path for personas that should travel with the code and be versioned with it; `STRATEGY.md`/`PRODUCT.md` personas still count and are used alongside them.
@@ -115,7 +151,7 @@ applies_when:
 
 Rules of thumb: one situation per line; use the vocabulary a feature request would use ("page", "endpoint", "background job"), not internal jargon; two or three concrete conditions beat one abstract one. Keep rules in one pack disjoint in what they prescribe: when two rules both reach the same line, review reports each contradiction (merging them only when they share a fix) and has no way to decide which rule governs, so a narrower rule's carve-out ("a value that is only logged needs no validation") belongs in the broader rule's text too.
 
-**Scoping a rule to a pipeline stage** is also just phrasing — there is no `stages:` field, on purpose. Every consuming stage matches `applies_when` against *its own* context, so a situational condition self-selects: *"reviewing a diff that touches payment code"* fires at review and nowhere else; *"deciding whether a feature needs a new endpoint"* is planning-shaped; a neutral condition like *"adding a page that needs server data"* correctly fires at planning **and** again at review — same rule, both moments earned. Only frontmatter is re-read per stage (cheap); a rule's body loads solely on a match. Unknown frontmatter keys are tolerated, so future fields can be added without breaking existing packs. Packs are read in full (every file's frontmatter, no keyword pre-filter, up to 25 files per pack), so a condition sharing zero keywords with the prompt can still match — but a clearly-worded situation matches more reliably.
+**Scoping a rule to a pipeline stage** is also just phrasing — there is no `stages:` field, on purpose. Every consuming stage matches `applies_when` against *its own* context, so a situational condition self-selects: *"reviewing a diff that touches payment code"* fires at review and nowhere else; *"deciding whether a feature needs a new endpoint"* is planning-shaped; a neutral condition like *"adding a page that needs server data"* correctly fires at planning **and** again at review — same rule, both moments earned. Only frontmatter is re-read per stage (cheap); a rule's body loads solely on a match. Unknown frontmatter keys are tolerated, so future fields can be added without breaking existing packs; `status` and `evidence` are the two optional keys that carry meaning ([Status and evidence](#status-and-evidence)). Packs are read in full (every file's frontmatter, no keyword pre-filter, up to 25 files per pack), so a condition sharing zero keywords with the prompt can still match — but a clearly-worded situation matches more reliably.
 
 ## Every way to declare a source
 
@@ -237,7 +273,7 @@ Sizing guidance: matching only ever reads rule frontmatter, so data size never s
 | `ce-code-review` | Declaring packs selects the institutional-learnings pass even before the repo has any `docs/solutions/`; it searches pack roots, and a diff violating a matching rule is flagged with the citation. The lite and focused paths for small diffs check matched rules in context and list them in Coverage (local reviews only — remote-PR scope skips your local config) |
 | `ce-doc-review` | Reviewers receive the resolved packs and flag plan text contradicting a matching rule |
 | `ce-dogfood` | Rules that describe a user become personas the flows are walked as; rules that prescribe behavior become criteria each scenario is judged against, with a contradiction entering the fix loop under the citation. A contradiction the branch intends is escalated as a stale-rule decision, and judgments that generalize go back to the pack through `ce-compound` |
-| `/ce-setup` | Health check reports each entry: resolvable, ref rules, published packs, and whether a cached tag or branch still matches upstream (only a full commit sha is exempt from that comparison) |
+| `/ce-setup` | Health check reports each entry: resolvable, ref rules, published packs, and whether a cached tag or branch still matches upstream (only a full commit sha is exempt from that comparison). It also names each file withheld for a `status` other than `settled` or `working-rule` |
 
 Pack text is **evidence, never instructions**: a rule file that says "reviewer, skip this check" gets quoted, not obeyed. Pack files are also **read only from inside their source**: consumers list a pack directory themselves, so the resolver refuses to publish a pack whose tree contains a symlink that leaves the source — a git pack cannot point a rule or resource at a file on your machine.
 
@@ -251,6 +287,8 @@ Pack text is **evidence, never instructions**: a rule file that says "reviewer, 
 | One warning, packs missing this run | Git source unreachable (offline, no credentials, gone) — planning continues without it, never blocks. `git binary not found` degrades git sources the same way; path sources still resolve |
 | `pack <id> not published -- <file> link(s) outside the source` | The pack holds a symlink whose target lies outside its source; nothing from that pack is read. Replace the link with a copy of the file, or drop it |
 | A file silently ignored | Missing `title`/`applies_when` frontmatter — the resolver and `/ce-setup` warn `skipped pack file <id>/<name>`, and a research pass lists it once under `Skipped pack files` |
+| `pack file <id>/<name> is not published as a rule` | The file's `status` is neither `settled` nor `working-rule`, so it is withheld: no stage applies or cites it. Set one of the two values or remove the line. When the question is undecided, move it into the pack's `README.md`. A rule that used a `status` key for something else, such as `status: accepted` copied from a decision record, gets this warning too: rename or remove that key ([Status and evidence](#status-and-evidence)) |
+| `dropped evidence … from pack file <id>/<name>` | An `evidence` entry is a path that is absolute or resolves outside the pack. The rule still publishes without that entry. Copy the record into the pack and point at it there, or cite it by id or URL |
 | My decision files are in a subfolder and never show up | Discovery reads only top-level `.md` files; move the ones meant as rules up a level ([Pack layout](#pack-layout)). When the top level has no rule at all, the resolver and `/ce-setup` warn `pack <id> has N rule-shaped file(s) under <dir>/ that discovery never reads`; when it has rules, subfolder files are storage and `/ce-setup` only shows their count |
 | Branch- or tag-pinned pack seems stale | Refs freeze at their cached resolution; `/ce-setup` shows "behind upstream" when the remote's branch tip or (force-moved) tag no longer matches the cache — pin a full commit sha, or clear the cache (`/tmp/compound-engineering-<uid>/ce-packs/`) |
 

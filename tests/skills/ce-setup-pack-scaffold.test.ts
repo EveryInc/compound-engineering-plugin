@@ -1,8 +1,10 @@
 import { spawnSync } from "child_process"
-import { existsSync, readFileSync } from "fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs"
+import { tmpdir } from "os"
 import path from "path"
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { load } from "js-yaml"
+import { isolatedGitEnv } from "./helpers/packs-fixtures"
 
 // ce-setup's pack scaffold exists because a first pack authored by hand put its
 // decision records under research/ and nothing was ever discovered. These guards
@@ -18,6 +20,32 @@ const SKILL = read("skills/ce-setup/SKILL.md")
 const REFERENCE_PATH = "skills/ce-setup/references/pack-scaffold.md"
 const TEMPLATE_PATH = "skills/ce-setup/assets/pack-rule-template.md"
 const RESOLVER = path.join(REPO, "skills/ce-setup/scripts/packs-resolve.py")
+
+setDefaultTimeout(30000)
+const scratch = mkdtempSync(path.join(tmpdir(), "ce-setup-pack-scaffold-"))
+afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+
+/** Resolve a throwaway repo whose one pack, `house-rules`, holds `rule` as its only file. */
+function resolvePackHolding(name: string, rule: string) {
+  const project = mkdtempSync(path.join(scratch, "project-"))
+  const init = spawnSync("git", ["init", "-q"], { cwd: project, encoding: "utf8", env: isolatedGitEnv })
+  expect(init.status, init.stderr).toBe(0)
+  const pack = path.join(project, "compound-packs", "house-rules")
+  mkdirSync(pack, { recursive: true })
+  mkdirSync(path.join(project, ".compound-engineering"))
+  writeFileSync(path.join(pack, name), rule)
+  writeFileSync(
+    path.join(project, ".compound-engineering", "config.yaml"),
+    "packs:\n  - source: compound-packs/house-rules\n",
+  )
+  const res = spawnSync("python3", [RESOLVER], {
+    cwd: project,
+    encoding: "utf8",
+    env: { ...isolatedGitEnv, CE_PACKS_CACHE_ROOT: mkdtempSync(path.join(scratch, "cache-")) },
+  })
+  expect(res.status, res.stderr).toBe(0)
+  return { out: JSON.parse(res.stdout), pack: realpathSync(pack) }
+}
 
 function frontmatter(body: string): Record<string, unknown> {
   const match = body.match(/^---\r?\n([\s\S]*?)\r?\n---/)
@@ -81,6 +109,53 @@ sys.exit(0 if m._is_knowledge_file(${JSON.stringify(path.join(REPO, TEMPLATE_PAT
     expect(body).toMatch(/top-level `\.md` files with `title` and `applies_when`/)
     expect(body).toMatch(/subfolders are storage/)
     expect(body).not.toContain("<!--")
+  })
+
+  // The two optional fields ship commented out, so a scaffolded rule claims no
+  // status until its author decides one, and resolves as rules always have.
+  test("the template shows `status` and `evidence` as one commented line each and publishes without either", () => {
+    const template = read(TEMPLATE_PATH)
+    const fm = frontmatter(template)
+    expect(fm.status).toBeUndefined()
+    expect(fm.evidence).toBeUndefined()
+
+    const statusLines = template.split("\n").filter((line) => /^#\s*status:/.test(line))
+    expect(statusLines.length).toBe(1)
+    expect(statusLines[0]).toContain("`settled`")
+    expect(statusLines[0]).toContain("`working-rule`")
+    const evidenceLines = template.split("\n").filter((line) => /^#\s*evidence:/.test(line))
+    expect(evidenceLines.length).toBe(1)
+    expect(evidenceLines[0]).toContain("inside this pack")
+
+    const { out, pack } = resolvePackHolding("first-rule.md", template)
+    expect(out).toEqual({
+      roots: [{ id: "house-rules", dir: pack, nested_rule_shaped: 0 }],
+      warnings: [],
+      errors: [],
+      entries: 1,
+    })
+  })
+
+  // An author turns a field on by deleting the leading `# `. The explanation
+  // after the value must stay a comment, or it would become part of the value
+  // and an unintended status would withhold the rule.
+  test("uncommenting the template's two lines yields an accepted status and evidence that stays in the pack", () => {
+    const uncommented = read(TEMPLATE_PATH).replace(/^# (status|evidence):/gm, "$1:")
+    const fm = frontmatter(uncommented)
+    expect(fm.status).toBe("working-rule")
+    expect(Array.isArray(fm.evidence)).toBe(true)
+
+    const { out } = resolvePackHolding("first-rule.md", uncommented)
+    expect(out.warnings).toEqual([])
+    expect(out.roots[0].rules).toEqual([
+      {
+        file: "first-rule.md",
+        status: "working-rule",
+        evidence: fm.evidence,
+        citation: "(pack: house-rules, first-rule.md, working rule)",
+      },
+    ])
+    expect(out.roots[0].withheld).toBeUndefined()
   })
 
   test("the guides lead with the scaffold and no longer list a pack-authoring skill as unbuilt", () => {
