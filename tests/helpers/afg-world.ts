@@ -85,8 +85,15 @@ if a[0] == "api":
         out(w["prs"][m[1]].get("api_" + m[2], [])[(page - 1) * 100:page * 100])
     m = re.search(r"issues/(\\d+)/comments", u)
     if m: out(w.get("comments", {}).get(m[1], []))
+    m = re.search(r"pulls/(\\d+)$", u)
+    if m:
+        if w.get("pull_error"): print(w["pull_error"], file=sys.stderr); sys.exit(1)
+        if m[1] not in w["prs"]: print('{"message":"Not Found","status":"404"}'); print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
+        p = w["prs"][m[1]]
+        out({"number": p["number"], "state": "open" if p["state"] == "OPEN" else "closed", "merged": p["state"] == "MERGED"})
     m = re.search(r"issues/(\\d+)$", u)
     if m:
+        if m[1] not in w["issues"] and m[1] not in w["prs"]: print('{"message":"Not Found","status":"404"}'); print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
         if m[1] not in w["issues"]:
             p = w["prs"][m[1]]
             out({"number": p["number"], "user": {"login": p["author"]["login"]}, "state": "open", "pull_request": {}, "updated_at": p["updatedAt"]})

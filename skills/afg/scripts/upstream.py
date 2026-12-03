@@ -21,7 +21,7 @@ LOCAL = ".compound-engineering/config.local.yaml"
 STORE = ".context/compound-engineering/afg"
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
-           "turn", "check", "review", "rule", "park", "answer", "retire", "decisions", "digest",
+           "turn", "check", "review", "rule", "park", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
            "upstream", "rules", "search", "judge", "reproduce", "ready", "verdict"}
 RULE_FILE = re.compile(
     r"^((\.github|docs)/)?(contributing|security|code_of_conduct|(ai|llm)[-_]\w+|dco|cla|governance|pull_request_template)"

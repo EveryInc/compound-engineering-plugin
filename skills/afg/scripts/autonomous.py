@@ -17,7 +17,7 @@ Store: <main checkout>/.context/compound-engineering/afg/, shared by every
 linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.
   state.json    the run lease
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
-                main-check, looked, blocked,
+                main-check, looked, blocked, chose, audit, flags,
                 upstream-rules, upstream-search, upstream-judge, upstream-ready, upstream-verdict,
                 park, answer, retire, land-intent, land, rejected, close, update
   allowance.json  optional, written by whatever shares this machine's capacity
@@ -96,6 +96,10 @@ UNTIL = re.compile(r"date:([0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])
 WAIT_DAYS = 30
 # How many recent entries a digest prints of the kinds the owner need not be told, and how much of a long text and a hash.
 DIGEST_RECENT, DIGEST_TEXT, DIGEST_HASH = 5, 160, 12
+# How long a choice can still be checked and a reader's flags stay shown, and how much a reader may flag.
+TRAIL_DAYS, FLAG_MAX, FLAG_TEXT = 7, 10, 400
+ITEM_KINDS = ("pr", "issue", "main", "idea", "security", "commit", "sweep", "setting")
+EVIDENCE = re.compile(r"^(commit:[0-9a-f]{40}|(pr|issue):[1-9][0-9]*)$")
 JOBS_AT_ONCE = 2
 JOBS_WITH_ROOM = 4
 BUSY_PER_CPU = 4
@@ -3063,7 +3067,7 @@ def cmd_park(a, repo):
     if a.instruction is not None and len(a.instruction.strip()) < 20:
         return deny("instruction-missing")
     kind, _, number = a.item.partition(":")
-    if kind not in ("pr", "issue", "main", "idea", "security", "commit", "sweep", "setting"):
+    if kind not in ITEM_KINDS:
         return deny("item-invalid")
     updated = None
     if kind in ("pr", "issue"):
@@ -3185,6 +3189,10 @@ def cmd_digest(a, repo):
         return v[:DIGEST_TEXT] + "..." if isinstance(v, str) and len(v) > DIGEST_TEXT else [clip(x) for x in v] if isinstance(v, list) else v
 
     out = {k: of(k) for k in ("rejected", "close", "update", "answer", "drop")}
+    seen = trail(history)
+    # The choices that still stand; the ones they replaced only when everything is asked for.
+    out["chose"] = [{k: v for k, v in r.items() if v is not None and k != "event"}
+                    for r in seen["live"] + (seen["replaced"] if a.full else []) if parse_iso(r["at"]) > cutoff]
     # A few facts each, because every landing is printed, with the start of the hash, which `drop --landed` takes.
     out["land"] = lands if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in lands]
     # Ledgers from before the hash hold a run's token, which lets whoever reads it act as that run.
@@ -3198,12 +3206,196 @@ def cmd_digest(a, repo):
         left_out = {k: len(v) - DIGEST_RECENT for k, v in {**out, "skills": skills}.items() if k not in told and len(v) > DIGEST_RECENT}
         out = {k: v if k in told else [{n: clip(x) for n, x in r.items()} for r in v[-DIGEST_RECENT:]] for k, v in out.items()}
         skills = dict(list(skills.items())[-DIGEST_RECENT:])
+    # Adopted work no audit covers is named on the board; a busy day's worth is only counted here.
+    waits = seen["unchecked_jobs"] if a.full else len(seen["unchecked_jobs"])
     return emit({"since": iso(cutoff), **out, "left_out": left_out, "skills": skills,
                  # Guards changed without a person, told afterward.
                  "guards": [r for r in rows if r["event"] == "receipt" and r.get("kind") == "guard" and r["ok"]],
+                 # The window never narrows what no audit covered, what was corrected, or the last audit. A reader's flags are whole.
+                 "trail": {**{k: seen[k] for k in ("unchecked", "corrected", "audit")}, "unchecked_jobs": waits,
+                           "flags": [f for f in seen["flags"] if parse_iso(f["at"]) > cutoff]},
                  "prepared": upstream.waiting(sys.modules[__name__], repo, ledger(repo)) if repo.upstream and "problem" not in repo.upstream else [],
                  "parked": [brief(r, "at", "item", "needs", "why", "recommend")
                             for r in sorted(parked(rows).values(), key=lambda r: r["at"])]})
+
+
+# --- the trail: what a run chose, what the script could check, what a reader flagged ---
+
+def trail(rows):
+    """The state of the trail, for the digest and the board alike, so the two cannot disagree about one ledger.
+
+    Lenient about rows: the board hands over ledgers that this script did not validate.
+    """
+    cutoff = now() - timedelta(days=TRAIL_DAYS)
+
+    def recent(r):
+        try:
+            return parse_iso(r["at"]) > cutoff
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
+
+    chose = [r for r in rows if r.get("event") == "chose" and r.get("id")]
+    audits = [r for r in rows if r.get("event") == "audit" and r.get("id")]
+    replaced = {r["replaces"] for r in chose if r.get("replaces")}
+    # The last word on each choice, and every head a check has covered.
+    found = {c["id"]: c.get("found") for a in audits for c in a.get("choices") or [] if isinstance(c, dict) and c.get("id")}
+    heads = {(j.get("job"), j.get("head")) for a in audits for j in a.get("jobs") or [] if isinstance(j, dict)}
+    live = [{**r, "found": found.get(r["id"])} for r in chose if r["id"] not in replaced]
+    last = {}
+    for r in rows:
+        if r.get("event") == "adopt" and r.get("job") and r.get("head"):
+            last[r["job"]] = r
+    return {
+        "live": live,
+        "choices": sum(recent(r) for r in live),
+        "replaced": [r for r in chose if r["id"] in replaced],
+        # One bound for every reader: a choice or an adopted head older than this is neither checked nor called unchecked.
+        "unchecked": [r["id"] for r in live if recent(r) and r["found"] in (None, "unchecked")],
+        "unchecked_jobs": [{"job": j, "head": r["head"]} for j, r in last.items() if recent(r) and (j, r["head"]) not in heads],
+        "corrected": [{"id": r["id"], "what": r.get("what"), "replaces": r["replaces"]}
+                      for r in live if recent(r) and found.get(r.get("replaces")) == "missing"],
+        "audit": ({k: audits[-1].get(k) for k in ("id", "at", "result")} if audits else None),
+        "flags": [{k: r.get(k) for k in ("at", "audit", "reviewer", "read", "why", "flags")}
+                  for r in rows if r.get("event") == "flags" and recent(r)],
+    }
+
+
+def clean(text):
+    return without_token(text) if isinstance(text, str) else text
+
+
+def cmd_chose(a, repo):
+    """Record a choice the ledger would otherwise miss: a fork taken, an approach dropped, a step skipped."""
+    if a.evidence and not EVIDENCE.match(a.evidence):
+        return deny("evidence-invalid")
+    if a.item and a.item.partition(":")[0] not in ITEM_KINDS:
+        return deny("item-invalid")
+    with locked(repo):
+        require_lease(repo, a.token)
+        rows = ledger(repo)
+        about = {"job": a.job, "item": a.item}
+        if a.replaces:
+            # History is never edited: the earlier row stays, and this one stands in its place for the same work.
+            old = next((r for r in trail(rows)["live"] if r["id"] == a.replaces), None)
+            if not old:
+                return deny("choice-unknown")
+            kept = {k: old.get(k) for k in about}
+            if any(about.values()) and about != kept:
+                return deny("choice-moved")
+            about = kept
+        elif a.job and not job_of(rows, a.job):
+            return deny("job-missing")
+        key = secrets.token_hex(4)
+        append(repo, "chose", id=key, what=clean(a.what), why=clean(a.why), evidence=a.evidence, result=clean(a.result),
+               by=a.by, replaces=a.replaces, **about)
+    return emit({"id": key})
+
+
+def github_has(path):
+    """(whether GitHub has it, what it answered). None when it could not say, which is not a no."""
+    try:
+        p = run(["gh", "api", path])
+    except Failure:
+        return None, {}
+    if p.returncode != 0:
+        return (False if re.search(r"HTTP (404|410|422)|No commit found", p.stdout + p.stderr) else None), {}
+    try:
+        data = json.loads(p.stdout)
+    except ValueError:
+        return None, {}
+    return True, data if isinstance(data, dict) else {}
+
+
+def evidence_found(repo, ref):
+    """Whether what a choice points at exists. That it supports the choice is for a reader to say."""
+    if not ref:
+        return {"found": "none"}
+    kind, _, value = ref.partition(":")
+    if kind == "commit" and git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0:
+        return {"found": "exists", "where": "local"}
+    has, data = github_has(f"repos/{repo.name}/{'commits' if kind == 'commit' else 'pulls' if kind == 'pr' else 'issues'}/{value}")
+    if has is None:
+        return {"found": "unchecked"}
+    if not has:
+        return {"found": "missing"}
+    state = "merged" if data.get("merged") else data.get("state")
+    return {"found": "exists", **({"state": state} if kind != "commit" and state else {})}
+
+
+def job_report(repo, rows, job_id, head):
+    """What the ledger holds for an adopted head. The skills are the run's word; the receipts are the script's."""
+    adopts = [r for r in rows if r["event"] == "adopt" and r["job"] == job_id]
+    subject = f"pr:{adopts[-1]['pr']}" if adopts[-1].get("pr") else f"direct:{adopts[-1]['sha']}"
+    job = job_of(rows, job_id) or {}
+
+    def passed(kind):
+        # On whatever base it was made: a base that has since moved does not unmake a check of this head.
+        r = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == kind and r.get("subject") == subject
+                  and r.get("head") == head and r.get("ok")), None)
+        if not r and kind == "review":
+            try:
+                r = carried_review(rows, subject, head, repo.tip())
+            except UNREADABLE:
+                r = None
+            return {"base": r["base"], "carried_from": r["head"]} if r else None
+        return {"base": r["base"]} if r else None
+
+    out = {"job": job_id, "head": head, "subject": subject, "motion": job.get("motion"), "what": job.get("what"),
+           "named_by_run": sorted({v for r in adopts for v in r.get("via") or []}),
+           "choices": sum(1 for r in rows if r["event"] == "chose" and r.get("job") == job_id)}
+    if repo.upstream:
+        verdict = next((r for r in reversed(rows) if r["event"] == "upstream-verdict" and r["job"] == job_id and r["sha"] == head), None)
+        return {**out, "reproduce": passed("reproduce"), "verdict": {"ok": verdict["ok"], "no": verdict["no"]} if verdict else None}
+    return {**out, "test": passed("test"), "review": passed("review")}
+
+
+def cmd_audit(a, repo):
+    """Check what can be checked about the choices and adopted work no earlier audit covered. It reports; it never refuses."""
+    rows = ledger(repo)
+    t = trail(rows)
+    # Read before the lock, and one at a time: what cannot be read is unchecked for that choice alone.
+    choices = [{**r, **evidence_found(repo, r.get("evidence"))} for r in t["live"] if r["id"] in t["unchecked"]]
+    jobs = [job_report(repo, rows, j["job"], j["head"]) for j in t["unchecked_jobs"]]
+    done = {r["job"] for r in rows if r["event"] in ("adopt", "job-end")}
+    going = [{"job": r["job"], "what": r.get("what")} for r in rows if r["event"] == "job" and r["job"] not in done
+             and parse_iso(r["at"]) > now() - timedelta(days=TRAIL_DAYS)]
+    with locked(repo):
+        require_lease(repo, a.token)
+        if not choices and not jobs:
+            return emit({"result": "nothing-new", "still_going": going})
+        states = {c["found"] for c in choices}
+        result = "missing" if "missing" in states else "unchecked" if "unchecked" in states else "clean"
+        key = secrets.token_hex(4)
+        append(repo, "audit", id=key, result=result, jobs=jobs,
+               choices=[{k: c[k] for k in ("id", "found", "where", "state") if k in c} for c in choices])
+    return emit({"audit": key, "result": result, "choices": choices, "jobs": jobs, "still_going": going})
+
+
+def cmd_flags(a, repo):
+    """What a reader that did not do the work says the owner should look at, or that no such reader ran."""
+    d = None
+    if a.none:
+        if not (a.why or "").strip():
+            return deny("why-missing")
+    else:
+        d = upstream.stdin_json(sys.modules[__name__])
+        flags = (d or {}).get("flags")
+        said = lambda v: isinstance(v, str) and v.strip() and len(v) <= FLAG_TEXT  # noqa: E731
+        if d is None or not said(d.get("reviewer")) or not isinstance(d.get("audit"), str) or not isinstance(flags, list) \
+                or len(flags) > FLAG_MAX or not all(isinstance(f, dict) and said(f.get("about")) and said(f.get("why")) for f in flags):
+            return deny("flags-unreadable")
+    with locked(repo):
+        require_lease(repo, a.token)
+        audits = [r["id"] for r in ledger(repo) if r["event"] == "audit"]
+        if d is None:
+            append(repo, "flags", audit=audits[-1] if audits else None, read=False, why=clean(a.why))
+            return emit({"read": False})
+        if d["audit"] not in audits:
+            return deny("audit-unknown")
+        # Who read it, and that it read apart from the run, is the run's word.
+        append(repo, "flags", audit=d["audit"], read=True, reviewer=clean(d["reviewer"]),
+               flags=[{"about": clean(f["about"]), "why": clean(f["why"])} for f in flags])
+    return emit({"read": True, "flags": len(flags)})
 
 
 def open_repo(a):
@@ -3343,6 +3535,20 @@ def main():
     p.add_argument("--item", required=True)
     p.add_argument("--landed", required=True, help="the recorded landing that finished or replaced it: its hash, or the start a digest prints")
     p.add_argument("--why", required=True)
+    p = add("chose", cmd_chose)
+    p.add_argument("--what", required=True, help="what was chosen")
+    p.add_argument("--why", required=True)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--job", help="the job it was made in")
+    g.add_argument("--item", help="or what it is about, as park names it")
+    p.add_argument("--evidence", help="commit:<sha>, pr:<n> or issue:<n>")
+    p.add_argument("--result", help="what came of it")
+    p.add_argument("--by", choices=["run", "worker"], default="run", help="worker: a worker made it and reported it")
+    p.add_argument("--replaces", help="the id of an earlier choice this one corrects")
+    add("audit", cmd_audit)
+    p = add("flags", cmd_flags)
+    p.add_argument("--none", action="store_true", help="no reader apart from the run could read it")
+    p.add_argument("--why", help="with --none: why")
     p = add("digest", cmd_digest, token=False)
     p.add_argument("--hours", type=int, default=24)
     p.add_argument("--full", action="store_true", help="every entry of the window, untrimmed")

@@ -1,0 +1,330 @@
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { appendFileSync, readFileSync } from "node:fs"
+import path from "node:path"
+import { cleanup, ME, World } from "../helpers/afg-world"
+
+setDefaultTimeout(60_000)
+afterAll(cleanup)
+
+const store = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+const rows = (w: World, event: string) => readFileSync(store(w), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.event === event)
+const add = (w: World, o: object) => appendFileSync(store(w), JSON.stringify(o) + "\n")
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z/, "Z")
+const t = (w: World, cmd: string, ...args: string[]) => w.run([cmd, "--token", w.token, ...args])
+const chose = (w: World, ...args: string[]) => t(w, "chose", "--what", "kept the old parser", "--why", "the new one drops comments", ...args)
+const job = (w: World, ...more: string[]) => t(w, "job", "--motion", "stack", "--what", "x", ...more).json.job
+const NOWHERE = "c".repeat(40)
+
+// A job whose pull request is adopted, with the receipts asked for.
+function adopted(w: World, n = 7, receipts = true) {
+  const id = job(w, "--opens-pr")
+  const head = w.pr(n, { [`f${n}.rb`]: "two\n" }, { login: ME })
+  expect(t(w, "adopt", "--job", id, "--pr", `${n}`, "--head", head).json.job).toBe(id)
+  if (receipts) w.receipts(n, head)
+  return { id, head }
+}
+
+describe("recording a choice", () => {
+  test("a choice is appended with what, why and who made it, and gets an id", () => {
+    const w = new World().begin()
+    const id = chose(w, "--result", "comments kept").json.id
+    expect(id).toMatch(/^[0-9a-f]{8}$/)
+    expect(rows(w, "chose")).toEqual([expect.objectContaining({ id, what: "kept the old parser", why: "the new one drops comments", result: "comments kept", by: "run" })])
+  })
+
+  test("a worker's choice is recorded as the worker's, on its job", () => {
+    const w = new World().begin()
+    const id = job(w)
+    chose(w, "--by", "worker", "--job", id)
+    expect(rows(w, "chose")[0]).toMatchObject({ by: "worker", job: id })
+  })
+
+  test("it names a job that exists, or an item as park names one, never both", () => {
+    const w = new World().begin()
+    expect(chose(w, "--job", "nope").json.reasons).toEqual(["job-missing"])
+    expect(chose(w, "--item", "thing:1").json.reasons).toEqual(["item-invalid"])
+    expect(chose(w, "--item", "idea:faster-parser").json.id).toBeTruthy()
+    expect(() => chose(w, "--job", "a", "--item", "idea:x")).toThrow()
+    expect(rows(w, "chose")).toHaveLength(1)
+  })
+
+  test.each([`commit:${NOWHERE}`, "pr:7", "issue:12"])("evidence %s is taken as written, without being looked up", (ref) => {
+    const w = new World().begin()
+    expect(chose(w, "--evidence", ref).json.id).toBeTruthy()
+    expect(w.calls().filter((c) => c[0] === "api" && /pulls|issues|commits/.test(c[1]!))).toEqual([])
+  })
+
+  test("evidence of another kind is refused", () => {
+    const w = new World().begin()
+    expect(chose(w, "--evidence", "file:app.rb").json.reasons).toEqual(["evidence-invalid"])
+    expect(chose(w, "--evidence", "commit:abc").json.reasons).toEqual(["evidence-invalid"])
+  })
+
+  test("a replacement stands in for the earlier choice, which stays in the ledger", () => {
+    const w = new World().begin()
+    const id = job(w)
+    const first = chose(w, "--job", id).json.id
+    const second = t(w, "chose", "--what", "moved to the new parser", "--why", "it now keeps comments", "--replaces", first).json.id
+    expect(rows(w, "chose").map((r) => [r.id, r.job, r.replaces])).toEqual([[first, id, null], [second, id, first]])
+    expect(w.run(["digest"]).json.chose.map((r: any) => r.id)).toEqual([second])
+    expect(w.run(["digest", "--full"]).json.chose.map((r: any) => r.id).sort()).toEqual([first, second].sort())
+  })
+
+  test("only a choice that still stands can be replaced, and it keeps its job", () => {
+    const w = new World().begin()
+    const [one, two] = [job(w), job(w)]
+    const first = chose(w, "--job", one).json.id
+    expect(chose(w, "--replaces", first, "--job", two).json.reasons).toEqual(["choice-moved"])
+    chose(w, "--replaces", first)
+    expect(chose(w, "--replaces", first).json.reasons).toEqual(["choice-unknown"])
+    expect(chose(w, "--replaces", "00000000").json.reasons).toEqual(["choice-unknown"])
+    const answer = w.run(["answer", "--item", "pr:1", "--situation", "s", "--choice", "c", "--reason-from", "none", "--scope", "once"]).json.id
+    expect(chose(w, "--replaces", answer).json.reasons).toEqual(["choice-unknown"])
+  })
+
+  test("nothing shaped like a run's token is stored", () => {
+    const w = new World().begin()
+    chose(w, "--result", `ran with ${w.token}`)
+    t(w, "chose", "--what", `w ${w.token}`, "--why", `y ${w.token}`)
+    expect(readFileSync(store(w), "utf8")).not.toContain(w.token)
+  })
+
+  test("it needs the run's token", () => {
+    const w = new World().begin()
+    expect(w.run(["chose", "--what", "a", "--why", "b"]).code).toBe(3)
+    expect(w.run(["chose", "--token", "0".repeat(16), "--what", "a", "--why", "b"]).code).toBe(3)
+    expect(rows(w, "chose")).toEqual([])
+  })
+})
+
+describe("the audit", () => {
+  test("a commit that exists here or on GitHub is found, one nobody has is missing, and no evidence is none", () => {
+    const w = new World().begin()
+    const elsewhere = "d".repeat(40)
+    w.w.published = [elsewhere]
+    w.save()
+    const ids = [`commit:${w.head()}`, `commit:${elsewhere}`, `commit:${NOWHERE}`].map((e) => chose(w, "--evidence", e).json.id)
+    ids.push(chose(w).json.id)
+    const a = t(w, "audit")
+    expect(a.code).toBe(0)
+    expect(a.json.result).toBe("missing")
+    expect(a.json.choices.map((c: any) => [c.id, c.found])).toEqual([[ids[0], "exists"], [ids[1], "exists"], [ids[2], "missing"], [ids[3], "none"]])
+    expect(a.json.choices[0].why).toBe("the new one drops comments")
+    expect(rows(w, "audit")[0]).toMatchObject({ id: a.json.audit, result: "missing" })
+  })
+
+  test("choices with nothing missing make a clean audit", () => {
+    const w = new World().begin()
+    chose(w)
+    chose(w, "--evidence", `commit:${w.head()}`)
+    expect(t(w, "audit").json.result).toBe("clean")
+  })
+
+  test("a pull request is found with its state, an unknown one is missing, and an unreadable one is unchecked alone", () => {
+    const w = new World().begin()
+    w.pr(7, { "app.rb": "two\n" })
+    const [open, gone] = [chose(w, "--evidence", "pr:7").json.id, chose(w, "--evidence", "issue:404").json.id]
+    let a = t(w, "audit").json
+    expect(a.choices.map((c: any) => [c.id, c.found, c.state])).toEqual([[open, "exists", "open"], [gone, "missing", undefined]])
+    const [down, fine] = [chose(w, "--evidence", "pr:7").json.id, chose(w, "--evidence", `commit:${w.head()}`).json.id]
+    w.w.pull_error = "gh: Bad Gateway (HTTP 502)"
+    w.save()
+    a = t(w, "audit").json
+    expect(a.result).toBe("unchecked")
+    expect(a.choices.map((c: any) => [c.id, c.found])).toEqual([[down, "unchecked"], [fine, "exists"]])
+    // What could not be read is read again; what was read is not.
+    delete w.w.pull_error
+    w.save()
+    expect(t(w, "audit").json.choices.map((c: any) => [c.id, c.found])).toEqual([[down, "exists"]])
+  })
+
+  test("an adopted job shows the skills the run named and the receipts the ledger holds for that head", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    t(w, "adopt", "--job", id, "--pr", "7", "--head", head)
+    expect(t(w, "test", "--pr", "7").json.ok).toBe(true)
+    chose(w, "--job", id)
+    const a = t(w, "audit").json
+    expect(a.jobs).toEqual([expect.objectContaining({ job: id, head, named_by_run: ["lfg"], choices: 1, review: null })])
+    expect(a.jobs[0].test.base).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  test("a passing test made before main moved still counts for the same head, with the base it ran on", () => {
+    const w = new World().begin()
+    const { head } = adopted(w)
+    const before = w.git(w.repo, "rev-parse", "origin/main")
+    w.write("other.rb", "x\n")
+    w.commit("main moves")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(head)
+    expect(report.test).toEqual({ base: before })
+  })
+
+  test("a job that was started and neither adopted nor ended is listed as still going", () => {
+    const w = new World().begin()
+    const [going, ended] = [job(w), job(w)]
+    t(w, "job-end", "--job", ended, "--why", "nothing to do")
+    expect(t(w, "audit").json).toEqual({ result: "nothing-new", still_going: [{ job: going, what: "x" }] })
+  })
+
+  test("each audit covers only what came after the last, and writes nothing when there is nothing", () => {
+    const w = new World().begin()
+    const first = chose(w).json.id
+    const one = adopted(w, 7)
+    expect(t(w, "audit").json.choices.map((c: any) => c.id)).toEqual([first])
+    expect(t(w, "audit").json.result).toBe("nothing-new")
+    const two = adopted(w, 8, false)
+    const second = chose(w).json.id
+    const a = t(w, "audit").json
+    expect(a.choices.map((c: any) => c.id)).toEqual([second])
+    expect(a.jobs.map((j: any) => j.job)).toEqual([two.id])
+    expect(one.id).not.toBe(two.id)
+    expect(rows(w, "audit")).toHaveLength(2)
+  })
+
+  test("a replacement of a missing choice is audited alone and shown as a correction", () => {
+    const w = new World().begin()
+    const wrong = chose(w, "--evidence", `commit:${NOWHERE}`).json.id
+    expect(t(w, "audit").json.result).toBe("missing")
+    const right = t(w, "chose", "--what", "kept the old parser", "--why", "see the commit", "--evidence", `commit:${w.head()}`, "--replaces", wrong).json.id
+    const a = t(w, "audit").json
+    expect(a.choices.map((c: any) => c.id)).toEqual([right])
+    expect(a.result).toBe("clean")
+    expect(w.run(["digest"]).json.trail.corrected).toEqual([{ id: right, what: "kept the old parser", replaces: wrong }])
+  })
+
+  test("choices an earlier run left unaudited are covered by the next run", () => {
+    const w = new World().begin()
+    const left = chose(w).json.id
+    w.run(["end", "--token", w.token])
+    w.begin()
+    expect(t(w, "audit").json.choices.map((c: any) => c.id)).toEqual([left])
+  })
+
+  test.each(["clean", "missing", "unchecked", "nothing-new"])("the run ends as before after an audit that says %s", (result) => {
+    const w = new World().begin()
+    if (result === "missing") chose(w, "--evidence", `commit:${NOWHERE}`)
+    if (result === "clean") chose(w)
+    if (result === "unchecked") {
+      chose(w, "--evidence", "pr:7")
+      w.w.pull_error = "gh: Bad Gateway (HTTP 502)"
+      w.save()
+    }
+    const a = t(w, "audit")
+    expect([a.code, a.json.result]).toEqual([0, result])
+    expect(JSON.stringify(a.json)).not.toContain(w.token)
+    expect(w.run(["end", "--token", w.token])).toEqual({ code: 0, json: { ended: true } })
+    expect(w.run(["heartbeat", "--token", w.token]).code).toBe(3)
+  })
+})
+
+describe("the reader", () => {
+  const audited = () => {
+    const w = new World().begin()
+    chose(w)
+    return { w, audit: t(w, "audit").json.audit as string }
+  }
+  const flags = (w: World, input: unknown) => w.run(["flags", "--token", w.token], input)
+
+  test("what it flagged is kept whole, tied to the audit it read", () => {
+    const { w, audit } = audited()
+    const said = [{ about: "the old parser", why: "it was kept without a test" }, { about: "pr:7", why: "review was skipped" }]
+    expect(flags(w, { audit, reviewer: "a fresh reader", flags: said }).json).toEqual({ read: true, flags: 2 })
+    expect(rows(w, "flags")).toEqual([expect.objectContaining({ audit, reviewer: "a fresh reader", read: true, flags: said })])
+  })
+
+  test("nothing flagged is a result, and differs from not read", () => {
+    const { w, audit } = audited()
+    expect(flags(w, { audit, reviewer: "r", flags: [] }).json).toEqual({ read: true, flags: 0 })
+    expect(t(w, "flags", "--none", "--why", "provider limit").json).toEqual({ read: false })
+    expect(w.run(["digest"]).json.trail.flags.map((f: any) => [f.read, f.flags, f.why])).toEqual([[true, [], null], [false, null, "provider limit"]])
+  })
+
+  test("a result for an audit that never ran is refused", () => {
+    const { w } = audited()
+    expect(flags(w, { audit: "00000000", reviewer: "r", flags: [] }).json.reasons).toEqual(["audit-unknown"])
+  })
+
+  test.each([
+    ["not an object", "nonsense"],
+    ["no reviewer", { flags: [] }],
+    ["eleven flags", { reviewer: "r", flags: Array(11).fill({ about: "a", why: "b" }) }],
+    ["a flag too long to be one", { reviewer: "r", flags: [{ about: "a", why: "b".repeat(401) }] }],
+    ["a flag with no reason", { reviewer: "r", flags: [{ about: "a" }] }],
+  ])("%s is unreadable and records nothing", (_n, input: any) => {
+    const { w, audit } = audited()
+    expect(flags(w, typeof input === "string" ? input : { audit, ...input }).json.reasons).toEqual(["flags-unreadable"])
+    expect(rows(w, "flags")).toEqual([])
+  })
+
+  test("that no reader ran needs its reason", () => {
+    const { w } = audited()
+    expect(t(w, "flags", "--none").json.reasons).toEqual(["why-missing"])
+  })
+})
+
+describe("the digest", () => {
+  test("recent choices are shown short and counted, and everything with --full", () => {
+    const w = new World().begin()
+    for (let n = 0; n < 7; n++) t(w, "chose", "--what", `choice ${n}`, "--why", "y".repeat(300))
+    const d = w.run(["digest"]).json
+    expect(d.chose.map((r: any) => r.what)).toEqual([2, 3, 4, 5, 6].map((n) => `choice ${n}`))
+    expect(d.chose[0].why.length).toBeLessThan(170)
+    expect(d.left_out.chose).toBe(2)
+    expect(w.run(["digest", "--full"]).json.chose).toHaveLength(7)
+  })
+
+  test("work adopted after the last audit is named as unchecked", () => {
+    const w = new World().begin()
+    chose(w)
+    t(w, "audit")
+    const { id, head } = adopted(w, 7, false)
+    expect(w.run(["digest"]).json.trail).toMatchObject({ unchecked: [], unchecked_jobs: 1 })
+    expect(w.run(["digest", "--full"]).json.trail.unchecked_jobs).toEqual([{ job: id, head }])
+  })
+
+  test("the window never hides an unchecked choice, and a choice past seven days is no longer one", () => {
+    const w = new World().begin()
+    add(w, { event: "chose", at: ago(3), id: "aaaaaaaa", what: "w", why: "y", by: "run" })
+    add(w, { event: "chose", at: ago(8), id: "bbbbbbbb", what: "w", why: "y", by: "run" })
+    const d = w.run(["digest", "--hours", "1"]).json
+    expect(d.chose).toEqual([])
+    expect(d.trail.unchecked).toEqual(["aaaaaaaa"])
+  })
+
+  test("a day with many long choices, an audit and a full set of flags stays short", () => {
+    const w = new World().begin()
+    for (let n = 0; n < 10; n++) t(w, "chose", "--what", "w".repeat(300), "--why", "y".repeat(300), "--result", "r".repeat(300))
+    const audit = t(w, "audit").json.audit
+    w.run(["flags", "--token", w.token], { audit, reviewer: "r", flags: Array(10).fill({ about: "a".repeat(40), why: "f".repeat(400) }) })
+    const d = w.run(["digest"]).json
+    expect(d.trail.flags[0].flags).toHaveLength(10)
+    expect(JSON.stringify(d, null, 2).length).toBeLessThan(9000)
+  })
+
+  test("a reader's flag is printed whole", () => {
+    const w = new World().begin()
+    chose(w)
+    const audit = t(w, "audit").json.audit
+    const why = "z".repeat(400)
+    w.run(["flags", "--token", w.token], { audit, reviewer: "r", flags: [{ about: "a", why }] })
+    const d = w.run(["digest"]).json
+    expect(d.trail.flags[0].flags[0].why).toBe(why)
+    expect(d.trail.audit).toMatchObject({ id: audit, result: "clean" })
+    expect(JSON.stringify(d)).not.toContain(w.token)
+  })
+})
+
+describe("what the run is told", () => {
+  const ref = (name: string) => readFileSync(path.join(__dirname, "../../skills/afg/references", name), "utf8")
+
+  test("starting a job and ending the run both point at the trail's own file", () => {
+    const run = ref("run.md")
+    const section = (title: string) => run.split(/^## /m).find((s) => s.startsWith(title))!
+    expect(section("Start a job")).toContain("references/trail.md")
+    expect(section("End")).toContain("references/trail.md")
+    for (const command of ["`chose --token", "`audit --token", "`flags --token"]) expect(ref("trail.md")).toContain(command)
+  })
+})

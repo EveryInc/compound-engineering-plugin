@@ -351,6 +351,18 @@ describe("what can never happen", () => {
     expect(new World().run(["upstream"]).json.reasons).toEqual(["not-upstream"])
   })
 
+  test("a run's choices are recorded, audited and read here too, and nothing is written to GitHub", () => {
+    const w = new Fork()
+    const j = w.finished()
+    const id = w.t("chose", "--what", "fixed the parser only", "--why", "the rules ask for one change", "--job", j.job, "--evidence", `commit:${j.sha}`).json.id
+    const a = w.t("audit").json
+    expect(a.choices.map((c: any) => [c.id, c.found])).toEqual([[id, "exists"]])
+    expect(a.jobs).toMatchObject([{ job: j.job, head: j.sha, reproduce: { base: expect.any(String) }, verdict: { ok: true, no: [] } }])
+    expect(w.tin({ audit: a.audit, reviewer: "r", flags: [] }, "flags").json).toEqual({ read: true, flags: 0 })
+    expect(w.run(["digest"]).json.trail).toMatchObject({ unchecked: [], unchecked_jobs: 0, audit: { result: "clean" } })
+    expect(w.published()).toEqual([])
+  })
+
   test("a finished change publishes nothing", () => {
     const w = new Fork()
     const before = [w.refs(w.fork), w.refs(path.join(w.root, "origin.git"))]
