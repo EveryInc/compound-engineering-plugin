@@ -18,7 +18,8 @@ availability (e.g. an unreachable git source skipped per the warn-and-continue
 contract).
 
 `--declared-only` answers the config-only question without touching git or the
-cache: it parses both config layers, shape-checks each entry, and prints
+cache: it parses the `uses:` list in `compound.yaml`, shape-checks each entry,
+and prints
 
     {"declared": <bool|null>, "entries": <n>, "errors": [...]}
 
@@ -82,11 +83,13 @@ _uid_getter = getattr(os, "geteuid", None) or getattr(os, "getuid", None)
 _EFFECTIVE_UID = _uid_getter() if _uid_getter is not None else None
 GIT_TIMEOUT = float(os.environ.get("CE_PACKS_GIT_TIMEOUT") or 60)
 
-SHARED_FILE = "compound.yaml"  # repo root
-RETIRED_FILES = ("config.yaml", "config.local.yaml")  # their `packs:` key is no longer read
-KNOWN_KEYS = {"source", "ref", "path", "pack", "id", "modules"}
+SHARED_FILE = "compound.yaml"
+USES_KEY = "uses"
+RETIRED_FILES = ("config.yaml", "config.local.yaml")
+RETIRED_KEY = "packs"
+SCALAR_KEYS = ("source", "ref", "path", "id")
 LIST_KEYS = ("pack", "modules")
-SCALAR_KEYS = ("source", "ref", "path", "id")  # every known key but the list-valued `pack`
+KNOWN_KEYS = {*SCALAR_KEYS, *LIST_KEYS}
 _TREE_URL_RE = re.compile(
     r"^(?P<base>https?://github\.com/[^/\s]+/[^/\s]+?)(?:\.git)?/tree/(?P<ref>[^/\s]+)(?:/(?P<path>[^\s]*))?/?$"
 )
@@ -165,7 +168,7 @@ def cache_base() -> str | None:
     return None
 
 
-# --- minimal YAML reader for the documented uses: subset -- --------------------
+# --- minimal YAML reader for the documented uses: subset ---------------------
 
 def _strip_comment(line: str) -> str:
     """Drop a trailing comment (a # preceded by whitespace, outside quotes).
@@ -205,34 +208,30 @@ def _parse_value(raw: str):
     return _scalar(raw)
 
 
-def parse_packs_block(path: str, errors: list, block: str = "uses") -> list:
-    """Return the entry dicts under this file's top-level `block:` key."""
-    list_keys = LIST_KEYS
+def parse_entries_block(path: str, errors: list, block: str) -> list:
     if not os.path.isfile(path):
         return []
     with open(path, encoding="utf-8-sig", errors="replace") as fh:
         lines = fh.read().splitlines()
-    entries, in_packs, current, pending_list_key = [], False, None, None
+    entries, in_block, current, pending_list_key = [], False, None, None
     for lineno, raw in enumerate(lines, 1):
         line = _strip_comment(raw)
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip())
-        if indent == 0 and not (in_packs and line.lstrip().startswith("-")):
-            # A new top-level key ends the packs block; a zero-indent list item
+        if indent == 0 and not (in_block and line.lstrip().startswith("-")):
+            # A new top-level key ends the block; a zero-indent list item
             # (`- source: ...`) is still part of it -- YAML allows both styles.
             key, sep, rest = line.partition(":")
-            in_packs = bool(sep) and key.strip() == block and rest.strip() in ("", "[]")
-            if sep and key.strip() == block and not in_packs:
-                # `uses: <inline value>` is malformed, not absent: say so rather
-                # than letting a flow list or a bare path declare nothing.
+            in_block = bool(sep) and key.strip() == block and rest.strip() in ("", "[]")
+            if sep and key.strip() == block and not in_block:
                 errors.append(
                     f"{os.path.basename(path)}:{lineno}: `{block}:` must be a block list of"
                     f" `- source: ...` entries (got `{line.strip()}`)"
                 )
             current, pending_list_key = None, None
             continue
-        if not in_packs:
+        if not in_block:
             continue
         stripped = line.strip()
         loc = f"{os.path.basename(path)}:{lineno}"
@@ -258,13 +257,17 @@ def parse_packs_block(path: str, errors: list, block: str = "uses") -> list:
             continue
         key, _, val = stripped.partition(":")
         key = key.strip()
-        if val.strip() == "" and key in list_keys:
+        if val.strip() == "" and key in LIST_KEYS:
             current[key] = []
             pending_list_key = key
             continue
         pending_list_key = None
         _set_key(current, key, val, loc, errors, block)
     return entries
+
+
+def _is_stack_entry(entry: dict) -> bool:
+    return "modules" in entry
 
 
 def _set_key(entry: dict, key: str, raw_val: str, loc: str, errors: list, block: str) -> None:
@@ -701,18 +704,17 @@ def _main(argv: list) -> int:
     if repo_root is None:
         warnings.append(f"not inside a git repository; no {SHARED_FILE} to read")
         return _emit(args.declared_only, entries, roots, warnings, errors)
-    # A `uses:` entry with `modules:` names a compound stack: not a pack source.
     entries.extend(
-        e for e in parse_packs_block(os.path.join(repo_root, SHARED_FILE), errors, "uses")
-        if "modules" not in e
+        e for e in parse_entries_block(os.path.join(repo_root, SHARED_FILE), errors, USES_KEY)
+        if not _is_stack_entry(e)
     )
     cfg_dir = os.path.join(repo_root, ".compound-engineering")
     for name in RETIRED_FILES:
         old_errors: list = []
-        if parse_packs_block(os.path.join(cfg_dir, name), old_errors, "packs") or old_errors:
+        if parse_entries_block(os.path.join(cfg_dir, name), old_errors, RETIRED_KEY) or old_errors:
             errors.append(
-                f".compound-engineering/{name}: `packs:` is no longer read"
-                f" -- move its entries to `uses:` in {SHARED_FILE} at the repository root"
+                f".compound-engineering/{name}: `{RETIRED_KEY}:` is no longer read"
+                f" -- move its entries to `{USES_KEY}:` in {SHARED_FILE} at the repository root"
             )
 
     if args.declared_only:
@@ -726,7 +728,6 @@ def _main(argv: list) -> int:
         except Exception as exc:  # one entry's surprise is that entry's error, not everyone's
             errors.append(f"{_entry_label(entry)}: unexpected error resolving entry: {exc}")
 
-    # First declaration wins.
     by_id = {}
     final = []
     for root in roots:

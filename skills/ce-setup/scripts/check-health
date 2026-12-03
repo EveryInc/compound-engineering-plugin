@@ -881,7 +881,6 @@ if [ "$in_repo" = "yes" ]; then
     warn "Retired config key '${retired_key}' in ${retired_file} — ${retired_reason}"
     project_issues=$((project_issues + 1))
   done
-  # --- Compound Packs (uses: in compound.yaml) --------------------------------
   section "Compound Packs"
   packs_resolver="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/packs-resolve.py"
   if [ -z "$cfg_python" ]; then

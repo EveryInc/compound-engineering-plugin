@@ -54,7 +54,6 @@ function commit(cwd: string, message: string): void {
   git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message)
 }
 
-/** A git repo usable as the consuming project, with a root compound.yaml. */
 function makeProject(compound: string): string {
   const dir = tempDir("project")
   git(dir, "init", "-q")
@@ -95,7 +94,7 @@ describe("packs-resolve.py copies", () => {
 })
 
 describe("declaration and absence", () => {
-  test("AE6: no packs key anywhere yields empty roots, no warnings, no errors", () => {
+  test("AE6: no uses: key anywhere yields empty roots, no warnings, no errors", () => {
     const out = resolve(makeProject("docs_root: docs\n"))
     expect(out).toEqual({ roots: [], warnings: [], errors: [], entries: 0 })
   })
@@ -115,7 +114,7 @@ describe("declaration and absence", () => {
     const dir = makeProject(`uses:\n  - source: file://${team}\n    ref: v1\n  - source: ${local}/rails\n`)
     const out = resolve(dir)
     expect(ids(out)).toEqual(["rails"])
-    expect(out.roots[0].ref).toBe("v1") // the first-declared git root, not the later path
+    expect(out.roots[0].ref).toBe("v1")
     expect(out.errors.length).toBe(1)
     expect(out.errors[0]).toContain("duplicate pack id `rails`")
     expect(out.errors[0]).toContain("compound.yaml:4 ignored")
@@ -227,7 +226,7 @@ describe("ref and path rules", () => {
 })
 
 describe("parser strictness", () => {
-  test("an unclassifiable line under packs: errors naming file and line", () => {
+  test("an unclassifiable line under uses: errors naming file and line", () => {
     const out = resolve(makeProject("uses:\n  - source: x\n    what even is this\n"))
     expect(out.errors.join(" ")).toContain("compound.yaml:3")
   })
@@ -237,14 +236,14 @@ describe("parser strictness", () => {
     expect(out.errors.join(" ")).toContain("unknown uses entry key `refs:`")
   })
 
-  test("commented packs examples are inert", () => {
+  test("commented uses: examples are inert", () => {
     const out = resolve(makeProject("# uses:\n#   - source: packs/x\n"))
     expect(out).toEqual({ roots: [], warnings: [], errors: [], entries: 0 })
   })
 
-  test("a non-empty value on the packs: key line is a loud error, not an absent key", () => {
-    for (const config of ["uses: [packs/local-rules]\n", "uses: packs/local-rules\n"]) {
-      const out = resolve(makeProject(config))
+  test("a non-empty value on the uses: key line is a loud error, not an absent key", () => {
+    for (const compound of ["uses: [packs/local-rules]\n", "uses: packs/local-rules\n"]) {
+      const out = resolve(makeProject(compound))
       expect(out.roots).toEqual([])
       expect(out.errors.length).toBe(1)
       expect(out.errors[0]).toContain("compound.yaml:1")
@@ -441,7 +440,7 @@ describe("cache and failure modes", () => {
     const python = Bun.which("python3")
     expect(python).toBeTruthy()
     const res = spawnSync(python as string, [RESOLVER], {
-      cwd: belowTop, // below the top level: exercises the walk-up
+      cwd: belowTop,
       encoding: "utf8",
       env: { ...process.env, PATH: tempDir("empty-path"), CE_PACKS_CACHE_ROOT: tempDir("cache-nogit") },
     })
@@ -498,7 +497,7 @@ describe("cache and failure modes", () => {
 })
 
 describe("review regressions", () => {
-  test("zero-indent list items under packs: parse as entries", () => {
+  test("zero-indent list items under uses: parse as entries", () => {
     const local = tempDir("zeroindent")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
     const out = resolve(makeProject(`uses:\n- source: ${local}/rules\n`))
@@ -553,8 +552,8 @@ describe("review regressions", () => {
   test("CRLF-terminated config parses identically", () => {
     const local = tempDir("crlf")
     writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
-    const config = `uses:\r\n  - source: ${local}/rules\r\n`
-    const out = resolve(makeProject(config))
+    const compound = `uses:\r\n  - source: ${local}/rules\r\n`
+    const out = resolve(makeProject(compound))
     expect(ids(out)).toEqual(["rules"])
   })
 
@@ -730,6 +729,26 @@ describe("compound.yaml uses:", () => {
     )
     expect(resolve(dir)).toEqual({ roots: [], warnings: [], errors: [], entries: 0 })
     expect(resolve(dir, undefined, {}, ["--declared-only"])).toEqual({ declared: false, entries: 0, errors: [] })
+  })
+
+  test("a stack entry with block-style modules: is skipped and the pack entry beside it resolves", () => {
+    const local = tempDir("beside-stack")
+    writeKnowledgeFile(path.join(local, "rules"), "r.md", "rule")
+    const out = resolve(
+      makeProject(
+        `uses:\n  - source: https://example.invalid/stack\n    ref: 0.13.1\n    modules:\n      - frontend\n      - auth\n  - source: ${local}/rules\n`,
+      ),
+    )
+    expect(ids(out)).toEqual(["rules"])
+    expect(out.errors).toEqual([])
+    expect(out.entries).toBe(1)
+  })
+
+  test("an unknown key on a stack entry is still an error", () => {
+    const out = resolve(makeProject("uses:\n  - source: https://example.invalid/stack\n    modules: [frontend]\n    version: 1\n"))
+    expect(out.roots).toEqual([])
+    expect(out.errors.length).toBe(1)
+    expect(out.errors[0]).toContain("compound.yaml:4: unknown uses entry key `version:`")
   })
 
   test("a packs: list left in the CE config is not read, and says where to move it", () => {
