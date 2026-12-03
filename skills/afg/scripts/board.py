@@ -2,7 +2,9 @@
 """Everything in flight, in every repository afg has run in on this machine.
 
 Derived each time from GitHub and each repository's ledger, so nothing has to be
-remembered to be found. Reads only; writes the registry and the board:
+remembered to be found. With each repository comes its trail of the last week: what its
+runs chose, what no audit covered, what an audit led a run to correct, and what a reader
+flagged. Reads only; writes the registry and the board:
   ~/.compound-engineering/afg/repos.json   where afg has run
   ~/.compound-engineering/afg/board.json   the board
   ~/.compound-engineering/afg/board.md     the same, for a person
@@ -220,7 +222,32 @@ def look(path):
     state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
+    # The script's own reading of the trail, so the board and a digest say the same of one ledger.
+    seen = autonomous.trail(rows)
+    out["trail"] = {k: seen[k] for k in ("choices", "unchecked", "unchecked_jobs", "corrected", "audit", "flags")}
     return out
+
+
+def trail_lines(t):
+    """A week of one repository's trail, or nothing when its runs left none."""
+    if not (t.get("choices") or t.get("unchecked_jobs") or t.get("flags")):
+        return ""
+    audit = t.get("audit")
+    out = [f"\nTrail, last {autonomous.TRAIL_DAYS} days: {t.get('choices', 0)} choices recorded; "
+           + (f"last audit {audit['at']} said {audit['result']}." if audit else "never audited.")]
+    unchecked = [f"`{i}`" for i in t.get("unchecked") or []] + [f"job `{j['job']}` at `{j['head'][:10]}`" for j in t.get("unchecked_jobs") or []]
+    if unchecked:
+        out.append("- No audit covers: " + ", ".join(unchecked[:12]) + (f" and {len(unchecked) - 12} more" if len(unchecked) > 12 else ""))
+    for c in t.get("corrected") or []:
+        out.append(f"- Corrected after an audit found its evidence missing: `{c['id']}` {' '.join((c.get('what') or '').split())} (replaces `{c['replaces']}`)")
+    for f in t.get("flags") or []:
+        if not f.get("read"):
+            out.append(f"- Not read by anyone but the run ({f['at'][:10]}): {f.get('why')}")
+        elif not f.get("flags"):
+            out.append(f"- Read by {f.get('reviewer')} ({f['at'][:10]}): nothing flagged")
+        for x in f.get("flags") or []:
+            out.append(f"- Flagged by {f.get('reviewer')} ({f['at'][:10]}): {x['about']}: {x['why']}")
+    return "\n".join(out) + "\n"
 
 
 def line(i):
@@ -242,6 +269,8 @@ def render(board):
                 out.append(f"\n{title}:\n" + "\n".join(line(i) for i in items) + "\n")
         for u in r["unreadable"]:
             out.append(f"\nCould not read {u}.\n")
+        # An entry kept from a board written before there was a trail has none.
+        out.append(trail_lines(r.get("trail") or {}))
         if not r["items"] and not r["unreadable"]:
             out.append("\nNothing in flight.\n")
     return "".join(out)
@@ -270,7 +299,7 @@ def main():
     shown = board["repos"] if a.all else [r for r in board["repos"] if r["path"] == here]
     print(json.dumps({"board": os.path.join(HOME, "board.md"), "repos": [
         {"repo": r["repo"], "running": r["running"], "unreadable": r["unreadable"], "run": [i for i in r["items"] if i["who"] == "run"],
-         "owner": sum(i["who"] == "owner" for i in r["items"])} for r in shown]}))
+         "owner": sum(i["who"] == "owner" for i in r["items"]), "trail": r.get("trail")} for r in shown]}))
     return 0
 
 

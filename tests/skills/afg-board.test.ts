@@ -1,6 +1,6 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { appendFileSync, readFileSync } from "node:fs"
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, World } from "../helpers/afg-world"
 
@@ -67,4 +67,59 @@ test("parked pull requests from other authors stay visible while open", () => {
   expect(md).toContain("`pr:10` changed API: review compatibility")
   expect(md).not.toContain("`pr:11`")
   expect(out.run).toEqual([])
+})
+
+// Every registered repository, as the session that reads the whole fleet asks for it.
+function fleet(...worlds: World[]) {
+  const env = { ...worlds[0]!.env, COMPOUND_ENGINEERING_HOME: path.join(worlds[0]!.root, "ce") }
+  let r: any
+  // The fake GitHub answers from the world it is run in, so each repository registers itself first.
+  for (const w of worlds) r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...env, FAKE_GH_DIR: w.fake }, encoding: "utf8" })
+  r = spawnSync("python3", [BOARD, "--all"], { cwd: worlds[0]!.repo, env, encoding: "utf8" })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return { repos: JSON.parse(r.stdout).repos, md: readFileSync(path.join(env.COMPOUND_ENGINEERING_HOME, "afg/board.md"), "utf8"), env }
+}
+const t = (w: World, cmd: string, ...args: string[]) => w.run([cmd, "--token", w.token, ...args])
+const chose = (w: World) => t(w, "chose", "--what", "kept the old parser", "--why", "the new one drops comments").json.id
+
+test("the board of every repository shows each one's trail, audited or not", () => {
+  const [one, two] = [new World(HANDS_OFF).begin(), new World(HANDS_OFF).begin()]
+  chose(one)
+  const audit = t(one, "audit").json.audit
+  one.run(["flags", "--token", one.token], { audit, reviewer: "a fresh reader", flags: [{ about: "the old parser", why: "w".repeat(400) }] })
+  const left = chose(two)
+  const { repos, md } = fleet(one, two)
+  expect(repos.map((r: any) => [r.trail.choices, r.trail.unchecked, r.trail.audit?.result, r.trail.flags.length])).toEqual([[1, [], "clean", 1], [1, [left], undefined, 0]])
+  expect(md).toContain("last audit")
+  expect(md).toContain(`Flagged by a fresh reader (${new Date().toISOString().slice(0, 10)}): the old parser: ${"w".repeat(400)}`)
+  expect(md).toContain(`never audited.\n- No audit covers: \`${left}\``)
+  // A flag is told, not asked: it is no question waiting for the owner.
+  expect(repos.map((r: any) => r.owner)).toEqual([0, 0])
+  expect(md.indexOf("Trail, last 7 days")).toBeLessThan(md.indexOf("Nothing in flight."))
+})
+
+test("the board and the digest name the same unchecked choices, and a flag leaves the board after a week", () => {
+  const w = new World(HANDS_OFF).begin()
+  const add = (o: object) => appendFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), JSON.stringify(o) + "\n")
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+  add({ event: "chose", at: ago(3), id: "aaaaaaaa", what: "w", why: "y" })
+  add({ event: "chose", at: ago(9), id: "bbbbbbbb", what: "w", why: "y" })
+  add({ event: "flags", at: ago(8), audit: null, read: false, why: "old" })
+  add({ event: "flags", at: ago(1), audit: null, read: false, why: "provider limit" })
+  chose(w)
+  const { out, md } = board(w)
+  expect(out.trail.unchecked).toEqual(w.run(["digest"]).json.trail.unchecked)
+  expect(out.trail.unchecked).toHaveLength(2)
+  expect(out.trail.flags.map((f: any) => f.why)).toEqual(["provider limit"])
+  expect(md).toContain("Not read by anyone but the run")
+})
+
+test("a repository kept from a board written before there was a trail still renders", () => {
+  const w = new World(HANDS_OFF).begin()
+  const home = path.join(w.root, "ce/afg")
+  board(w)
+  const gone = path.join(w.root, "gone")
+  writeFileSync(path.join(home, "repos.json"), JSON.stringify([w.repo, gone]))
+  writeFileSync(path.join(home, "board.json"), JSON.stringify({ repos: [{ path: gone, repo: "o/old", items: [], unreadable: [], running: false }] }))
+  expect(board(w).md).toContain("## o/old (no run now)\n\nNothing in flight.")
 })
