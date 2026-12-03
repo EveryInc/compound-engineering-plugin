@@ -1005,6 +1005,14 @@ describe("writing the terms", () => {
     expect(out.json).not.toHaveProperty("delete")
   })
 
+  test("a contract.yaml that cannot be read as text is not named to delete, and the terms stay unsound until a person looks", () => {
+    const out = put({ "contract.yaml": Buffer.from("work: plan\n", "utf16le") })
+    expect(out).toMatchObject({ code: 0, json: { created: true } })
+    expect(out.json).not.toHaveProperty("delete")
+    const r = spawnSync("python3", [CONTRACT, "check"], { cwd: out.dir, env: GIT_ENV, encoding: "utf8" })
+    expect(r.status).toBe(1)
+  })
+
   test("terms left in contract.yaml do not stop the write, which names that file to delete", () => {
     const out = put({ "contract.yaml": TERMS() })
     expect(out).toMatchObject({ code: 0, json: { created: true, delete: "contract.yaml" } })

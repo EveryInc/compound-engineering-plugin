@@ -310,10 +310,14 @@ def read(text):
     return {"owner": c["owner"], "late_answers_go_to": c["late_answers_go_to"], "work": work}
 
 
+def _not_text(text):
+    return "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text)
+
+
 def _was_contract(text):
     """Whether the reader that took OLD for the contract would have: what it read, and what it refused as a broken one."""
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    if "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text):
+    if _not_text(text):
         return True
     if text.lstrip().startswith("{"):
         text = re.sub(r"(?m)^\s*\{|[{,]\s*(?=[\"']?(?:contract|work|open_to)[\"']?\s*:)", "\n", text)
@@ -389,6 +393,8 @@ def write(draft, path):
     folder = os.path.dirname(path)
     maps_checked(c, folder or ".")
     left = beside(path)(OLD)
+    # Only a file this reader could read as the old terms is named to delete. One it cannot read may be someone else's.
+    moved = left is not None and not _not_text(left) and _was_contract(left)
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         with open(tmp, "wb") as f:
@@ -399,7 +405,7 @@ def write(draft, path):
     finally:
         if os.path.lexists(tmp):
             os.remove(tmp)
-    return {"wrote": path, "created": created, **({"delete": os.path.join(folder, OLD)} if left is not None and _was_contract(left) else {})}
+    return {"wrote": path, "created": created, **({"delete": os.path.join(folder, OLD)} if moved else {})}
 
 
 def kinds_for(c, kind, motion):
