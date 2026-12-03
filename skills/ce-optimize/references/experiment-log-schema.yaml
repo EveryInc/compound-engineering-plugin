@@ -62,7 +62,28 @@ structure:
         description: "Key-value pairs of gate metric names to their baseline values"
       metrics:
         type: object
-        description: "Required hard-objective snapshots (aggregate plus samples) that decide.mjs loads for later comparisons"
+        description: "Required hard-objective snapshots (aggregate plus samples, one sample per run of the unchanged code) that decide.mjs loads for later comparisons"
+      spread:
+        type: object
+        description: "What `decide.mjs --spread` returned for the unchanged baseline, written at CP-1 and passed back as the `spread` key of every later decide input. Absent in a legacy log means the spread was not measured: decisions keep the protocol the spec states, and no gain is reported as having cleared a spread."
+        children:
+          runs:
+            type: integer
+            description: "Runs of the unchanged baseline the record rests on"
+          reproducible:
+            type: boolean
+            description: "True when every required objective returned the same value on every run. Always false for a judge primary."
+          complete:
+            type: boolean
+            description: "True once the baseline has the runs the protocol needs"
+          baseline_runs_required:
+            type: integer
+          protocol:
+            type: object
+            description: "The measurement protocol in force for the whole run: mode, repeat_count, method, and source (spec when the spec sets a mode, default when Phase 1 chose it). Resolved once and not re-derived later."
+          objectives:
+            type: object
+            description: "Per required objective: runs; spread, the largest minus the smallest value among identical runs in the metric's own units; threshold, the configured comparison threshold in the same units; and smallest_visible_gain, the larger of the two, which a gain must exceed"
       diagnostics:
         type: object
         description: "Key-value pairs of diagnostic metric names to their baseline values"
@@ -353,6 +374,25 @@ experiment_entry:
           uncertainty:
             type: string
             description: "Configured comparison method, observed variability, confirmation status, and any missing uncertainty evidence"
+          evidence:
+            type: object
+            description: "The `evidence` object decide.mjs returned for this pairing. Absent in a legacy log means unrecorded."
+            children:
+              spread_measured:
+                type: boolean
+              cleared_spread:
+                type: boolean
+                description: "Whether every improved objective's gain exceeded its recorded spread, and the holdout agreed when one was scored. Null when no spread was recorded."
+              runs:
+                type: integer
+                description: "Measurement runs behind the candidate side"
+              reference_runs:
+                type: integer
+                description: "Measurement runs behind the reference side"
+              confirmed_by:
+                type: enum
+                values: [measurement, judge_checked_against_user_labels, unvalidated_judge]
+                description: "Who vouches for the gain. measurement: no improved objective is a judge score. judge_checked_against_user_labels: a judge score improved and harness_validation.calibration is passed. unvalidated_judge: a judge score improved and nobody checked the judge against the person's own labels. Null when nothing improved."
           correctness:
             type: string
             description: "Checks performed and results or exact unverified constraints; passing a timing comparison alone is not correctness evidence"
@@ -403,7 +443,7 @@ experiment_entry:
                 type: string
               content_hash:
                 type: string
-                description: "Hash of the judged item bytes; the key for the run's judge cache, so identical output is not re-judged"
+                description: "Hash of the judged item bytes; with the run number, the key for the run's judge cache, so identical output is not re-judged within one numbered run"
               reason:
                 type: string
                 description: "The score explanation retained in worst_cases and cached with the judge result"
@@ -441,7 +481,7 @@ experiment_entry:
 
     objective_results:
       type: object
-      description: "Per-required-objective comparison from decide.mjs (verdict, delta, relative)"
+      description: "Per-required-objective comparison from decide.mjs (verdict, delta, relative, and, when a baseline spread is recorded, spread and cleared_spread)"
 
     sample_count:
       type: integer
@@ -562,7 +602,9 @@ result_marker:
 # Written as judge results land, to:
 #   <state-root>/judge-cache.yaml
 #
-# Maps content_hash -> the judge's item result (scores, reason, feedback, ambiguous).
-# Scoped to one run and one rubric: identical item bytes are scored once and
-# reused, so a long run does not pay to re-judge output that did not change.
+# Maps content_hash and measurement run number -> the judge's item result
+# (scores, reason, feedback, ambiguous). Scoped to one run and one rubric:
+# identical item bytes are scored once per numbered run and reused, so a long
+# run does not pay to re-judge output that did not change, and a version
+# measured three times still gets three fresh scorings.
 # A rubric change is a new run and a new cache.

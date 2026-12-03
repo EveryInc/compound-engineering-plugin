@@ -2334,6 +2334,61 @@ function listSkillFiles(dir: string): string[] {
   })
 }
 
+describe("run-to-run spread pins", () => {
+  const reference = (name: string) => readFileSync(path.join(SKILL_DIR, "references", name), "utf8")
+  const RETURN_TO_CALLER = reference("return-to-caller.md")
+  const CONFIRMERS = ["measurement", "judge_checked_against_user_labels", "unvalidated_judge"]
+
+  test("the spec schema states the unset-mode rule and the keep floor", () => {
+    expect(SCHEMA).toContain("When measurement.stability.mode is unset, the protocol is resolved in Phase 1")
+    expect(SCHEMA).toContain("A measurement.stability.mode that is set is used as written")
+    expect(SCHEMA).toContain("a gain at or inside the spread is inconclusive under every mode")
+    expect(SCHEMA).not.toContain('default: { mode: "stable" }')
+  })
+
+  test("the first-run templates leave the protocol to Phase 1 and the others keep theirs", () => {
+    expect(reference("example-hard-spec.yaml")).not.toMatch(/^\s*stability:/m)
+    expect(reference("example-judge-spec.yaml")).not.toMatch(/^\s*stability:/m)
+    expect(reference("example-text-target-spec.yaml")).toMatch(/^\s*mode: repeat$/m)
+    expect(EXAMPLE).toMatch(/^\s*mode: ladder$/m)
+  })
+
+  test("the log schema carries the spread record and the evidence the script returns", () => {
+    expect(LOG_SCHEMA).toContain("What `decide.mjs --spread` returned for the unchanged baseline")
+    expect(LOG_SCHEMA).toContain("smallest_visible_gain")
+    expect(LOG_SCHEMA).toContain(`values: [${CONFIRMERS.join(", ")}]`)
+  })
+
+  test("the script, the log schema and the return contract name the same confirmers", () => {
+    const script = readFileSync(DECIDE, "utf8")
+    for (const confirmer of CONFIRMERS) {
+      expect(script).toContain(`"${confirmer}"`)
+      expect(RETURN_TO_CALLER).toContain(`\`${confirmer}\``)
+    }
+  })
+
+  test("Phase 1 measures the spread and the approval gate states it", () => {
+    expect(MEASUREMENT).toContain('scripts/decide.mjs" --spread')
+    expect(MEASUREMENT).toContain("**What this setup can tell apart.**")
+    expect(MEASUREMENT).toContain("`smallest_visible_gain`")
+    expect(MEASUREMENT).toContain("This is stated before any experiment spends anything")
+  })
+
+  test("the loop decides with the recorded spread and scores a repeated run fresh", () => {
+    expect(LOOP).toContain("the log's `baseline.spread` record under the key `spread`")
+    expect(LOOP).toContain("`baseline.spread.protocol`")
+    expect(LOOP).toContain("never read the first one's result")
+  })
+
+  test("the wrap-up and the returned result say who confirmed the gain", () => {
+    expect(WRAP_UP).toContain("confirmed only by an unvalidated judge, in those words")
+    expect(WRAP_UP).toContain("whether the gain cleared the spread between identical runs")
+    expect(RETURN_TO_CALLER).toContain("cleared the threshold and the measured spread")
+    expect(RETURN_TO_CALLER).toContain("`cleared_spread`, `runs`, `confirmed_by`")
+    expect(RETURN_TO_CALLER).toContain("The log's `baseline.spread` record is complete")
+  })
+})
+
 describe("ce-optimize skill prose", () => {
   test("does not use em dashes or the phrase load-bearing", () => {
     const offenders: string[] = []

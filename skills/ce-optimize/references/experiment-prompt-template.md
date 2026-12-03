@@ -132,7 +132,7 @@ The worker's numbers are its own claim. The orchestrator runs `decide.mjs` on th
 | `{optimization_branch}` (remote only) | `optimize/<spec-name>` | Named so the worker knows what not to push to |
 | `{result_ref}` (remote only) | `optimize-exp/<spec-name>/exp-<NNN>` | The branch the worker pushes; the orchestrator fetches it to collect |
 | `{measurement_command}` (remote only) | Spec `measurement.command` (+ `working_directory`) | Run verbatim; the harness is immutable |
-| `{sample_count}` (remote only) | `1` for the exploratory pair in `ladder` mode; `repeat_count` for `repeat`; `1` for `stable` | Paired samples per side; `decide.mjs` may ask for more via a follow-up dispatch |
+| `{sample_count}` (remote only) | `1` for the exploratory pair in `ladder` mode; the protocol's run count for `repeat`; `1` for `stable`. The protocol is the one at `baseline.spread.protocol` in the log, or the spec's own when the log has none | Paired samples per side; `decide.mjs` may ask for more via a follow-up dispatch |
 
 ## Notes
 
