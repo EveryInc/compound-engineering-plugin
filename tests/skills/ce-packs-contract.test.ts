@@ -285,6 +285,18 @@ describe("compound closes the loop through packs", () => {
     expect(CO_SKILL).toMatch(/writable declared Compound Pack/)
     expect(CO_SKILL).toMatch(/`packs:` entry appended/)
   })
+
+  // A lesson that came back is written into a pack with no question asked, so
+  // two conditions carry what consent carries on the interactive path: the pack
+  // is one this checkout owns (a path source inside the repository), and a pack
+  // from elsewhere gets rule text to paste while the standard is written here.
+  test("a returning lesson's rule lands only in a pack this checkout owns", () => {
+    const returned = section(read("skills/ce-compound/references/form.md"), "## When the lesson has come back")
+    expect(returned).toMatch(/no `url`\/`ref` keys and its `dir` is inside this repository/)
+    expect(returned).toMatch(/does not own:\*\* that pack belongs to its owner[^\n]+text its owner can paste/)
+    expect(CO_ASSEMBLY).toMatch(/lesson that came back is not an offer[^\n]+in every mode and with no question/)
+    expect(CO_SKILL).toMatch(/lesson came back may also write a rule into a declared pack this checkout owns/)
+  })
 })
 
 // ce-dogfood consumes packs as personas and criteria and closes the loop through

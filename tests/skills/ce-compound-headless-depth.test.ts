@@ -22,6 +22,7 @@ const lightweight = read("references", "lightweight.md")
 const report = read("references", "report.md")
 const assembly = read("references", "assembly.md")
 const discoverability = read("references", "refresh-and-discoverability.md")
+const form = read("references", "form.md")
 const corpus = [skill, lightweight, report, assembly, discoverability].join("\n")
 
 describe("ce-compound non-interactive depth contract (always-loaded body)", () => {
@@ -172,6 +173,26 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
     expect(lightweight).toContain(
       "This is exact-path collision handling only — do not run Full mode's semantic overlap research or dispatch subagents.",
     )
+  })
+
+  // A lesson that came back is the one capture path that removes a learning.
+  // The learning has to outlive a stronger form that failed, a first-time
+  // lesson and a corrected learning must not take this path, and Lightweight
+  // has no overlap score to act on.
+  test("a learning is replaced only after its stronger form passed validation", () => {
+    expect(skill).toMatch(/cuts down or deletes the old learning only after a validated stronger form replaces it/)
+    expect(form).toMatch(/High score against an existing learning means the lesson has come back/)
+    expect(form).toMatch(/not a return in two cases[^\n]+this same piece of work wrote that learning[^\n]+corrects a learning that became wrong/)
+    expect(form).toMatch(/When none counts, update the learning as assembly's High row describes[^\n]+why no stronger form was written/)
+    expect(assembly).toMatch(/stays untouched until the stronger form is in the tree and has passed its validation/)
+    expect(assembly).toMatch(/delete the learning, provided version control tracks the file and no other file cites its path/)
+    expect(report).toContain("Moved: <none | <learning path>")
+    expect(lightweight).toMatch(/lesson that came back is not moved up a form here[^\n]+a refresh proposes the move/)
+  })
+
+  test("the flag-stripping rule sits with depth parsing, which every capture reads before step 1", () => {
+    expect(skill).toContain("**Read it before step 1.**")
+    expect(modes).toContain("Tokens starting with `mode:` or `depth:` are flags, not context")
   })
 
   test("describes Lightweight as reduced coverage without bounded-cost claims", () => {
