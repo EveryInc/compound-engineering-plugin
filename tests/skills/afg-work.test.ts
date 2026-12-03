@@ -1409,10 +1409,10 @@ test.each([["pull requests", true], ["commits", false]])("a busy day's digest of
   }).flat()
   appendFileSync(store(w), rows.map((r) => JSON.stringify(r) + "\n").join(""))
   const d = w.run(["digest"]).json
-  expect(JSON.stringify(d, null, 2).length).toBeLessThan(9000)
+  expect(JSON.stringify(d, null, 2).length).toBeLessThan(9500)
   expect(d.land).toHaveLength(60)
   expect(d.land[59]).toEqual({ motion: "stack", by: "script", merge_sha: "a".repeat(12), ...(prs ? { pr: 60 } : {}) })
-  expect(d.left_out).toEqual({ job: 55, skills: 55 })
+  expect(d.left_out).toEqual({ job: 55, skills: 55, unchecked_jobs: 55 })
   expect(d.skills.j59).toHaveLength(4)
   const full = w.run(["digest", "--full"]).json
   expect([full.land.length, full.job.length, full.left_out]).toEqual([60, 60, {}])
