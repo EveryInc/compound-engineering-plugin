@@ -506,6 +506,8 @@ describe("rule status and evidence", () => {
   test.each([
     ["a flow list", `evidence: [${EVIDENCE.join(", ")}]`],
     ["a flow list over two lines", `evidence: [${EVIDENCE[0]}, ${EVIDENCE[1]},\n  ${EVIDENCE[2]}]`],
+    ["a flow list closed on its own line at column 0", `evidence: [\n  ${EVIDENCE.join(",\n  ")}\n]\ntags: [api]`],
+    ["a flow list continued at column 0", `evidence: [${EVIDENCE[0]}, ${EVIDENCE[1]},\n${EVIDENCE[2]}]`],
     ["a block list", `evidence:\n${EVIDENCE.map((e) => `  - ${e}`).join("\n")}`],
     ["a block list at zero indent", `evidence:\n${EVIDENCE.map((e) => `- "${e}"`).join("\n")}\ntags: [api]`],
     [
@@ -537,10 +539,38 @@ describe("rule status and evidence", () => {
     ])
   })
 
+  test("a flow list that never closes lists nothing and does not swallow the keys after it", () => {
+    const { out, root } = resolveHouseRules({
+      "error-responses.md": "evidence: [research/adr-002.md, TICKET-41\nstatus: settled\ntags: [api]",
+    })
+    expect(root.rules).toEqual([
+      { file: "error-responses.md", status: "settled", citation: "(pack: house-rules, error-responses.md)" },
+    ])
+    expect(out.warnings).toEqual([])
+  })
+
+  test("a flow list that never closes cannot hide the status after it: the file is still withheld", () => {
+    const { out, root } = resolveHouseRules({
+      "retry-policy.md": "evidence: [research/adr-002.md, TICKET-41\nstatus: contested\ntags: [api]",
+    })
+    expect(root.rules).toBeUndefined()
+    expect(root.withheld).toEqual(["retry-policy.md"])
+    expect(out.warnings.length).toBe(1)
+  })
+
+  test("a pack renamed with `id:` is cited under the id it is published as", () => {
+    const local = tempDir("status-rename")
+    writeRuleFile(path.join(local, "rules"), "error-responses.md", "error responses", "status: working-rule")
+    const out = resolve(makeProject(`packs:\n  - source: ${local}/rules\n    id: team-rules\n`))
+    expect(out.roots[0].rules[0].citation).toBe("(pack: team-rules, error-responses.md, working rule)")
+  })
+
   test.each([
     ["../other-pack/notes.md"],
     [".."],
     ["/etc/hosts"],
+    ["file:///etc/hosts"],
+    ["FILE://localhost/etc/hosts"],
     ["~/notes/adr.md"],
     ["..\\other-pack\\notes.md"],
     ["C:\\notes\\adr.md"],

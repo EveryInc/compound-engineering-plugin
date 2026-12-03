@@ -518,7 +518,8 @@ def nested_rules_warning(pack_id: str, pack_dir: str, boundary: str) -> str | No
 
 # --- rule status and evidence ------------------------------------------------
 
-_STATUSES = ("settled", "working-rule")
+# The accepted `status` values, each with what it adds to the rule's citation.
+_STATUS_CITATION = {"settled": "", "working-rule": ", working rule"}
 _QUOTE_CAP = 40  # characters of pack-authored text quoted inside one warning
 # The one statement of how a consumer cites and applies what `rules` and
 # `withheld` report; printed with the output whenever a root carries either.
@@ -544,45 +545,59 @@ def _one_line(text: str) -> str:
     return flat if len(flat) <= _QUOTE_CAP else flat[:_QUOTE_CAP] + "..."
 
 
+_TOP_LEVEL_KEY = re.compile(r"^([A-Za-z_][\w-]*)\s*:(?:\s+(.*))?$")
+
+
+def _evidence_entries(raw: str, following: list) -> list:
+    """The entries of an `evidence:` value, as written. A flow list is split on
+    every comma and may close on a later line; one that reaches another
+    top-level key without closing lists nothing. An empty value takes the block
+    list on the lines that follow. Anything else is one entry."""
+    if raw.startswith("["):
+        for line in following:
+            if raw.endswith("]") or _TOP_LEVEL_KEY.match(line):
+                break
+            raw += " " + line.strip()
+        return [_text(part) for part in raw[1:-1].split(",")] if raw.endswith("]") else []
+    if raw:
+        return [_text(raw)]
+    entries = []
+    for line in following:
+        item = line.strip()
+        if item != "-" and not item.startswith("- "):
+            break
+        entries.append(_text(item[1:]))
+    return entries
+
+
 def _rule_fields(path: str) -> tuple:
     """`(status, evidence)` from the top-level `status:` and `evidence:` keys of
     a rule's frontmatter: the status as written ("" when absent or empty) and
-    the non-empty evidence entries as written. Evidence may be a flow list
-    (split on every comma), a block list, or one value."""
+    the non-empty evidence entries. Every top-level `status:` line is read
+    whatever the evidence value around it looks like, so a malformed list can
+    never hide a status."""
     lines = [line for line in map(_strip_comment, _frontmatter(path) or ()) if line.strip()]
-    status, evidence, i = "", [], 0
-    while i < len(lines):
-        key, sep, raw = lines[i].partition(":")
-        i += 1
-        if not sep or key != key.lstrip():
-            continue  # not a top-level `key: value` line
-        key, raw = key.rstrip(), raw.strip()
+    status, evidence = "", []
+    for i, line in enumerate(lines):
+        match = _TOP_LEVEL_KEY.match(line)
+        if not match:
+            continue
+        key, raw = match.group(1), (match.group(2) or "").strip()
         if key == "status":
             status = _text(raw)
-        if key != "evidence":
-            continue
-        evidence = []
-        if raw.startswith("["):
-            end = i  # a flow list may close on a later line; unclosed, it lists nothing
-            while not raw.endswith("]") and end < len(lines):
-                raw += " " + lines[end].strip()
-                end += 1
-            if raw.endswith("]"):
-                evidence, i = [_text(part) for part in raw[1:-1].split(",")], end
-        elif raw:
-            evidence = [_text(raw)]
-        else:
-            while i < len(lines) and (lines[i].strip() == "-" or lines[i].strip().startswith("- ")):
-                evidence.append(_text(lines[i].strip()[1:]))
-                i += 1
+        elif key == "evidence":
+            evidence = _evidence_entries(raw, lines[i + 1:])
     return status, [entry for entry in evidence if entry]
 
 
 def _evidence_stays_in_pack(entry: str, real_pack: str) -> bool:
-    """False only for an evidence entry shaped like a path that is absolute or
-    whose resolved location is outside the pack. A URL (`scheme://`) and an id
-    (no path separator, no leading `.` or `~`) always pass. The path is
-    resolved through symlinks and never opened, so it need not exist."""
+    """False only for an evidence entry that names a local path which is
+    absolute or whose resolved location is outside the pack; a `file:` URL is
+    such a path in another spelling. Any other URL (`scheme://`) and an id (no
+    path separator, no leading `.` or `~`) always pass. The path is resolved
+    through symlinks and never opened, so it need not exist."""
+    if re.match(r"^file:", entry, re.IGNORECASE):
+        return False
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", entry):
         return True
     posix = entry.replace("\\", "/")
@@ -608,7 +623,7 @@ def rule_report(pack_id: str, pack_dir: str, boundary: str, label: str, warnings
             continue
         name = os.path.basename(child)
         status, declared = _rule_fields(child)
-        if status and status not in _STATUSES:
+        if status and status not in _STATUS_CITATION:
             withheld.append(name)
             warnings.append(
                 f"{label}: pack file `{pack_id}/{name}` is not published as a rule --"
@@ -632,8 +647,7 @@ def rule_report(pack_id: str, pack_dir: str, boundary: str, label: str, warnings
             rule["status"] = status
         if evidence:
             rule["evidence"] = evidence
-        working = ", working rule" if status == "working-rule" else ""
-        rule["citation"] = f"(pack: {pack_id}, {name}{working})"
+        rule["citation"] = f"(pack: {pack_id}, {name}{_STATUS_CITATION.get(status, '')})"
         rules.append(rule)
     report = {}
     if rules:
