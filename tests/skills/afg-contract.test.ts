@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -438,5 +439,171 @@ describe("what running it taught", () => {
       expect(await order(["--alone"], [])).toBe("in out in out")
       expect(await order([], ["--alone"])).toBe("in out in out")
     })()
+  })
+})
+
+// --- receipts: the owner's words behind each term ---------------------------------
+
+const RULES = `# Working here
+
+Every bug fix comes with a test that fails
+before the fix and passes after it.
+
+We never merge without tests. Dependency updates are welcome from anyone.
+`
+const GIT_ENV = {
+  PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid",
+}
+const records: string[] = []
+afterAll(() => records.forEach((r) => rmSync(r, { recursive: true, force: true })))
+
+// A repository whose record is one tracked file of the owner's rules. Git ignores .context/.
+const record = () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-record-")))
+  records.push(dir)
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", args, { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
+  }
+  const write = (p: string, text: string) => {
+    mkdirSync(path.dirname(path.join(dir, p)), { recursive: true })
+    writeFileSync(path.join(dir, p), text)
+  }
+  git("init", "-q", "-b", "main")
+  git("config", "commit.gpgsign", "false")
+  write("AGENTS.md", RULES)
+  write(".gitignore", ".context/\n")
+  git("add", "-A")
+  git("commit", "-q", "-m", "record")
+  return { dir, git, write }
+}
+const DRAFT = ".context/draft.receipts.json"
+const verify = (r: ReturnType<typeof record>, doc: unknown, more: string[] = [], file = DRAFT) => {
+  r.write(file, typeof doc === "string" ? doc : JSON.stringify(doc))
+  const p = spawnSync("python3", [CONTRACT, "receipts", "--file", file, ...more], { cwd: r.dir, env: GIT_ENV, encoding: "utf8" })
+  return { code: p.status, json: JSON.parse(p.stdout) }
+}
+const said = (quote: string, more: object = {}) => ({ quote, source: "AGENTS.md", where: "AGENTS.md, Working here", who: ME, when: "2026-03-02", ...more })
+const PROOF = "a test that fails before the fix and passes after it"
+const term = (more: object = {}) => ({ term: "work.bugs.must.proof", says: "a test that fails before and passes after", status: "working-rule", receipts: [said(PROOF)], ...more })
+const draft = (terms: object[], more: object = {}) => ({ receipts: 1, speakers: [ME], terms, ...more })
+
+describe("receipts", () => {
+  test("a quote is found across a line break, on the line where it starts", () => {
+    const r = verify(record(), draft([term()]))
+    expect(r.code).toBe(0)
+    expect(r.json).toMatchObject({ sound: true, speakers: [ME], found: [{ term: "work.bugs.must.proof", under: "receipts", source: "AGENTS.md", line: 3 }] })
+    expect(r.json.filled).toEqual([{ term: "work.bugs.must.proof", says: "a test that fails before and passes after", status: "working-rule" }])
+    expect(r.json.ask).toEqual([])
+  })
+
+  test.each([
+    ["one word changed", "a test that fails before the change and passes after it"],
+    ["another letter case", "A test that fails before the fix"],
+    ["another punctuation mark", "never merge without tests,"],
+    ["a start inside a word", "ever merge without tests"],
+    ["an end inside a word", "We never merge without test"],
+  ])("a quote that is not in its source word for word is refused: %s", (_n, quote) => {
+    const r = verify(record(), draft([term({ receipts: [said(quote)] })]))
+    expect(r.code).toBe(1)
+    expect(r.json.sound).toBe(false)
+    expect(r.json.problems).toEqual([{ term: "work.bugs.must.proof", problem: "quote-not-found", detail: expect.stringContaining("AGENTS.md") }])
+  })
+
+  test("every problem is listed in one run", () => {
+    const r = verify(record(), draft([term({ receipts: [said("a test that passes before the fix")] }), term({ term: "work.bugs", receipts: [said("we always merge without tests")] })]))
+    expect(r.code).toBe(1)
+    expect(r.json.problems.map((p: any) => [p.term, p.problem])).toEqual([["work.bugs.must.proof", "quote-not-found"], ["work.bugs", "quote-not-found"]])
+  })
+
+  test.each([
+    ["source-missing", [term({ receipts: [said(PROOF, { source: "REVIEW.md" })] })]],
+    ["quote-too-short", [term({ receipts: [said("never merge")] })]],
+    ["bad-date", [term({ receipts: [said(PROOF, { when: "2026-02-30" })] })]],
+    ["bad-date", [term({ answered: "last week" })]],
+    ["unknown-status", [term({ status: "likely" })]],
+    ["missing-field", [term({ receipts: [said(PROOF, { where: "" })] })]],
+    ["missing-field", [term({ says: undefined })]],
+    ["unknown-key", [term({ receipts: [said(PROOF, { confidence: "high" })] })]],
+    ["repeated-term", [term(), term()]],
+    ["no-receipt", [term({ receipts: [] })]],
+  ] as [string, object[]][])("a term that cannot be checked says why: %s", (problem, terms) => {
+    const r = verify(record(), draft(terms))
+    expect(r.code).toBe(1)
+    expect(r.json.problems.map((p: any) => p.problem)).toEqual([problem])
+    expect(r.json.problems[0].term).toBe("work.bugs.must.proof")
+  })
+
+  const OTHER = said("Dependency updates are welcome from anyone", { who: "passerby" })
+  test.each([
+    ["as a receipt it is refused", { receipts: [OTHER] }, "not-a-speaker"],
+    ["as context it is checked, and the term has no receipt", { receipts: [], context: [OTHER] }, "no-receipt"],
+  ] as [string, object, string][])("someone else's words are never a term's basis: %s", (_n, more, problem) => {
+    const r = verify(record(), draft([term(more)]))
+    expect(r.code).toBe(1)
+    expect(r.json.problems.map((p: any) => p.problem)).toEqual([problem])
+  })
+
+  test.each([
+    ["said once", {}, "settled-once"],
+    ["the same statement cited twice", { receipts: [said(PROOF), said(PROOF)] }, "settled-once"],
+    ["said again on another day", { receipts: [said(PROOF), said("We never merge without tests.", { when: "2026-04-11" })] }, null],
+    ["said once and acted on", { acted: "the test command runs on every pull request" }, null],
+  ] as [string, object, string | null][])("settled is said more than once, or acted on: %s", (_n, more, problem) => {
+    const r = verify(record(), draft([term({ status: "settled", ...more })]))
+    expect(r.json.sound).toBe(problem === null)
+    expect((r.json.problems ?? []).map((p: any) => p.problem)).toEqual(problem ? [problem] : [])
+    expect(r.code).toBe(problem ? 1 : 0)
+  })
+
+  test.each([
+    ["no other side", {}, false],
+    ["the record disagrees with itself", { against: [said("Dependency updates are welcome from anyone")] }, true],
+    ["the repository does something else", { differs: "the last three bug fixes landed without a test" }, true],
+  ] as [string, object, boolean][])("contested names the other side, and is asked instead of filled in: %s", (_n, more, sound) => {
+    const r = verify(record(), draft([term({ status: "contested", ...more })]))
+    expect(r.json.sound).toBe(sound)
+    if (sound) {
+      expect(r.json.ask).toEqual([{ term: "work.bugs.must.proof", why: "contested", says: "a test that fails before and passes after" }])
+      expect(r.json.filled).toEqual([])
+    } else expect(r.json.problems.map((p: any) => p.problem)).toEqual(["contested-one-sided"])
+  })
+
+  test("the list to ask is contested terms, then gaps, in file order, without what the owner answered", () => {
+    const against = [said("Dependency updates are welcome from anyone")]
+    const r = verify(record(), draft(
+      [term({ term: "a", status: "contested", against }), term({ term: "b" }), term({ term: "c", status: "contested", against, answered: "2026-05-01" })],
+      { gaps: [{ term: "g1", ask: "Who looks at design work?" }, { term: "g2", ask: "How long may an answer take?", says: "3 days", answered: "2026-05-01" }] },
+    ))
+    expect(r.code).toBe(0)
+    expect(r.json.ask.map((x: any) => [x.term, x.why])).toEqual([["a", "contested"], ["g1", "gap"]])
+    expect(r.json.ask[1].ask).toBe("Who looks at design work?")
+    expect(r.json.filled.map((x: any) => x.term)).toEqual(["b", "c", "g2"])
+  })
+
+  const COVERED = [term({ term: "work.bugs" }), term()]
+  test.each([
+    ["a must name nobody explained", COVERED, {}, ["work.bugs.must.tests"]],
+    ["a gap covers it", COVERED, { gaps: [{ term: "work.bugs.must.tests", ask: "Which command proves the tests pass?" }] }, []],
+  ] as [string, object[], object, string[]][])("every kind and must name of a draft contract has a term or a gap: %s", (_n, terms, more, uncovered) => {
+    const r = record()
+    r.write(".context/draft.yaml", `contract: 1\nowner: ${ME}\nlate_answers_go_to: ${ME}\nwork:\n  bugs:\n    must:\n      tests: pass\n      proof: a test that fails before and passes after\n    open_to: { team: auto-merge }\n`)
+    const out = verify(r, draft(terms, more), ["--contract", ".context/draft.yaml"])
+    expect((out.json.problems ?? []).map((p: any) => [p.term, p.problem])).toEqual(uncovered.map((t) => [t, "uncovered"]))
+    expect(out.code).toBe(uncovered.length ? 1 : 0)
+  })
+
+  test.each([
+    ["not JSON", "receipts: 1", /not JSON/],
+    ["another version", draft([term()], { receipts: 2 }), /receipts: 1/],
+    ["nobody may speak", draft([term()], { speakers: [] }), /speakers/],
+    ["a bot may speak", draft([term()], { speakers: [ME, "review[bot]"] }), /bot/],
+    ["an unknown key", draft([term()], { notes: "x" }), /unknown: notes/],
+  ] as [string, unknown, RegExp][])("a file that cannot be read as receipts is not sound: %s", (_n, doc, error) => {
+    const r = verify(record(), doc)
+    expect(r.code).toBe(1)
+    expect(r.json.sound).toBe(false)
+    expect(r.json.error).toMatch(error)
   })
 })

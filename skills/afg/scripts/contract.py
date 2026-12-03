@@ -8,6 +8,8 @@
                                      may a run land this change to a map, or is it the owner's (exit 1)
   contract.py badge --out F.svg      the "agents welcome" badge
   contract.py promises [--out D]     the share of promises kept, counted from GitHub
+  contract.py receipts --file F      is every quote behind a drafted term in the source it cites
+                [--contract C]       and does every kind and must name of that draft have one
 
 Read from the default branch, never from a change it judges. It can only make a
 landing stricter: what it calls auto-merge still needs everything else a landing needs.
@@ -15,14 +17,18 @@ Every command prints one JSON object, except `table`. Exit 1: not sound, or not 
 """
 import argparse
 import base64
+import bisect
 import json
 import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 PATH = "contract.yaml"
+# The receipts that are safe to share live beside the contract, under its name.
+RECEIPTS = os.path.splitext(PATH)[0] + ".receipts.json"
+STATUSES = ("settled", "working-rule", "contested")
 MAX = 64 * 1024
 # A kind's motion, where its name says it. Any other kind states its own.
 MOTION = {"main-branch": "main-red", "bugs": "bugs", "security": "security", "backlog": "backlog", "dependencies": "stack",
@@ -510,6 +516,152 @@ def widens(path, base, head=None):
     return {"widens": bool(owner), "map": path, "closed": closed, "owner": owner}, 1 if owner else 0
 
 
+# --- receipts: the owner's own words behind each drafted term --------------------------
+
+def _words(text):
+    """The text with every run of whitespace as one space, and the line each word starts on."""
+    words, starts, lines, at, line, seen = [], [], [], 0, 1, 0
+    for m in re.finditer(r"\S+", text):
+        line += text.count("\n", seen, m.start())
+        seen = m.start()
+        words.append(m[0])
+        starts.append(at)
+        lines.append(line)
+        at += len(m[0]) + 1
+    return " ".join(words), starts, lines
+
+
+def _line(quote, source):
+    """The line a quote starts on, or 0. The same characters as whole words, however they are spaced."""
+    text, starts, lines = source
+    q = " ".join(re.findall(r"\S+", quote))
+    at = text.find(q)
+    while at >= 0:
+        before, after = text[at - 1:at], text[at + len(q):at + len(q) + 1]
+        if not (before.isalnum() and q[0].isalnum()) and not (after.isalnum() and q[-1].isalnum()):
+            return lines[bisect.bisect_right(starts, at) - 1]
+        at = text.find(q, at + 1)
+    return 0
+
+
+def _day(text):
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text)) and bool(date.fromisoformat(text))
+    except (TypeError, ValueError):
+        return False
+
+
+def receipts(path, contract=None):
+    """What a receipts file shows. A quote that is found is in its source; what it meant is for a reader."""
+    with open(path, encoding="utf-8") as f:
+        try:
+            doc = json.load(f)
+        except ValueError as e:
+            raise Unsound(f"{path} is not JSON: {e}")
+    if not isinstance(doc, dict) or type(doc.get("receipts")) is not int or doc["receipts"] != 1:
+        raise Unsound("receipts: 1 is the only version this reads")
+    if set(doc) - {"receipts", "speakers", "terms", "gaps"}:
+        raise Unsound(f"unknown: {', '.join(sorted(set(doc) - {'receipts', 'speakers', 'terms', 'gaps'}))}")
+    speakers, terms, gaps = doc.get("speakers"), doc.get("terms", []), doc.get("gaps", [])
+    if not isinstance(speakers, list) or not speakers or not all(isinstance(x, str) and x.strip() for x in speakers):
+        raise Unsound("speakers names the owner and the people trusted to speak for the repository")
+    if any(x.strip().lower().endswith("[bot]") for x in speakers):
+        raise Unsound("a bot is never a speaker")
+    if not isinstance(terms, list) or not isinstance(gaps, list) or not all(isinstance(x, dict) for x in terms + gaps):
+        raise Unsound("terms and gaps are lists of entries")
+    may = {x.strip().casefold() for x in speakers}
+    bad, found, sources = [], [], {}
+    text = lambda x, key: x[key] if isinstance(x.get(key), str) and x[key].strip() else ""
+
+    def checked(name, under, r):
+        """One quoted statement: is it whole, and is the quote in the source it cites."""
+        if not isinstance(r, dict):
+            return bad.append({"term": name, "problem": "missing-field", "detail": f"{under} holds entries with quote, source, where, who, when"})
+        if set(r) - {"quote", "source", "where", "who", "when", "private"}:
+            bad.append({"term": name, "problem": "unknown-key", "detail": ", ".join(sorted(set(r) - {"quote", "source", "where", "who", "when", "private"}))})
+        missing = [k for k in ("quote", "source", "where", "who", "when") if not text(r, k)]
+        if missing:
+            return bad.append({"term": name, "problem": "missing-field", "detail": f"{under}: {', '.join(missing)}"})
+        if not _day(r["when"]):
+            bad.append({"term": name, "problem": "bad-date", "detail": f"{r['when']!r} is not a day written YYYY-MM-DD"})
+        if under != "context" and r["who"].strip().casefold() not in may:
+            bad.append({"term": name, "problem": "not-a-speaker", "detail": f"{r['who']} is not under speakers; their words are context"})
+        if len(r["quote"].split()) < 3:
+            return bad.append({"term": name, "problem": "quote-too-short", "detail": "under three words is found almost anywhere"})
+        if r["source"] not in sources:
+            try:
+                with open(r["source"], encoding="utf-8") as f:
+                    sources[r["source"]] = _words(f.read())
+            except (OSError, UnicodeError) as e:
+                sources[r["source"]] = f"{e}"
+        if isinstance(sources[r["source"]], str):
+            return bad.append({"term": name, "problem": "source-missing", "detail": f"{r['source']}: {sources[r['source']]}"})
+        line = _line(r["quote"], sources[r["source"]])
+        if not line:
+            return bad.append({"term": name, "problem": "quote-not-found", "detail": f"not word for word in {r['source']}"})
+        found.append({"term": name, "under": under, "source": r["source"], "line": line})
+
+    seen, filled, ask = set(), [], []
+    for t in terms:
+        name = text(t, "term")
+        if not name or name in seen:
+            bad.append({"term": name, "problem": "repeated-term" if name else "missing-field", "detail": "listed twice" if name else "term"})
+        seen.add(name)
+        if set(t) - {"term", "says", "status", "receipts", "acted", "against", "differs", "context", "answered"}:
+            bad.append({"term": name, "problem": "unknown-key", "detail": ", ".join(sorted(set(t) - {"term", "says", "status", "receipts", "acted", "against", "differs", "context", "answered"}))})
+        wrong = [k for k in ("receipts", "against", "context") if not isinstance(t.get(k, []), list)] \
+            + [k for k in ("says",) if not text(t, k)] + [k for k in ("acted", "differs") if k in t and not text(t, k)]
+        if wrong:
+            bad.append({"term": name, "problem": "missing-field", "detail": ", ".join(wrong)})
+        if "answered" in t and not _day(t["answered"]):
+            bad.append({"term": name, "problem": "bad-date", "detail": f"answered {t['answered']!r} is not a day written YYYY-MM-DD"})
+        said = {k: t[k] if isinstance(t.get(k), list) else [] for k in ("receipts", "against", "context")}
+        for under, quotes in said.items():
+            for r in quotes:
+                checked(name, under, r)
+        status = t.get("status")
+        if status not in STATUSES:
+            bad.append({"term": name, "problem": "unknown-status", "detail": f"one of {', '.join(STATUSES)}"})
+        elif not said["receipts"]:
+            bad.append({"term": name, "problem": "no-receipt", "detail": "nothing a speaker said is cited for it"})
+        elif status == "settled" and not text(t, "acted") and len({(f"{r.get('source')}", f"{r.get('when')}") for r in said["receipts"] if isinstance(r, dict)}) < 2:
+            bad.append({"term": name, "problem": "settled-once", "detail": "settled is said twice, in another source or on another day, or said once with acted"})
+        elif status == "contested" and not said["against"] and not text(t, "differs"):
+            bad.append({"term": name, "problem": "contested-one-sided", "detail": "contested names the other side under against or differs"})
+        if status == "contested" and "answered" not in t:
+            ask.append({"term": name, "why": "contested", "says": text(t, "says")})
+        else:
+            filled.append({"term": name, "says": text(t, "says"), "status": status, **({"answered": t["answered"]} if "answered" in t else {})})
+    for g in gaps:
+        name = text(g, "term")
+        if not name or name in seen:
+            bad.append({"term": name, "problem": "repeated-term" if name else "missing-field", "detail": "listed twice" if name else "term"})
+        seen.add(name)
+        if set(g) - {"term", "ask", "says", "answered"}:
+            bad.append({"term": name, "problem": "unknown-key", "detail": ", ".join(sorted(set(g) - {"term", "ask", "says", "answered"}))})
+        missing = [k for k in (("ask", "says") if "answered" in g else ("ask",)) if not text(g, k)]
+        if missing:
+            bad.append({"term": name, "problem": "missing-field", "detail": ", ".join(missing)})
+        if "answered" not in g:
+            ask.append({"term": name, "why": "gap", "ask": text(g, "ask")})
+        elif not _day(g["answered"]):
+            bad.append({"term": name, "problem": "bad-date", "detail": f"answered {g['answered']!r} is not a day written YYYY-MM-DD"})
+        else:
+            filled.append({"term": name, "says": text(g, "says"), "answered": g["answered"]})
+    if contract:
+        with open(contract, encoding="utf-8") as f:
+            c = read(f.read())
+        if c is None:
+            raise Unsound(f"no contract: 1 in {contract}")
+        for kind, w in c["work"].items():
+            for need in [f"work.{kind}"] + [f"work.{kind}.must.{m}" for m in w["must"]]:
+                if need not in seen:
+                    bad.append({"term": need, "problem": "uncovered", "detail": f"{contract} has it, and no term or gap is about it"})
+    if bad:
+        return {"sound": False, "problems": bad}
+    return {"sound": True, "speakers": speakers, "filled": filled, "ask": ask, "found": found}
+
+
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
@@ -673,6 +825,9 @@ def main():
     sub.add_parser("badge").add_argument("--out", required=True)
     p = sub.add_parser("promises")
     p.add_argument("--out")
+    p = sub.add_parser("receipts")
+    p.add_argument("--file", required=True)
+    p.add_argument("--contract")
     a = ap.parse_args()
     try:
         if a.cmd == "widens":
@@ -695,6 +850,10 @@ def main():
                 f.write(svg("Compound Engineering", "agents welcome"))
             print(json.dumps({"wrote": a.out}))
             return 0
+        if a.cmd == "receipts":
+            out = receipts(a.file, a.contract)
+            print(json.dumps(out, indent=2))
+            return 0 if out["sound"] else 1
         repo, _ = target()
         c = remote_contract(repo)
         if not c:
