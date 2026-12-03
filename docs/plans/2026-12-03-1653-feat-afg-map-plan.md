@@ -53,7 +53,7 @@ Today `create` picks its subject from "policy rules, strategy, or the owner's re
 
 **Results**
 
-- R11. The change that ends a gap's job closes that gap's row: `landed` with the pull request (on the `direct` route, the words `this commit`), or `tried` with what was learned. A `tried` change carries only the row.
+- R11. The change that ends a gap's job closes that gap's row: `landed` with the pull request (where none exists when the row is written, as on the `direct` route, the words `this change`), or `tried` with what was learned. A `tried` change carries only the row.
 
 **Who may widen it**
 
@@ -84,7 +84,7 @@ Considered and not built:
 
 - A hard gate in `autonomous.py` that parks any landing whose diff widens a map. It would be the stronger form of R13, but it changes the gate, which is outside the fence. The rule in R7, the owner's rule from R16 and `widens` cover it through the existing `rule` receipts. Evidence that would change this: a widening change landing with a passing rule receipt.
 - A `gap-taken` denial for two jobs on one gap. Both changes edit the same row, so the second fails to rebase and is seen at landing. One run holds the lease and starts its jobs itself, so `map.md` states the condition.
-- Filling in the commit hash on the `direct` route. A commit cannot hold its own hash. The row says `landed` and `this commit`, and blame on the row names it.
+- Filling in the commit hash on the `direct` route. A commit cannot hold its own hash. The row says `landed` and `this change`, and blame on the row names it.
 - A `contract.py result` subcommand that writes a gap's row. The row is one table line a worker edits by hand, and `widens` refuses anything but a clean result at once, so a bad row never lands. Evidence that would change this: rows that fail `widens` often enough to cost jobs.
 - A `CONCEPTS.md` entry for map and gap. That file carries none of AFG's vocabulary today, and the request asks for a small footprint.
 
@@ -213,7 +213,7 @@ stateDiagram-v2
 - **Requirements:** R8, R10, R11, R15, R16
 - **Dependencies:** U1, U2, U3
 - **Files:** `skills/afg/references/map.md` (new), `skills/afg/references/motions.md`, `skills/afg/references/welcome.md`, `skills/afg/references/contribute.md`, `docs/guides/afg.md`
-- **Approach:** `map.md` states the format, what a fits kind welcomes, how a run takes a gap, where the result goes, who may widen, and what `welcome` writes when it starts a map, as conditions. It also says two things a run cannot derive: a map under a path a person always lands (such as `.github/`) parks every result, and a `tried` row is carried by `lfg` like any other change, because a job's first adoption needs its motion's callee. `motions.md` gets one sentence in `climb` and one in `create`. `welcome.md` gets one sentence in contract question 1. `contribute.md` gets one sentence. The guide gets one bullet. The repo-local `ce-skill-work` skill is invoked before any of these edits.
+- **Approach:** `map.md` states the format, what a fits kind welcomes, how a run takes a gap, where the result goes, who may widen, and what `welcome` writes when it starts a map, as conditions. It also says two things a run cannot derive: a `tried` row is a change of its kind like any other, so it waits for the owner where the kind's terms ask for what a failed attempt cannot show, and an owner who lists the map in `autonomous_judges` lands every result themselves. A map's path has no folder or file name that starts with a dot, so it cannot sit under `.github/`. `motions.md` gets one sentence in `climb` and one in `create`. `welcome.md` gets one sentence in contract question 1. `contribute.md` gets one sentence. The guide gets one bullet. The repo-local `ce-skill-work` skill is invoked before any of these edits.
 - **Test scenarios:** Test expectation: none -- prose. `bun run test:skill-guards` covers the mechanical skill rules, and one fresh-agent eval is attempted as the Verification Contract says.
 - **Verification:** Skill guards pass. The `motions.md` diff touches only the target-choosing sentences. The `welcome.md` diff is one sentence.
 
