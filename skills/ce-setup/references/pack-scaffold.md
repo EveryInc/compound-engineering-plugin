@@ -2,39 +2,39 @@
 
 Loaded from SKILL.md when the invocation names a pack to add, create, or scaffold. Ask with the blocking question tool named in SKILL.md.
 
-**Outcome:** a Compound Pack the resolver publishes on the next planning or review run: a directory holding a `README.md` that says what the pack governs, one first rule at the top level, and a `packs:` entry in `.compound-engineering/config.yaml` that points at it. The next consumer is the bundled health check, which lists the pack as `pack <id>`.
+**Outcome:** a Compound Pack the resolver publishes on the next planning or review run: a directory holding a `README.md` that says what the pack governs, one first rule at the top level, and a `uses:` entry in the root `compound.yaml` that points at it. The next consumer is the bundled health check, which lists the pack as `pack <id>`.
 
 **Done:** the health check reports `pack <id>` with no `Pack config error` or `publishes no packs` line about it, and the author has heard the layout rule and where the guide states it.
 
-**Safe failure direction:** write nothing rather than write into a directory or a config file the user has not seen. A target directory that exists and is not empty, a source the config already declares, or a run that cannot ask the user each stop the scaffold with a report of what it would have written.
+**Safe failure direction:** write nothing rather than write into a directory or a config file the user has not seen. A target directory that exists and is not empty, a source `compound.yaml` already declares, or a run that cannot ask the user each stop the scaffold with a report of what it would have written.
 
 ## Facts the scaffold needs
 
 - The pack id is kebab-case ASCII (`a-z`, `0-9`, `-`): the resolver names a pack after its directory, and the id appears in citations as `(pack: <id>, <file>)`. Take it from the `pack:<id>` token, otherwise from the words of the request; ask when neither yields one.
-- The default target is `compound-packs/<id>/` relative to the repository root (`git rev-parse --show-toplevel`). When the user names another repo-relative directory, the config entry points there instead.
+- The default target is `compound-packs/<id>/` relative to the repository root (`git rev-parse --show-toplevel`). When the user names another repo-relative directory, the `uses:` entry points there instead.
 - A rule is discovered only when it is a top-level `.md` with `title` and `applies_when` frontmatter; the pack's `README.md` is its description and never a rule; subdirectories and non-`.md` files are storage. The scaffold exists so a first pack starts in this shape.
-- A live pack entry in `config.yaml` is `- source: compound-packs/<id>` under a top-level, uncommented `packs:` key. The bundled template ships that key as a comment, which is not a live key.
+- A live pack entry is `- source: compound-packs/<id>` under the top-level `uses:` key of `compound.yaml` at the repository root. That file belongs to no one tool, so keep every other key in it as it is.
 
 ## Procedure
 
-1. **Resolve the target.** Compute the id and the directory. Stop, saying why, when the directory exists and is not empty or when `config.yaml` already declares this source. An empty existing directory is fine.
+1. **Resolve the target.** Compute the id and the directory. Stop, saying why, when the directory exists and is not empty or when `compound.yaml` already declares this source. An empty existing directory is fine.
 
 2. **Draft the two files.** `README.md` at the pack's top level: no frontmatter, one line saying what the pack governs, drawn from what the user said, or asked for when they said nothing. The first rule comes from `assets/pack-rule-template.md` in this skill's directory, saved as `<kebab-case of the title>.md` beside the README. When the user described the first rule, fill `title`, `applies_when`, `tags`, and the body from that description; otherwise keep the template's placeholders, which still publish the pack and show the author what to replace. Keep the template's layout-reminder paragraph; it tells the author to delete it.
 
-3. **Draft the config change.** When `.compound-engineering/config.yaml` is missing, create it from `references/config-template.yaml` under the same approval. Append `  - source: compound-packs/<id>` (or the directory the user chose) as the last item of the live `packs:` list, matching its indentation; when there is no live key, append this block at the end of the file:
+3. **Draft the `compound.yaml` change.** Append `  - source: compound-packs/<id>` (or the directory the user chose) as the last item of the `uses:` list, matching its indentation. When the file or the key is missing, add this block, creating the file under the same approval:
 
    ```yaml
-   packs:
+   uses:
      - source: compound-packs/<id>
    ```
 
-   Leave the template's commented `# packs:` example and every other line exactly as they are. `config.local.yaml` is not the target; a pack the team shares belongs in the tracked file.
+   Leave every other line exactly as it is.
 
-4. **Ask once, showing everything.** Preview the directory, both files in full, and the exact config lines with their placement, then ask:
+4. **Ask once, showing everything.** Preview the directory, both files in full, and the exact `compound.yaml` lines with their placement, then ask:
 
    ```text
    Create the Compound Pack `<id>`?
-   1. Yes, write these files and the config entry
+   1. Yes, write these files and the compound.yaml entry
    2. No thanks
    ```
 

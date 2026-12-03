@@ -43,8 +43,8 @@ describe("ce-setup pack scaffold contract", () => {
     expect(reference).toContain("assets/pack-rule-template.md")
     expect(reference).toContain("compound-packs/<id>/")
     expect(reference).toContain("- source: compound-packs/<id>")
-    expect(reference).toMatch(/`packs:` (list|key)/)
-    expect(reference).toContain(".compound-engineering/config.yaml")
+    expect(reference).toMatch(/`uses:` (list|key)/)
+    expect(reference).toContain("compound.yaml")
     expect(reference).toContain("scripts/check-health")
     // The two fragile gates the skill-level done bar cannot protect.
     expect(reference).toMatch(/exists and is not empty/)

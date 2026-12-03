@@ -11,7 +11,9 @@ Subcommands (each prints one JSON object on stdout):
                              re-read the layer's file and the draft from disk and confirm that
                              every difference is one the changes file records and allows
   apply  --layer L --draft D --changes C
-                             verify again, then replace the layer's file with the draft
+                             verify again, then replace the layer's file with the draft; a
+                             relocated setting is only removed once its entries are in the
+                             file it moved to
 
 L is `tracked` (config.yaml) or `local` (config.local.yaml). `--repo DIR` overrides
 the repository root (default: the git top level of the working directory).
@@ -22,7 +24,8 @@ allowed, or verification failed; the JSON says why and the file is untouched.
 
 The changes file is {"changes": [...]} with one entry per decision:
 
-  {"type": "remove",  "key": K, "reason": R}            registry key, or a migrate key whose target already wins
+  {"type": "remove",  "key": K, "reason": R}            registry key, or a migrate key whose target already wins;
+                                                         a relocate key stays unless its removal is recorded
   {"type": "migrate", "key": K, "value": V, "reason": R} registry migrate key, written to its target
   {"type": "rename",  "from": K, "to": T, "reason": R}   unrecognized key to one of its typo candidates
   {"type": "comment-remove", "line": TEXT, "reason": R}  drop one comment line the team wrote
@@ -57,6 +60,7 @@ REGISTRY_PATH = os.path.join(REFERENCES, "retired-config-keys.yaml")
 TEMPLATE_LINES_PATH = os.path.join(REFERENCES, "config-template-lines.txt")
 
 LAYER_FILES = {"tracked": "config.yaml", "local": "config.local.yaml"}
+ENTRY_SOURCE = re.compile(r"""(?:^|[\s{,-])source:\s*("[^"]*"|'[^']*'|[^\s,}#][^,}#]*)""")
 DRAFT_PREFIX = "ce-config-refresh-"
 
 KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*)[ ]*:(?=\s|$)(.*)$")
@@ -413,6 +417,9 @@ def key_report(bundle, repo, layer, parsed):
                 row["target"] = entry.get("target")
                 row["values"] = entry.get("values", {})
                 row["target_winning"] = winning_layer(repo, layer, entry.get("target"))
+            elif entry.get("kind") == "relocate":
+                row["file"] = entry.get("file")
+                row["target"] = entry.get("target")
             report["retired"].append(row)
         else:
             report["unrecognized"].append({"key": block.key, "candidates": bundle.candidates(block.key)})
@@ -519,6 +526,44 @@ def check_change_shapes(bundle, repo, layer, original, changes):
                 raise Refused(f"line {lineno} of {original.name} is not the team comment `{change['line']}`")
             if kind == "comment-move" and change["key"] not in rebuilt_keys:
                 raise Refused(f"comment-move names `{change['key']}`, which is not set in the rebuilt file")
+
+
+def entry_sources(lines):
+    """The `source:` value of each list entry in `lines`, block or flow style."""
+    found = (ENTRY_SOURCE.search(line) for line in lines if not is_comment(line))
+    return [_unquote(match.group(1)) for match in found if match]
+
+
+def top_level_block(path, key):
+    """The lines of `key:` at column 0 of the file at `path`, or [] when either is missing."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return []
+    start = next((i for i, line in enumerate(lines) if line.startswith(key + ":")), None)
+    if start is None:
+        return []
+    block = [lines[start]]
+    for line in lines[start + 1:]:
+        if line[:1].strip() and not line.startswith(("#", "-")):
+            break
+        block.append(line)
+    return block
+
+
+def unmoved_entries(bundle, repo, original, changes):
+    """Why a recorded removal would lose a relocated setting's entries, or None."""
+    for change in changes:
+        entry = bundle.registry.get(change.get("key"), {})
+        if change["type"] != "remove" or entry.get("kind") != "relocate":
+            continue
+        moved = entry_sources(top_level_block(os.path.join(repo, entry["file"]), entry["target"]))
+        missing = [s for s in entry_sources(original.block(change["key"]).lines) if s not in moved]
+        if missing:
+            return (f"`{change['key']}` still lists {', '.join(missing)}, which `{entry['target']}:` in "
+                    f"{entry['file']} at the repository root does not; move the entries there first")
+    return None
 
 
 def registry_removals(bundle, original, changes):
@@ -895,11 +940,14 @@ def cmd_draft(bundle, repo, args):
     }, 0 if problem is None else 1)
 
 
-def run_verify(bundle, repo, args):
+def run_verify(bundle, repo, args, applying=False):
     path, original, _state = prepare(bundle, repo, args.layer)
     changes = load_changes(args.changes)
     draft = read_parsed(os.path.abspath(args.draft))
-    return path, verify(bundle, repo, args.layer, original, draft, changes)
+    problem = verify(bundle, repo, args.layer, original, draft, changes)
+    if problem is None and applying:
+        problem = unmoved_entries(bundle, repo, original, changes)
+    return path, problem
 
 
 def cmd_verify(bundle, repo, args):
@@ -931,7 +979,7 @@ def remove_draft_files(draft_path, changes_path):
 
 def cmd_apply(bundle, repo, args):
     try:
-        path, problem = run_verify(bundle, repo, args)
+        path, problem = run_verify(bundle, repo, args, applying=True)
     except (Refused, OSError, ValueError) as exc:
         return emit({"ok": False, "layer": args.layer, "applied": False, "verify": str(exc)}, 1)
     if problem is not None:

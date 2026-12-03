@@ -298,3 +298,4 @@
 # elevation rather than silently using a different effort than configured. If
 # the host's native subagent tool takes no effort setting, the step still runs
 # there and the run says the configured effort was not applied.
+# ce-config-template-version: 4
