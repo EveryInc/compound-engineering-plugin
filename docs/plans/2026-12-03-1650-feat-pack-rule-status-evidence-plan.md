@@ -150,7 +150,7 @@ How a top-level rule-shaped file is treated by its `status`:
 - An evidence path that leaves the pack drops that entry only. Dropping the whole rule would unpublish guidance over a bad reference.
 - A rule that declares `evidence` and no `status` is listed and cited without a status.
 - R7 names planning and review, and the sentence reaches every consumer that reads the resolver output, including `ce-work`, `ce-debug`, `ce-dogfood`, `ce-compound`, and `ce-brainstorm`.
-- `evidence` is read as a flow list, a block list, or a single value. An entry that needs a `#` or a comma is quoted, as YAML requires.
+- `evidence` is read as a flow list, a block list, or a single value. A flow list splits on every comma, as the `pack:` list in the config does, so an entry that contains a comma goes in a block list. An entry that contains a `#` after a space is quoted, as YAML requires.
 - The guide change is a new section in `docs/guides/packs.md` plus two rows in its troubleshooting table. `docs/guides/configuration.md` describes config keys, and none change.
 
 ### Risks

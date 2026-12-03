@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "os"
 import path from "path"
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { isolatedGitEnv, knowledgeFile, writeKnowledgeFile } from "./helpers/packs-fixtures"
+import { isolatedGitEnv, knowledgeFile, writeKnowledgeFile, writeRuleFile } from "./helpers/packs-fixtures"
 
 // Deterministic proof for the Compound Packs resolver (plan AE1-AE7): fixture repos
 // and file:// git sources built per test, cache isolated via CE_PACKS_CACHE_ROOT.
@@ -400,6 +400,206 @@ describe("pack layout", () => {
     expect(out.warnings[0]).toContain("publishes no packs")
     expect(out.warnings[1]).toContain("pack `house-rules` has 3 rule-shaped file(s) under `research/` that discovery never reads")
     expect(out.warnings[1]).toContain("https://everyinc.github.io/compound-engineering-plugin/guides/packs/")
+  })
+})
+
+// A rule may say how settled it is (`status`) and where it comes from
+// (`evidence`). The resolver reports both per rule and renders the citation, so
+// one place decides how a working rule is cited. A file with any other status
+// is withheld. A pack that declares neither field resolves exactly as before.
+describe("rule status and evidence", () => {
+  /** Resolve one path-source pack, `house-rules`, whose rules carry the given extra frontmatter. */
+  function resolveHouseRules(rules: Record<string, string>) {
+    const local = tempDir("status")
+    const pack = path.join(local, "house-rules")
+    for (const [name, extra] of Object.entries(rules)) writeRuleFile(pack, name, name.replace(/\.md$/, ""), extra)
+    const out = resolve(makeProject(`packs:\n  - source: ${local}/house-rules\n`))
+    return { out, root: out.roots[0], pack }
+  }
+  const untouched = (pack: string) => ({
+    roots: [{ id: "house-rules", dir: realpathSync(pack), nested_rule_shaped: 0 }],
+    warnings: [],
+    errors: [],
+    entries: 1,
+  })
+
+  test("a working rule is listed with its status and a citation that names it", () => {
+    const { out, root } = resolveHouseRules({ "error-responses.md": "status: working-rule" })
+    expect(root.rules).toEqual([
+      {
+        file: "error-responses.md",
+        status: "working-rule",
+        citation: "(pack: house-rules, error-responses.md, working rule)",
+      },
+    ])
+    expect(root.withheld).toBeUndefined()
+    expect(out.warnings).toEqual([])
+    expect(out.citation_rule).toContain("follow a working rule as current practice and say that it is one")
+    expect(out.citation_rule).toContain("state a settled rule flatly")
+  })
+
+  test.each([
+    ["bare", "status: settled"],
+    ["quoted", 'status: "settled"'],
+    ["followed by a comment", "status: settled  # decided at the March review"],
+  ])("a settled rule (%s) is listed and cited without a status", (_form, frontmatter) => {
+    const { out, root } = resolveHouseRules({ "no-parallel-json-api.md": frontmatter })
+    expect(root.rules).toEqual([
+      { file: "no-parallel-json-api.md", status: "settled", citation: "(pack: house-rules, no-parallel-json-api.md)" },
+    ])
+    expect(out.warnings).toEqual([])
+  })
+
+  test.each([
+    ["no status key", "tags: [api]"],
+    ["an empty status", "status:"],
+    ["an empty status and an empty evidence list", "status: ''\nevidence: []"],
+  ])("a pack whose rules declare %s resolves exactly as before", (_form, frontmatter) => {
+    const { out, pack } = resolveHouseRules({ "plain.md": frontmatter })
+    expect(out).toEqual(untouched(pack))
+  })
+
+  test("a file with an undecided status beside a settled rule is withheld and named once, pointing at the README", () => {
+    const { out, root } = resolveHouseRules({
+      "no-parallel-json-api.md": "status: settled",
+      "retry-policy.md": "status: contested\nevidence: [../elsewhere/notes.md]",
+    })
+    expect(root.rules.map((r: any) => r.file)).toEqual(["no-parallel-json-api.md"])
+    expect(root.withheld).toEqual(["retry-policy.md"])
+    expect(out.warnings.length).toBe(1)
+    expect(out.warnings[0]).toStartWith("config.yaml:2: ")
+    expect(out.warnings[0]).toContain("`house-rules/retry-policy.md` is not published as a rule")
+    expect(out.warnings[0]).toContain("`status: contested`")
+    expect(out.warnings[0]).toContain("an undecided question belongs in the pack's `README.md`, not in a rule")
+    expect(out.errors).toEqual([])
+    expect(out.citation_rule).toContain("never apply or cite a file listed under `withheld`")
+  })
+
+  test("a pack whose only rule-shaped file is undecided still resolves, with that file withheld and no rules", () => {
+    const { out, root } = resolveHouseRules({ "retry-policy.md": "status: open" })
+    expect(ids(out)).toEqual(["house-rules"])
+    expect(root.withheld).toEqual(["retry-policy.md"])
+    expect(root.rules).toBeUndefined()
+    expect(typeof out.citation_rule).toBe("string")
+  })
+
+  test.each([["Working-Rule"], ["working rule"], ["Settled"], ["true"]])(
+    "`status: %s` is not an accepted value: the file is withheld and the warning names both accepted values",
+    (value) => {
+      const { out, root } = resolveHouseRules({ "retry-policy.md": `status: ${value}` })
+      expect(root.withheld).toEqual(["retry-policy.md"])
+      expect(root.rules).toBeUndefined()
+      expect(out.warnings.length).toBe(1)
+      expect(out.warnings[0]).toContain("`status: " + value + "` is not `settled` or `working-rule`")
+    },
+  )
+
+  test("a withheld status value is quoted as one short line, without control characters or backticks", () => {
+    const value = "x".repeat(30) + "\u001b`" + "y".repeat(200)
+    const { out } = resolveHouseRules({ "retry-policy.md": `status: ${value}` })
+    expect(out.warnings.length).toBe(1)
+    expect(out.warnings[0]).toContain("`status: " + "x".repeat(30) + " " + "y".repeat(9) + "...` is not")
+    expect(out.warnings[0]).not.toContain("\u001b")
+  })
+
+  const EVIDENCE = ["research/adr-002.md", "TICKET-41", "https://example.com/adr#decision"]
+  test.each([
+    ["a flow list", `evidence: [${EVIDENCE.join(", ")}]`],
+    ["a flow list over two lines", `evidence: [${EVIDENCE[0]}, ${EVIDENCE[1]},\n  ${EVIDENCE[2]}]`],
+    ["a block list", `evidence:\n${EVIDENCE.map((e) => `  - ${e}`).join("\n")}`],
+    ["a block list at zero indent", `evidence:\n${EVIDENCE.map((e) => `- "${e}"`).join("\n")}\ntags: [api]`],
+    [
+      "a block list with a comment line and a blank line inside",
+      `evidence:\n  # the decision record\n  - ${EVIDENCE[0]}\n\n  - ${EVIDENCE[1]}\n  - ${EVIDENCE[2]}  # the public write-up`,
+    ],
+  ])("evidence given as %s passes ids, URLs, and in-pack paths through unopened", (_form, frontmatter) => {
+    // `research/adr-002.md` does not exist: the resolver never checks or opens evidence.
+    const { out, root } = resolveHouseRules({ "error-responses.md": frontmatter })
+    expect(root.rules).toEqual([
+      { file: "error-responses.md", evidence: EVIDENCE, citation: "(pack: house-rules, error-responses.md)" },
+    ])
+    expect(out.warnings).toEqual([])
+  })
+
+  test("a single evidence value is one entry, and a block-list entry keeps its comma", () => {
+    const { root } = resolveHouseRules({
+      "one.md": "evidence: TICKET-41",
+      "two.md": 'evidence:\n  - "meeting notes, 12 March"\nstatus: working-rule',
+    })
+    expect(root.rules).toEqual([
+      { file: "one.md", evidence: ["TICKET-41"], citation: "(pack: house-rules, one.md)" },
+      {
+        file: "two.md",
+        status: "working-rule",
+        evidence: ["meeting notes, 12 March"],
+        citation: "(pack: house-rules, two.md, working rule)",
+      },
+    ])
+  })
+
+  test.each([
+    ["../other-pack/notes.md"],
+    [".."],
+    ["/etc/hosts"],
+    ["~/notes/adr.md"],
+    ["..\\other-pack\\notes.md"],
+    ["C:\\notes\\adr.md"],
+  ])("evidence path `%s` leaves the pack: it is dropped with a warning and the rule keeps the rest", (entry) => {
+    const { out, root } = resolveHouseRules({
+      "error-responses.md": `status: working-rule\nevidence:\n  - TICKET-41\n  - ${entry}\n  - research/adr-002.md`,
+    })
+    expect(root.rules).toEqual([
+      {
+        file: "error-responses.md",
+        status: "working-rule",
+        evidence: ["TICKET-41", "research/adr-002.md"],
+        citation: "(pack: house-rules, error-responses.md, working rule)",
+      },
+    ])
+    expect(out.warnings.length).toBe(1)
+    expect(out.warnings[0]).toStartWith("config.yaml:2: ")
+    expect(out.warnings[0]).toContain("`house-rules/error-responses.md`")
+    expect(out.warnings[0]).toContain("`" + entry + "`")
+  })
+
+  test("a rule with no status whose only evidence is dropped is not listed, and the warning still names it", () => {
+    const { out, root } = resolveHouseRules({ "error-responses.md": "evidence: [../other-pack/notes.md]" })
+    expect(root.rules).toBeUndefined()
+    expect(out.citation_rule).toBeUndefined()
+    expect(out.warnings.length).toBe(1)
+    expect(out.warnings[0]).toContain("`house-rules/error-responses.md`")
+  })
+
+  test("an evidence path through a subfolder that links elsewhere in the same source is dropped", () => {
+    const local = tempDir("status-link")
+    const pack = path.join(local, "house-rules")
+    writeRuleFile(pack, "error-responses.md", "error responses", "status: settled\nevidence: [research/adr-002.md]")
+    mkdirSync(path.join(local, "shared-notes"))
+    writeFileSync(path.join(local, "shared-notes", "adr-002.md"), "notes kept outside the pack\n")
+    symlinkSync("../shared-notes", path.join(pack, "research"))
+
+    const out = resolve(makeProject(`packs:\n  - source: ${local}\n`))
+    expect(out.errors).toEqual([])
+    expect(out.roots[0].rules).toEqual([
+      { file: "error-responses.md", status: "settled", citation: "(pack: house-rules, error-responses.md)" },
+    ])
+    expect(out.warnings.length).toBe(1)
+    expect(out.warnings[0]).toContain("`research/adr-002.md`")
+  })
+
+  test("`status:` in the pack's README or in a rule-shaped file in a subfolder changes nothing", () => {
+    const local = tempDir("status-elsewhere")
+    const pack = path.join(local, "house-rules")
+    writeKnowledgeFile(pack, "top-rule.md", "top rule")
+    writeRuleFile(pack, "README.md", "About this pack", "status: contested")
+    writeRuleFile(path.join(pack, "research"), "observation-001.md", "an open question", "status: open")
+    const out = resolve(makeProject(`packs:\n  - source: ${local}/house-rules\n`))
+    expect(out).toEqual({
+      roots: [{ id: "house-rules", dir: realpathSync(pack), nested_rule_shaped: 1 }],
+      warnings: [],
+      errors: [],
+      entries: 1,
+    })
   })
 })
 
