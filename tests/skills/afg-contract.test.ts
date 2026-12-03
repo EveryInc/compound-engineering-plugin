@@ -690,3 +690,33 @@ describe("private quotes", () => {
     expect(existsSync(path.join(r.dir, "shared.json"))).toBe(false)
   })
 })
+
+describe("the setup prose and the script agree", () => {
+  const AFG = path.join(path.dirname(SCRIPT), "..")
+  const prose = (name: string) => (existsSync(path.join(AFG, "references", name)) ? readFileSync(path.join(AFG, "references", name), "utf8") : "")
+
+  test("welcome sends the run to the record reference before its questions", () => {
+    const welcome = prose("welcome.md")
+    expect(prose("record.md")).not.toBe("")
+    expect(welcome).toContain("read `references/record.md` and draft from that record")
+    expect(welcome.indexOf("read `references/record.md`")).toBeLessThan(welcome.indexOf("## Questions"))
+  })
+
+  // Every `contract.py <subcommand> ...` the two references write, with the flags they pass it.
+  const written = new Map<string, Set<string>>()
+  for (const name of ["welcome.md", "record.md"])
+    for (const m of prose(name).matchAll(/`contract\.py ([a-z]+)([^`]*)`/g)) {
+      const flags = written.get(m[1]!) ?? new Set<string>()
+      for (const f of m[2]!.match(/--[a-z-]+/g) ?? []) flags.add(f)
+      written.set(m[1]!, flags)
+    }
+  test.each([...written].map(([sub, flags]) => [sub, [...flags]] as [string, string[]]))("contract.py %s takes what the prose passes it", (sub, flags) => {
+    const r = spawnSync("python3", [CONTRACT, sub, "--help"], { env: GIT_ENV, encoding: "utf8" })
+    expect(r.status).toBe(0)
+    for (const f of flags) expect(r.stdout).toMatch(new RegExp(`${f}(?![a-z-])`))
+  })
+
+  test("the prose names the receipts subcommand", () => {
+    expect([...written.keys()]).toContain("receipts")
+  })
+})

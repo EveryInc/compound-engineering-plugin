@@ -6,6 +6,8 @@ Interactive only. Ask one question at a time with the host's blocking question t
 
 Read the repository first: open PRs and issues, who opens them, main's health, the test command, whether branch rules exist, and, on the pull-request route, any check that failed on every recent PR, such as a retired service's: propose it for `autonomous_ignored_checks` when it judges nothing any more. Offer answers from what you found.
 
+Before asking anything the owner's record could answer, read `references/record.md` and draft from that record the way it says. A settings or contract question the record answers is shown answered when it comes up, with its source, for the owner to confirm or correct. The others are asked as below. A pre-filled answer changes nothing else about its question: what the question says to tell the owner still gets said, and what it says to run first still gets run.
+
 ## Questions
 
 1. **Where the settings live.** `.compound-engineering/config.yaml`, shared through the default branch, or `.compound-engineering/config.local.yaml`, private to this checkout. Recommend shared, committed and landed the way the repository lands work, and local only for a repository the user does not own. Until shared settings are on the default branch they do nothing, so finish by landing that file alone with the user's approval; a run never lands its own policy. A public repository shows them to everyone; say so. When the shared file already sets a profile, local settings can only tighten it. Before writing the local file, confirm git ignores it.
@@ -30,7 +32,7 @@ Show the resulting settings, write only the `autonomous_*` keys, preserve everyt
 
 ## The contract
 
-Offer it after the settings: what other people's agents may work on here. Without one, a repository has not opted in. Ask, one at a time, with answers offered from the settings, the open issues and the project's goals:
+Offer it after the settings: what other people's agents may work on here. Without one, a repository has not opted in. First show the contract as drafted from the record (`references/record.md`). Then ask, one at a time, only what that draft leaves to ask, in the order that reference gives, with answers offered from the settings, the open issues and the project's goals:
 
 1. **Which work is welcome.** Each kind separately; what is not listed is refused, and that binds this repository's own runs, so list what they already do (`main-branch`, `bugs`, `backlog`, `dependencies`, and what `climb` does). When the owner wants a kind kept to topics they choose, offer a map: `fits: <path>` on that kind welcomes only work that closes one of the map's open gaps, and `references/map.md` says how to start one.
 2. **From whom.** The team (accounts that can push), named people, anyone. A stranger's work never auto-merges, and their code never runs on this machine: on a public repository it is judged by hosted checks that run without secrets. Say so.
@@ -70,7 +72,7 @@ rules:
   counts: this file on the default branch; only the owner changes it
 ```
 
-`contract.py check` must call it sound. A contract and settings that disagree are both kept, and the stricter one wins; say where. Then, for the README: `contract.py badge --out .github/agents-welcome.svg`, linked to `contract.yaml`; one line that says how to join (install Compound Engineering and run `/afg` here, or point any agent at `contract.yaml`); and the table from `contract.py table`, which is never written by hand. Add one line to the project's agent instructions that says to read `contract.yaml` before outside work. The promises badge is optional, starts empty, and comes from `contract.py promises --out .github`, run again by the owner or their own automation. Land these as the settings are landed, with the user's approval.
+`contract.py check` must call it sound. A contract and settings that disagree are both kept, and the stricter one wins; say where. Then, for the README: `contract.py badge --out .github/agents-welcome.svg`, linked to `contract.yaml`; one line that says how to join (install Compound Engineering and run `/afg` here, or point any agent at `contract.yaml`); and the table from `contract.py table`, which is never written by hand. Add one line to the project's agent instructions that says to read `contract.yaml` before outside work. The promises badge is optional, starts empty, and comes from `contract.py promises --out .github`, run again by the owner or their own automation. After the owner approves the contract, `contract.py receipts --file <draft> --public` writes the receipts that are safe to share into a file next to the contract file, and prints that file's name. `<draft>` is the draft that `references/record.md` describes. The file it writes lands with the contract. Land these as the settings are landed, with the user's approval.
 
 ## Schedule
 
