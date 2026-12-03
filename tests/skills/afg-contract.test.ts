@@ -468,6 +468,31 @@ print(json.dumps([g, b, contract.promise_badge(g, b)[1]]))`, WELCOME(TERMS()), J
   test("unlisted kinds and the team's own work promise nothing", () => {
     expect(count([pr({ title: "[magic] x" }), pr({ title: "x" }), pr({ authorAssociation: "MEMBER" }), pr({ title: "[bugs] x" })]).slice(0, 2)).toEqual([0, 0])
   })
+  // A repository whose titles take another form: the kind is alone on the first line a reader of the body sees.
+  const TEMPLATE = "<!--\nSay what changed.\nspeed\n-->\n"
+  test.each([
+    ["the kind alone", "speed\n\nMatches inside words now.", 1],
+    ["in the title's brackets", "[speed]\nMatches inside words now.", 1],
+    ["in another letter case, with spaces around it", "  Speed  \r\nMatches inside words now.", 1],
+    ["under an empty line", "\n\nspeed\n", 1],
+    ["under a template's comment", TEMPLATE + "\nspeed\n\n## Summary\n", 1],
+    ["after a comment on its own line", "<!-- kind --> speed\n", 1],
+    ["only inside a comment", TEMPLATE + "\n## Summary\n", 0],
+    ["under a comment that never closes", "<!-- kind\nspeed\n", 0],
+    ["behind a label", "kind: speed\n", 0],
+    ["with more on the line", "speed fix\n", 0],
+    ["on the second line", "## Summary\nspeed\n", 0],
+    ["no body", undefined, 0],
+    ["an empty body", "", 0],
+  ] as [string, string | undefined, number][])("a title of another form leaves the kind to the body's first line: %s", (_n, body, broken) => {
+    expect(count([pr({ title: "fix(search): match inside words", body })]).slice(0, 2)).toEqual([0, broken])
+  })
+  test.each([
+    ["a listed kind", "[bugs] x", "speed"],
+    ["a word that is no kind", "[wip] x", "speed"],
+  ])("a title that starts with a bracketed word is the kind, whatever the body says: %s", (_n, title, body) => {
+    expect(count([pr({ title, body })]).slice(0, 2)).toEqual([0, 0])
+  })
   test("shows no share until ten are counted, and can look bad", () => {
     expect(count(Array(9).fill(pr(said("2026-01-11T00:00:00Z"))))[2]).toBeNull()
     expect(count([...Array(8).fill(pr(said("2026-01-11T00:00:00Z"))), pr(), pr()])[2]).toBe(80)

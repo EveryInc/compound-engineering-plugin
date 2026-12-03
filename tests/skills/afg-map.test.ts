@@ -299,6 +299,7 @@ print(json.dumps(contract.open_with_maps({k: {"as": "anyone"} for k in c["work"]
       { id: "G4", gap: "Export a page as | separated text", area: "Export" },
     ])
     expect(opened.features.fits.do).toContain('"[features] <gap id> <what changed>"')
+    expect(opened.features.fits.do).toContain("keep the gap's id in the title and put features alone on the first line of the body")
     expect(opened.features.fits.do).toContain("In MAP.md change only that gap's row")
     expect(opened.features.fits.do).toContain('or to the words "this change" while it has none')
   })

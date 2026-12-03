@@ -48,6 +48,8 @@ AUDIENCES = ("team", "named", "anyone")
 HUMAN = re.compile(r"human(?: looks)?, (\d{1,3}) days?")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?")
 TITLE = re.compile(r"\s*\[([a-z0-9-]+)\]", re.I)
+# A line of a pull request's body that is a kind and nothing else, with or without the title's brackets.
+NAMED = re.compile(r"\s*(?:\[([a-z0-9-]+)\]|([a-z0-9-]+))\s*", re.I)
 PROMISE_DAYS, PROMISE_MIN = 90, 10
 
 
@@ -573,6 +575,7 @@ def open_with_maps(open_here, c, load):
         out[k] = {**out[k], "fits": {
             "map": path,
             "do": f'Take one gap, the first that no open pull request names. Title the pull request "[{k}] <gap id> <what changed>". '
+                  f"Where titles here must take another form, keep the gap's id in the title and put {k} alone on the first line of the body. "
                   f"In {path} change only that gap's row: its status to landed, and its result to the pull request's number, "
                   'or to the words "this change" while it has none.',
             "gaps": [{"id": g["id"], "gap": g["gap"], "area": g["area"]} for g in gaps]}}
@@ -908,7 +911,7 @@ def who():
 
 
 QUERY = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
-number title author{login} authorAssociation createdAt closedAt mergedAt mergedBy{login}
+number title body author{login} authorAssociation createdAt closedAt mergedAt mergedBy{login}
 comments(first:50){nodes{author{login __typename} authorAssociation createdAt}} reviews(first:50){nodes{author{login __typename} authorAssociation submittedAt}}
 timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{actor{login}}}}}}}}"""
 
@@ -934,12 +937,23 @@ def parsed(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
 
+def kind_of(title, body):
+    """The kind a pull request says it is, or None. It is the [kind] its title starts with. A title that starts with
+    no bracketed word leaves it to the body: the first line a reader of the rendered body sees, where that line is
+    the kind and nothing else. Empty lines and HTML comments are not seen, so a template's opening comment is passed."""
+    m = TITLE.match(title or "")
+    if m:
+        return m[1].lower()
+    seen = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
+    m = NAMED.fullmatch(next((line for line in seen.splitlines() if line.strip()), ""))
+    return (m[1] or m[2]).lower() if m else None
+
+
 def kept(c, prs, now):
-    """(kept, broken) over pull requests whose title names a listed kind that promised this author a person."""
+    """(kept, broken) over pull requests that name a listed kind which promised this author a person."""
     good = bad = 0
     for p in prs:
-        m = TITLE.match(p["title"])
-        kind = m[1].lower() if m else None
+        kind = kind_of(p["title"], p.get("body"))
         login = ((p.get("author") or {}).get("login") or "").lower()
         if kind not in c["work"] or p.get("authorAssociation") in ("OWNER", "MEMBER", "COLLABORATOR"):
             continue
