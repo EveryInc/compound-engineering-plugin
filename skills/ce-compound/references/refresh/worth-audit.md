@@ -26,6 +26,10 @@ A doc whose only remaining content is a session narrative, a list of what was ch
 
 Apply these in both modes. Batch broad interactive sweeps as `references/refresh/classify.md` already directs. Inbound links still gate a Delete: when another doc substantively cites this one, keep it and report that.
 
+## A lesson recorded more than once
+
+When the set evaluation finds learnings in scope that record the same lesson, a note that has to be looked up did not stop the repeat. A capture reads the same thing from a High overlap score. The same lesson means the same problem, root cause, and solution, not a shared topic. Classification still gives each of those docs its outcome. Also report the lesson as a candidate to move up a form, naming the learnings that record it and the form `references/form.md` would choose under "When the lesson has come back": a check, a standard, or a pack rule when the lesson plainly reaches beyond this repository. A refresh writes nothing for a candidate and removes no learning because of one. It goes under **Recommended** in a non-interactive report and in the surviving doc's entry in an attended one. The Standards section below still applies to a doc that is an unenforced rule.
+
 ## Standards
 
 Read the `CODING_STANDARDS.md` files that govern the scope. A rule is not a doc, so it gets no Keep or Update outcome; it appears in the report with its evidence.

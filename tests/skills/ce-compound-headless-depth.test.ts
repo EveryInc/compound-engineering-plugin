@@ -190,6 +190,17 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
     expect(lightweight).toMatch(/lesson that came back is not moved up a form here[^\n]+a refresh proposes the move/)
   })
 
+  // A refresh sees the same evidence in learnings that overlap each other, but
+  // it proposes the move and applies nothing: moving a lesson up a form in an
+  // unattended sweep would write checks and delete learnings no run validated.
+  test("a refresh reports a repeated lesson as a candidate and applies nothing", () => {
+    const worthAudit = read("references", "refresh", "worth-audit.md")
+    const refreshReport = read("references", "refresh", "report.md")
+    expect(worthAudit).toMatch(/learnings in scope that record the same lesson[^\n]+candidate to move up a form/)
+    expect(worthAudit).toMatch(/A refresh writes nothing for a candidate and removes no learning because of one/)
+    expect(refreshReport).toMatch(/\*\*Recommended:\*\*[^\n]+lessons recorded in more than one learning that could move up a form/)
+  })
+
   test("the flag-stripping rule sits with depth parsing, which every capture reads before step 1", () => {
     expect(skill).toContain("**Read it before step 1.**")
     expect(modes).toContain("Tokens starting with `mode:` or `depth:` are flags, not context")
