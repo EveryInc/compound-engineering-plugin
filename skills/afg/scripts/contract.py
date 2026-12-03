@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""contract.yaml: what work a repository welcomes, from whom, and what happens when it passes.
+"""The welcome: block of compound.yaml: what work a repository welcomes, from whom, and what happens when it passes.
 
   contract.py check [--file F]       is this contract sound, and what does it say
   contract.py who                    may this account contribute here, and to what
@@ -26,9 +26,14 @@ import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 
-PATH = "contract.yaml"
-# The receipts file that is safe to share: the contract's name with another ending, so it moves when PATH does.
-RECEIPTS = os.path.splitext(PATH)[0] + ".receipts.json"
+PATH = "compound.yaml"
+# The block of PATH that holds the terms. Every other block is another tool's, and this never parses one.
+BLOCK = "welcome"
+# Where the terms used to live. It is not read, and one that was meant as a contract is never passed over in silence.
+OLD = "contract.yaml"
+MOVED = f"{OLD} is no longer read: move its keys under {BLOCK}: in {PATH}, then delete {OLD}"
+# The receipts file that is safe to share: named for the block, since PATH also holds what other tools own.
+RECEIPTS = BLOCK + ".receipts.json"
 STATUSES = ("settled", "working-rule", "contested")
 MAX = 64 * 1024
 # A kind's motion, where its name says it. Any other kind states its own.
@@ -119,12 +124,12 @@ def _pair(text):
     return m[1].strip("'\""), m[2].strip()
 
 
-def parse(text):
-    """Maps, lists and text. Anything else raises, so nothing is ever half understood."""
+def parse(text, first=1):
+    """Maps, lists and text. Anything else raises, so nothing is ever half understood. `first` is the line the text starts on."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX:
         raise Unsound("the file is too large")
     lines = []
-    for n, raw in enumerate(text.lstrip("﻿").splitlines(), 1):
+    for n, raw in enumerate(text.lstrip("﻿").splitlines(), first):
         line = _comment(raw)
         if line.strip():
             if "\t" in line[:len(line) - len(line.lstrip())]:
@@ -178,22 +183,57 @@ def outcome(text, who, kind):
     return {"then": "human", "days": int(m[1])}
 
 
+def span(lines):
+    """Where the terms are in the lines of PATH: (the line of the block's key, the line after the block's last), counted
+    from 0, or None for a file with no such block. Only the file's top-level lines are looked at, so nothing another
+    block holds is read. A key that is there and cannot hold terms raises: it is never taken for no block."""
+    seen = []
+    for i, raw in enumerate(lines):
+        body = _comment(raw.lstrip("﻿") if i == 0 else raw)
+        if body.strip():
+            seen.append((i, len(body) - len(body.lstrip(" \t")), body.strip()))
+    if not seen:
+        return None
+    top, key = seen[0][1], rf"""(["']?){BLOCK}\1"""
+    if seen[0][2].startswith("{"):
+        if re.search(rf"[{{,]\s*{key}\s*:", "\n".join(body for _, _, body in seen)):
+            raise Unsound(f"{BLOCK}: is written one key a line, and this file is one map in braces")
+        return None
+    found = []
+    for at, (i, indent, body) in enumerate(seen):
+        if indent > top:
+            continue
+        if re.fullmatch(rf"\?\s*{key}\s*(:.*)?", body):
+            raise Unsound(f"line {i + 1}: write {BLOCK}: as a plain key")
+        m = re.fullmatch(rf"{key}[ \t]*:(.*)", body)
+        if m:
+            found.append((at, i, m[2].strip()))
+    if not found:
+        return None
+    if len(found) > 1:
+        raise Unsound(f"line {found[1][1] + 1}: {BLOCK}: is set twice")
+    at, first, rest = found[0]
+    if rest:
+        raise Unsound(f"line {first + 1}: {BLOCK}: holds its terms on the lines under it")
+    last = first
+    for i, indent, _ in seen[at + 1:]:
+        if indent <= top:
+            break
+        last = i
+    if last == first:
+        raise Unsound(f"line {first + 1}: {BLOCK}: has nothing under it")
+    return first, last + 1
+
+
 def read(text):
-    """The contract, or None for a file of this name that is about something else. Raises Unsound."""
-    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    """The terms under BLOCK in the text of PATH, or None for a file with no such block. Raises Unsound."""
     if "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text):
         raise Unsound("the file is not plain UTF-8")
-    if text.lstrip().startswith("{"):
-        text = re.sub(r"(?m)^\s*\{|[{,]\s*(?=[\"']?(?:contract|work|open_to)[\"']?\s*:)", "\n", text)
-        if re.search(r"(?m)^[ \t]*[\"']?(work|contract)[\"']?[ \t]*:", text) and "open_to" in text:
-            raise Unsound("a contract is written one key a line")
+    lines = text.splitlines(True)
+    at = span(lines)
+    if at is None:
         return None
-    named = re.search(r"(?m)^[ \t]*[\"']?contract[\"']?[ \t]*:(.*)$", text)
-    terms = re.search(r"(?m)^[ \t]*[\"']?work[\"']?[ \t]*:", text)
-    if not (terms and (named or re.search(r"open_to[\"']?[ \t]*:", text)) or re.search(r"(?m)^[\"']?contract[\"']?[ \t]*:\s*[\"']?\d+[\"']?\s*(#.*)?$", text)):
-        # About something else. Anything that could be meant as a contract is read, and refused when it cannot be.
-        return None
-    c = parse(text)
+    c = parse("".join(lines[at[0] + 1:at[1]]), at[0] + 2)
     if not isinstance(c, dict) or c.get("contract") != "1":
         raise Unsound("contract: 1 is the only version this reads")
     known = {"contract", "owner", "late_answers_go_to", "start_here", "work", "not_listed", "rules", "works_best_with"}
@@ -258,6 +298,41 @@ def read(text):
         if fits:
             work[kind] = fitted(work[kind], fits)
     return {"owner": c["owner"], "late_answers_go_to": c["late_answers_go_to"], "work": work}
+
+
+def _was_contract(text):
+    """Whether the reader that took OLD for the contract would have: what it read, and what it refused as a broken one."""
+    text = text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
+    if "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text):
+        return True
+    if text.lstrip().startswith("{"):
+        text = re.sub(r"(?m)^\s*\{|[{,]\s*(?=[\"']?(?:contract|work|open_to)[\"']?\s*:)", "\n", text)
+        return bool(re.search(r"(?m)^[ \t]*[\"']?(work|contract)[\"']?[ \t]*:", text)) and "open_to" in text
+    named = re.search(r"(?m)^[ \t]*[\"']?contract[\"']?[ \t]*:", text)
+    work = re.search(r"(?m)^[ \t]*[\"']?work[\"']?[ \t]*:", text)
+    return bool(work and (named or re.search(r"open_to[\"']?[ \t]*:", text))
+                or re.search(r"(?m)^[\"']?contract[\"']?[ \t]*:\s*[\"']?\d+[\"']?\s*(#.*)?$", text))
+
+
+def contract_of(load):
+    """The terms a repository holds, or None for none. `load` gives the text of a file at its root, or None where
+    there is no such file. Every route reads through this, so an owner whose terms still sit in OLD is told on each."""
+    old = load(OLD)
+    if old is not None and _was_contract(old):
+        raise Unsound(MOVED)
+    text = load(PATH)
+    return None if text is None else read(text)
+
+
+def beside(path):
+    """A loader for `path` standing in for PATH, with OLD looked for in the same folder."""
+    def load(name):
+        full = path if name == PATH else os.path.join(os.path.dirname(path), name)
+        if name != PATH and not os.path.isfile(full):
+            return None
+        with open(full, encoding="utf-8") as f:
+            return f.read()
+    return load
 
 
 def kinds_for(c, kind, motion):
@@ -704,10 +779,9 @@ def receipts(path, contract=None):
         else:
             filled.append({"term": name, "says": text(g, "says"), "answered": g["answered"]})
     if contract:
-        with open(contract, encoding="utf-8") as f:
-            c = read(f.read())
+        c = contract_of(beside(contract))
         if c is None:
-            raise Unsound(f"no contract: 1 in {contract}")
+            raise Unsound(f"no {BLOCK}: block in {contract}")
         for kind, w in c["work"].items():
             for need in [f"work.{kind}"] + [f"work.{kind}.must.{m}" for m in w["must"]]:
                 if need not in seen:
@@ -736,13 +810,14 @@ def target():
 
 
 def remote_contract(repo):
-    try:
-        f = gh("api", f"repos/{repo['full_name']}/contents/{PATH}?ref={repo['default_branch']}")
-    except OSError as e:
-        if "404" in str(e):
-            return None
-        raise
-    return read(base64.b64decode(f["content"]).decode("utf-8"))
+    def load(name):
+        try:
+            return remote_text(repo, name)
+        except OSError as e:
+            if "404" in str(e):
+                return None
+            raise
+    return contract_of(load)
 
 
 def remote_text(repo, path):
@@ -891,10 +966,9 @@ def main():
             print(json.dumps(out, indent=2))
             return code
         if a.cmd in ("check", "table"):
-            with open(a.file, encoding="utf-8") as f:
-                c = read(f.read())
+            c = contract_of(beside(a.file))
             if c is None:
-                raise Unsound("no contract: 1 in this file")
+                raise Unsound(f"no {BLOCK}: block in this file")
             print(table(c) if a.cmd == "table" else json.dumps({"sound": True, **c, **maps_checked(c, os.path.dirname(a.file) or ".")}, indent=2))
             return 0
         if a.cmd == "who":

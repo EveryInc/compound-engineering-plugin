@@ -96,6 +96,9 @@ if a[0] == "api":
 sys.exit(9)
 `
 
+// A repository's terms as compound.yaml holds them: under welcome:, one level in.
+export const WELCOME = (terms: string) => "welcome:\n" + terms.split("\n").map((l) => (l ? "  " + l : l)).join("\n")
+
 export const HANDS_OFF = "autonomous_profile: hands-off\nautonomous_checks:\n  - { run: true }\nautonomous_trusted_authors:\n  - dependabot[bot]\n"
 
 export class World {

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, SCRIPT, WELCOME, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -26,21 +26,34 @@ work:
       anyone: human looks, 2 days
 ${extra}`
 
-const world = (terms: string | null, policy = HANDS_OFF) => {
+// A repository whose default branch holds these files at its root.
+const holding = (files: Record<string, string>, policy = HANDS_OFF) => {
   const w = new World(policy + "autonomous_motions: [bugs, stack, climb]\n")
-  if (terms !== null) {
-    w.write("contract.yaml", terms)
-    w.commit("contract")
+  for (const [name, text] of Object.entries(files)) w.write(name, text)
+  if (Object.keys(files).length) {
+    w.commit("terms")
     w.git(w.repo, "push", "-q", "origin", "main")
   }
   return w
 }
-const check = (text: string) => {
+const world = (terms: string | null, policy = HANDS_OFF) => holding(terms === null ? {} : { "compound.yaml": WELCOME(terms) }, policy)
+// What `check` says in a folder that holds these files.
+const checked = (files: Record<string, string>) => {
   const w = new World()
-  w.write("contract.yaml", text)
+  for (const [name, text] of Object.entries(files)) w.write(name, text)
   const r = spawnSync("python3", [CONTRACT, "check"], { cwd: w.repo, encoding: "utf8" })
-  return JSON.parse(r.stdout)
+  return { code: r.status, ...JSON.parse(r.stdout) }
 }
+const check = (terms: string) => checked({ "compound.yaml": WELCOME(terms) })
+// Blocks other tools own, in shapes the contract's reader refuses.
+const USES = `uses:
+  packs: &packs [review, writing]
+  notes: |
+    Not: a key
+    \tand not a list
+  again: { <<: *packs, more: !!str 1 }
+`
+const H3 = TERMS("human looks, 3 days")
 const job = (w: World, motion: string, ...more: string[]) =>
   w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", "--origin", "internal", ...more])
 // What a climb job needs besides its kind: the decision its result changes.
@@ -60,13 +73,63 @@ const confirm = (w: World, head: string, kind: string, verdict = "pass") => {
 }
 
 describe("reading a contract", () => {
-  test("a contract of another sort that mentions numbers is not one", () => {
-    expect(world("name: x\nchain:\n  contract: 5\n").run(["policy"]).json).toMatchObject({ active: true, contract: null })
-    expect(world('{"openapi": "3"}\n').run(["policy"]).json).toMatchObject({ active: true, contract: null })
+  test.each([
+    ["no compound.yaml", {}],
+    ["a compound.yaml of other blocks", { "compound.yaml": USES }],
+    ["a welcome key inside another block", { "compound.yaml": USES + "  welcome:\n    contract: 1\n" }],
+    ["a longer key that starts the same", { "compound.yaml": "welcome_page:\n  contract: 1\n" }],
+  ] as [string, Record<string, string>][])("a repository without the block has no contract: %s", (_n, files) => {
+    expect(holding(files).run(["policy"]).json).toMatchObject({ active: true, contract: null })
   })
 
-  test("a file of this name about something else is not a contract", () => {
-    expect(world("openapi: 3\npaths: {}\n").run(["policy"]).json).toMatchObject({ active: true, contract: null })
+  test.each([
+    ["after another tool's block", USES + WELCOME(TERMS())],
+    ["before another tool's block", WELCOME(TERMS()) + "\n# what this repository uses\n" + USES],
+    ["between two", USES + WELCOME(TERMS()) + "later:\n  - &x 1\n"],
+    ["with a comment in the first column between two kinds", WELCOME(TERMS()).replace("    speed:", "# the slow page\n    speed:")],
+    ["with a quoted key", WELCOME(TERMS()).replace("welcome:", '"welcome":')],
+    ["with a space before the colon", WELCOME(TERMS()).replace("welcome:", "welcome :")],
+  ])("only the welcome block is read: %s", (_n, text) => {
+    expect(checked({ "compound.yaml": text })).toMatchObject({ code: 0, sound: true, owner: ME, work: { bugs: {}, speed: {} } })
+  })
+
+  test("a file that opens with comments, lists steps for a visiting agent and spaces its kinds apart is sound", () => {
+    const out = checked({ "compound.yaml": `# What this repository asks of tools that work in it.
+# One block a tool.
+
+welcome:
+  # Agents: start here.
+  start_here:
+    - Read the kinds under work and pick one that is open to you.
+    - Run the checks its must names before you open anything.
+    - Open one pull request, with the output in its body.
+  contract: 1
+  owner: ${ME}
+  late_answers_go_to: deputy
+
+  work:
+    bugs:
+      about: one defect, with a test that failed before the fix
+      must: { tests: pass }
+      checked_by: repository
+      open_to:
+        team: auto-merge
+        anyone: human looks, 5 days
+
+    docs:
+      about: one page that says what the code does today
+      must: { tests: pass }
+      open_to:
+        anyone: human looks, 5 days
+
+  not_listed: refused
+  rules: Ask in an issue before a change no kind covers.
+` })
+    expect(out).toMatchObject({ code: 0, sound: true, work: { bugs: { open_to: { anyone: { then: "human", days: 5 } } }, docs: { motion: "climb" } } })
+  })
+
+  test("an error names the line in compound.yaml", () => {
+    expect(checked({ "compound.yaml": USES + WELCOME(TERMS() + "owner: other\n") }).error).toBe("line 23: owner is set twice")
   })
 
   test.each([
@@ -91,31 +154,101 @@ describe("reading a contract", () => {
   })
 
   test.each([
-    ["a byte order mark", "\ufeff" + TERMS("human looks, 3 days")],
-    ["quoted", TERMS("human looks, 3 days").replace("contract: 1", '"contract": 1')],
-    ["a space before the colon", TERMS("human looks, 3 days").replace("contract: 1", "contract : 1")],
-    ["the value on the next line", TERMS("human looks, 3 days").replace("contract: 1", "contract:\n  1")],
-    ["no version", TERMS("human looks, 3 days").replace("contract: 1\n", "")],
-    ["one flow map", `{contract: 1, owner: ${ME}, late_answers_go_to: x, work: {speed: {must: {tests: pass}, open_to: {team: "human looks, 3 days"}}}}\n`],
-    ["old line ends", TERMS("human looks, 3 days").replaceAll("\n", "\r")],
-    ["wide characters", TERMS("human looks, 3 days").split("").join("\0")],
-    ["indented", TERMS("human looks, 3 days").split("\n").map((l) => l && "  " + l).join("\n")],
+    ["a byte order mark", "\ufeff" + WELCOME(H3)],
+    ["a quoted key in the block", WELCOME(H3.replace("contract: 1", '"contract": 1'))],
+    ["a space before a colon in the block", WELCOME(H3.replace("contract: 1", "contract : 1"))],
+    ["the value on the next line", WELCOME(H3.replace("contract: 1", "contract:\n  1"))],
+    ["no version", WELCOME(H3.replace("contract: 1\n", ""))],
+    ["one flow map", `{uses: {}, welcome: {contract: 1, owner: ${ME}, late_answers_go_to: x, work: {speed: {must: {tests: pass}, open_to: {team: "human looks, 3 days"}}}}}\n`],
+    ["old line ends", WELCOME(H3).replaceAll("\n", "\r")],
+    ["wide characters", WELCOME(H3).split("").join("\0")],
+    ["indented", WELCOME(H3).split("\n").map((l) => l && "  " + l).join("\n")],
+    ["a quoted block key", WELCOME(H3).replace("welcome:", "'welcome':")],
   ])("what could be meant as a contract is never taken for none: %s", (_n, text) => {
-    const p = world(text).run(["policy"]).json
+    const p = holding({ "compound.yaml": text }).run(["policy"]).json
     expect(p.active === false ? p.reason : p.kinds.speed.team.then).toMatch(/contract-malformed|human/)
+  })
+
+  test.each([
+    ["set twice", WELCOME(TERMS()) + USES + WELCOME(TERMS()), "twice"],
+    ["with its terms on its own line", `welcome: { contract: 1, owner: ${ME} }\n`, "lines under it"],
+    ["with nothing under it", USES + "welcome:\n", "nothing under it"],
+    ["with a list at its own depth", "welcome:\n- contract: 1\n", "nothing under it"],
+    ["written as a ? key", "? welcome\n: { contract: 1 }\n", "plain key"],
+    ["in a file that is one map in braces", `{ "welcome": { contract: 1 } }\n`, "braces"],
+    ["that holds a list", "welcome:\n  - one\n", "only version"],
+  ])("a welcome key that cannot hold terms stops the repository: %s", (_n, text, says) => {
+    const p = holding({ "compound.yaml": text }).run(["policy"]).json
+    expect(p).toMatchObject({ active: false, reason: "contract-malformed" })
+    expect(p.detail).toContain(says)
   })
 
   test("a link in its place is refused", () => {
     const w = world(null)
-    w.write("other.yaml", TERMS())
-    symlinkSync("other.yaml", path.join(w.repo, "contract.yaml"))
+    w.write("other.yaml", WELCOME(TERMS()))
+    symlinkSync("other.yaml", path.join(w.repo, "compound.yaml"))
     w.commit("link")
     w.git(w.repo, "push", "-q", "origin", "main")
-    expect(w.run(["policy"]).json.reason).toBe("contract-malformed")
+    expect(w.run(["policy"]).json).toMatchObject({ reason: "contract-malformed", detail: "compound.yaml is a link or a folder" })
   })
 
   test("a contract that cannot be read stops the repository", () => {
     expect(world(TERMS().replace("contract: 1", "contract: 2")).run(["policy"]).json).toMatchObject({ active: false, reason: "contract-malformed" })
+  })
+
+  const MOVED = "contract.yaml is no longer read: move its keys under welcome: in compound.yaml, then delete contract.yaml"
+  test.each([
+    ["alone", { "contract.yaml": TERMS() }],
+    ["beside a sound block", { "contract.yaml": TERMS("human looks, 9 days"), "compound.yaml": WELCOME(TERMS()) }],
+    ["that the old reader refused", { "contract.yaml": TERMS().replace("contract: 1", "contract: 2") }],
+    ["in braces", { "contract.yaml": `{contract: 1, work: {speed: {open_to: {team: auto-merge}}}}\n` }],
+  ] as [string, Record<string, string>][])("terms left in contract.yaml stop the repository and say where they moved: %s", (_n, files) => {
+    expect(holding(files).run(["policy"]).json).toMatchObject({ active: false, reason: "contract-malformed", detail: MOVED })
+  })
+
+  test("check refuses terms left in contract.yaml with the same words", () => {
+    expect(checked({ "contract.yaml": TERMS(), "compound.yaml": WELCOME(TERMS()) })).toMatchObject({ code: 1, sound: false, error: MOVED })
+  })
+
+  const ELSE = [
+    ["an API description", "openapi: 3\npaths: {}\n"],
+    ["another sort of contract that mentions numbers", "name: x\nchain:\n  contract: 5\n"],
+    ["JSON", '{"openapi": "3"}\n'],
+  ]
+  test.each(ELSE)("a contract.yaml about something else is not a contract: %s", (_n, other) => {
+    expect(holding({ "contract.yaml": other }).run(["policy"]).json).toMatchObject({ active: true, contract: null })
+  })
+  test.each(ELSE)("a contract.yaml about something else leaves the welcome block read: %s", (_n, other) => {
+    expect(holding({ "contract.yaml": other, "compound.yaml": WELCOME(H3) }).run(["policy"]).json.kinds.speed.team.then).toBe("human")
+  })
+
+  // The route `who` and `promises` read by, with GitHub answering from this list of root files. A file it lacks is a 404.
+  const remote = (files: Record<string, string>) => {
+    const r = spawnSync("python3", ["-c", `
+import base64, json, sys; sys.path.insert(0, ${JSON.stringify(path.dirname(CONTRACT))}); sys.dont_write_bytecode = True
+import contract
+files = json.loads(sys.argv[1])
+def gh(*args):
+    name = args[1].split("/contents/")[1].split("?")[0]
+    if name not in files:
+        raise OSError("gh: Not Found (HTTP 404)")
+    return {"content": base64.b64encode(files[name].encode()).decode()}
+contract.gh = gh
+try:
+    c = contract.remote_contract({"full_name": "o/r", "default_branch": "main"})
+    print(json.dumps(c and sorted(c["work"])))
+except contract.Unsound as e:
+    print(json.dumps({"unsound": str(e)}))`, JSON.stringify(files)], { encoding: "utf8" })
+    if (r.status !== 0) throw new Error(r.stderr)
+    return JSON.parse(r.stdout)
+  }
+  test.each([
+    ["the block", { "compound.yaml": USES + WELCOME(TERMS()) }, ["bugs", "speed"]],
+    ["no file", {}, null],
+    ["no block", { "compound.yaml": USES }, null],
+    ["terms left in contract.yaml", { "contract.yaml": TERMS(), "compound.yaml": WELCOME(TERMS()) }, { unsound: MOVED }],
+  ] as [string, Record<string, string>, unknown][])("read through GitHub, the default branch says the same: %s", (_n, files, says) => {
+    expect(remote(files)).toEqual(says)
   })
 
   test("the README table comes from the contract", () => {
@@ -223,10 +356,13 @@ describe("landing", () => {
     expect(d.gate().allowed).toBe(true)
   })
 
-  test("a change cannot rewrite the contract that judges it", () => {
+  test.each([
+    ["the terms", "compound.yaml", WELCOME(TERMS().replace("human looks, 2 days", "human looks, 9 days"))],
+    ["a file that would switch every run off", "contract.yaml", TERMS()],
+  ])("a change cannot rewrite the contract that judges it: %s", (_n, name, text) => {
     const w = world(TERMS()).begin()
-    w.pr(7, { "contract.yaml": TERMS().replace("human looks, 2 days", "human looks, 9 days") })
-    expect(w.gate()).toMatchObject({ reasons: expect.arrayContaining(["hard-limit"]) })
+    w.pr(7, { [name]: text })
+    expect(w.gate()).toMatchObject({ reasons: expect.arrayContaining(["hard-limit"]), hard_limits: [`judge:${name}`] })
   })
 
   test("a change cannot rewrite the script a term runs", () => {
@@ -256,8 +392,8 @@ describe("landing", () => {
   test("taking a kind off the list stops work that was started under it", () => {
     const w = world(TERMS()).begin()
     own(w, 7, "climb", "--kind", "speed")
-    w.write("contract.yaml", TERMS().split("  speed:")[0]!)
-    w.commit("no more speed", ["contract.yaml"])
+    w.write("compound.yaml", WELCOME(TERMS().split("  speed:")[0]!))
+    w.commit("no more speed", ["compound.yaml"])
     w.git(w.repo, "push", "-q", "origin", "main")
     expect(w.gate().reasons).toContain("not-listed")
   })
@@ -267,8 +403,8 @@ describe("landing", () => {
     const w = world(run("test -d .")).begin()
     confirm(w, own(w, 7, "climb", "--kind", "speed"), "speed")
     expect(w.gate().allowed).toBe(true)
-    w.write("contract.yaml", run("false"))
-    w.commit("stricter", ["contract.yaml"])
+    w.write("compound.yaml", WELCOME(run("false")))
+    w.commit("stricter", ["compound.yaml"])
     w.git(w.repo, "push", "-q", "origin", "main")
     expect(w.gate().reasons).toEqual(expect.arrayContaining(["test-missing"]))
   })
@@ -308,7 +444,7 @@ describe("promises", () => {
 import sys, json; sys.path.insert(0, ${JSON.stringify(path.dirname(CONTRACT))}); sys.dont_write_bytecode = True
 import contract; from datetime import datetime, timezone
 c = contract.read(sys.argv[1]); g, b = contract.kept(c, json.loads(sys.argv[2]), datetime(2026, 1, 20, tzinfo=timezone.utc))
-print(json.dumps([g, b, contract.promise_badge(g, b)[1]]))`, TERMS(), JSON.stringify(prs)], { encoding: "utf8" })
+print(json.dumps([g, b, contract.promise_badge(g, b)[1]]))`, WELCOME(TERMS()), JSON.stringify(prs)], { encoding: "utf8" })
     if (r.status !== 0) throw new Error(r.stderr)
     return JSON.parse(r.stdout)
   }
@@ -588,7 +724,7 @@ describe("receipts", () => {
     ["a gap covers it", COVERED, { gaps: [{ term: "work.bugs.must.tests", ask: "Which command proves the tests pass?" }] }, []],
   ] as [string, object[], object, string[]][])("every kind and must name of a draft contract has a term or a gap: %s", (_n, terms, more, uncovered) => {
     const r = record()
-    r.write(".context/draft.yaml", `contract: 1\nowner: ${ME}\nlate_answers_go_to: ${ME}\nwork:\n  bugs:\n    must:\n      tests: pass\n      proof: a test that fails before and passes after\n    open_to: { team: auto-merge }\n`)
+    r.write(".context/draft.yaml", WELCOME(`contract: 1\nowner: ${ME}\nlate_answers_go_to: ${ME}\nwork:\n  bugs:\n    must:\n      tests: pass\n      proof: a test that fails before and passes after\n    open_to: { team: auto-merge }\n`))
     const out = verify(r, draft(terms, more), ["--contract", ".context/draft.yaml"])
     expect((out.json.problems ?? []).map((p: any) => [p.term, p.problem])).toEqual(uncovered.map((t) => [t, "uncovered"]))
     expect(out.code).toBe(uncovered.length ? 1 : 0)
@@ -683,7 +819,7 @@ describe("private quotes", () => {
     const theirs = path.join(record().dir, "AGENTS.md")
     const out = verify(r, draft([term({ receipts: [said(PROOF, { source: theirs })] })]), ["--public"])
     expect(out.json).toMatchObject({ sound: true, found: [{ source: theirs, private: true }] })
-    expect(readFileSync(path.join(r.dir, "contract.receipts.json"), "utf8")).not.toContain("before the fix")
+    expect(readFileSync(path.join(r.dir, "welcome.receipts.json"), "utf8")).not.toContain("before the fix")
   })
 
   test("a repository git cannot read is not taken for no repository", () => {
@@ -708,8 +844,8 @@ describe("private quotes", () => {
       term({ term: "work.refactoring", says: "refused without an issue", receipts: [comment] }),
     ]), ["--public"])
     expect(out.code).toBe(0)
-    expect(out.json.wrote).toBe("contract.receipts.json")
-    const bytes = readFileSync(path.join(r.dir, "contract.receipts.json"), "utf8")
+    expect(out.json.wrote).toBe("welcome.receipts.json")
+    const bytes = readFileSync(path.join(r.dir, "welcome.receipts.json"), "utf8")
     for (const words of [SIGNOFF, "sign-off", "Ask me first", "before any code", ".context/saved"]) expect(bytes).not.toContain(words)
     const copy = JSON.parse(bytes)
     const pointer = { where: "team chat, design channel", who: ME, when: "2026-05-20", private: true }

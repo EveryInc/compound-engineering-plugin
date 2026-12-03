@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { spawnSync } from "node:child_process"
 import { readFileSync, rmSync, symlinkSync } from "node:fs"
 import path from "node:path"
-import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, SCRIPT, WELCOME, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -198,7 +198,7 @@ describe("a kind that fits a map", () => {
     w = new World()
   })
   const contract = (cmd: string, terms: string, map: string | null) => {
-    w.write("contract.yaml", terms)
+    w.write("compound.yaml", WELCOME(terms))
     if (map === null) rmSync(path.join(w.repo, "MAP.md"), { force: true })
     else w.write("MAP.md", map)
     return spawnSync("python3", [CONTRACT, cmd], { cwd: w.repo, encoding: "utf8", env: ENV })
@@ -287,7 +287,7 @@ def load(path):
     if given["files"].get(path) is None:
         raise OSError("HTTP 404: Not Found")
     return given["files"][path]
-print(json.dumps(contract.open_with_maps({k: {"as": "anyone"} for k in c["work"]}, c, load)))`, JSON.stringify({ terms, files }))
+print(json.dumps(contract.open_with_maps({k: {"as": "anyone"} for k in c["work"]}, c, load)))`, JSON.stringify({ terms: WELCOME(terms), files }))
 
   test("a kind that fits a map carries its open gaps in rank order and how to name one", () => {
     const [opened, closed] = open(TERMS(), { "MAP.md": MAP })
@@ -323,7 +323,7 @@ describe("starting a job on a gap", () => {
   // The default branch holds the contract and, unless it is left out, the map.
   const world = (map: string | null = MAP, terms = TERMS() + SPEED) => {
     const w = new World(HANDS_OFF + "autonomous_motions: [climb, create]\n")
-    w.write("contract.yaml", terms)
+    w.write("compound.yaml", WELCOME(terms))
     if (map !== null) w.write("MAP.md", map)
     w.commit("contract and map")
     w.git(w.repo, "push", "-q", "origin", "main")
@@ -373,7 +373,7 @@ describe("starting a job on a gap", () => {
 
   test("a map that the default branch holds as a link starts nothing of that kind", () => {
     const w = new World(HANDS_OFF + "autonomous_motions: [climb, create]\n")
-    w.write("contract.yaml", TERMS() + SPEED)
+    w.write("compound.yaml", WELCOME(TERMS() + SPEED))
     w.write("REAL.md", MAP)
     symlinkSync("REAL.md", path.join(w.repo, "MAP.md"))
     w.commit("contract and a linked map")

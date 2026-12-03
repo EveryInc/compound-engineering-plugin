@@ -2,7 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, SCRIPT, WELCOME, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -22,7 +22,7 @@ work:
 const setup = (budget: (w: World) => string, terms: string | null = TERMS) => {
   const w = new World(HANDS_OFF + "autonomous_motions: [bugs, stack, climb, create]\n")
   if (terms) {
-    w.write("contract.yaml", terms)
+    w.write("compound.yaml", WELCOME(terms))
     w.commit("contract")
     w.git(w.repo, "push", "-q", "origin", "main")
   }
