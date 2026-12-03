@@ -1809,11 +1809,11 @@ def was_owners(rows, item):
     return any(r["event"] == "park" and r["item"] == item and r.get("needs") != "later" for r in rows)
 
 
-def asks_owner(rows, item):
+def owner_question(rows, item):
     """A question for the owner about this item that no answer has closed. Parking it again as `later` does not."""
     last = next((r for r in reversed(rows) if r["event"] == "answer" and r["item"] == item
                  or r["event"] == "park" and r["item"] == item and r.get("needs") != "later"), None)
-    return bool(last and last["event"] == "park")
+    return last if last and last["event"] == "park" else None
 
 
 def parked(rows):
@@ -1900,7 +1900,7 @@ def waiting(repo, rows, main=None):
         main = checks_at(repo, repo.tip())[0]
     for item, p in held.items():
         try:
-            if main in ("green", "not-run") and p["needs"] == "later" and not asks_owner(rows, item) \
+            if main in ("green", "not-run") and p["needs"] == "later" and not owner_question(rows, item) \
                     and lasts(p["at"]) and lasts(p.get("since", p["at"])) and still_to_come(repo, p["until"]) \
                     and (item.startswith("idea:") or wait_facts(repo, item[3:])[1] == p["facts"]):
                 out.add(item)
@@ -1992,7 +1992,7 @@ def job_denials(a, repo, policy, rows, origin, state):
         yield ["machine-busy"], {}
     if origin.startswith("idea:") and not any(r["event"] == "park" and r["item"] == origin for r in rows):
         yield ["origin-unknown"], {}
-    if origin.startswith("idea:") and asks_owner(rows, origin):
+    if origin.startswith("idea:") and owner_question(rows, origin):
         yield ["owner-decides"], {}
     if origin not in ("internal", "external") and any(r["origin"] == origin for r in unfinished(rows)):
         yield ["job-unfinished"], {}
@@ -2937,7 +2937,7 @@ def cmd_park(a, repo):
     state, _, _ = checks_at(repo, repo.tip())
     with locked(repo):
         require_lease(repo, a.token)
-        if a.until and asks_owner(ledger(repo), a.item):
+        if a.until and owner_question(ledger(repo), a.item):
             return deny("owner-decides")
         # What waits is never waited for, so no two can wait for each other.
         if a.until and parked(ledger(repo)).get(a.until, {}).get("until"):

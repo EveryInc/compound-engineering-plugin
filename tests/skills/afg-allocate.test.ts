@@ -122,6 +122,10 @@ describe("next", () => {
     const items = (by: string) => writeFileSync(path.join(w.root, "ce/afg/board.json"), JSON.stringify({ repos: [{ path: w.repo, items: [{ who: "owner", by }] }] }))
     items("owner")
     expect(go("next", "--dry-run").grant.work).toEqual(["bugs", "polish"])
+    writeFileSync(path.join(w.root, "ce/afg/board.json"), JSON.stringify({
+      repos: [{ path: w.repo, items: [], unreadable: ["parked pull requests"] }],
+    }))
+    expect(go("next", "--dry-run")).toMatchObject({ only_auto_merge: true, grant: { work: ["bugs"] } })
     items("afg")
     expect(go("next", "--dry-run")).toMatchObject({ only_auto_merge: true, grant: { work: ["bugs"] } })
   })

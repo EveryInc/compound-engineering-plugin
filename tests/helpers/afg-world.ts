@@ -20,6 +20,10 @@ def out(o): print(json.dumps(o)); sys.exit(0)
 if a[:2] == ["repo", "view"]: out({"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}})
 if a[:2] == ["pr", "list"]:
     if "--base" in a: out([p for p in w["prs"].values() if p["baseRefName"] == a[a.index("--base") + 1]])
+    if "--author" in a:
+        author = a[a.index("--author") + 1]
+        if author == "@me": author = "${ME}"
+        out([p for p in w["prs"].values() if p["author"]["login"] == author and p["state"] == "OPEN"])
     out(list(w["prs"].values()))
 if a[:2] == ["issue", "list"]: out(w.get("issue_list", []))
 if a[:2] == ["pr", "view"]:
@@ -51,6 +55,11 @@ if a[0] == "api":
         json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
     if u == "repos/o/r": out(w.get("repo_facts", {"allow_squash_merge": True}))
     if "/collaborators/" in u: out({"permission": w.get("permission", "none")})
+    if u == "repos/o/r/pulls?state=open&per_page=100" and "--paginate" in a:
+        for p in w["prs"].values():
+            if p["state"] == "OPEN": print(p["number"])
+        sys.exit(0)
+    if u == "user" and "--jq" in a: print("${ME}"); sys.exit(0)
     if u == "user": out({"login": "${ME}"})
     m = re.search(r"commits/([0-9a-f]+)/check-runs", u)
     if m:

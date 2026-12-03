@@ -240,8 +240,11 @@ def waiting(b):
     try:
         with open(os.path.join(home(), "board.json"), encoding="utf-8") as f:
             board = json.load(f)
-        seen = {r["path"] for r in board["repos"]}
-        count = sum(i["who"] == "owner" and i["by"] == "afg" for r in board["repos"] if r["path"] in paths for i in r["items"])
+        repos = [r for r in board["repos"] if r["path"] in paths]
+        if any(r.get("unreadable") for r in repos):
+            return None
+        seen = {r["path"] for r in repos}
+        count = sum(i["who"] == "owner" and i["by"] == "afg" for r in repos for i in r["items"])
     except FileNotFoundError:
         count = 0
     except (OSError, ValueError, KeyError, TypeError):

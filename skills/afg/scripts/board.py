@@ -153,6 +153,9 @@ def look(path):
     out = {"path": path, "repo": name, "items": [], "unreadable": []}
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
+    for item, park in parks.items():
+        if item.startswith("pr:") and park.get("needs") == "later":
+            parks[item] = autonomous.owner_question(rows, item) or park
     waits, jobs = waiting(path, rows), {}
     for r in rows:
         e = r.get("event")
@@ -195,13 +198,25 @@ def look(path):
         else:
             out["items"].append({"kind": "job", "id": job, "title": j["what"], "by": "afg", "who": "run",
                                  "step": "finish it, or end it when its worker is gone", "idle_hours": hours(j["at"])})
+    # The author-filtered list omits outside PRs that the ledger parked for a decision.
+    unlisted = {item for item in parks if item.startswith("pr:")} - {f"pr:{n}" for n in open_prs}
+    open_parked = set()
+    if unlisted:
+        numbers = run(["gh", "api", f"repos/{name}/pulls?state=open&per_page=100",
+                       "--paginate", "--jq", ".[].number"], path) if name else None
+        if numbers is None:
+            out["unreadable"].append("parked pull requests")
+        else:
+            open_parked = unlisted.intersection(f"pr:{n}" for n in numbers.splitlines())
     for item, p in parks.items():
         kind = item.partition(":")[0]
-        if kind == "pr" or kind == "commit" and any(i["id"] == item[7:17] for i in out["items"]):
+        if kind == "pr" and item not in open_parked:
+            continue
+        if kind == "commit" and any(i["id"] == item[7:17] for i in out["items"]):
             continue
         out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
-                             "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else p["recommend"], "idle_hours": hours(p["at"])})
+                             "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else promise(p) + p["recommend"], "idle_hours": hours(p["at"])})
     state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3

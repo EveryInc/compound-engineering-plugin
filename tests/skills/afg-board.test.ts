@@ -48,3 +48,23 @@ test("a park of an earlier attempt is gone once a later attempt of the same job 
   add({ event: "land", sha: two, head: two, motion: "stack", by: "script" })
   expect(board(w).md).not.toContain("stale step")
 })
+
+test("parked pull requests from other authors stay visible while open", () => {
+  const w = new World(HANDS_OFF).begin()
+  for (const number of [10, 11]) {
+    w.pr(number, { "app.rb": String(number) })
+    const parked = w.run(["park", "--token", w.token, "--item", `pr:${number}`, "--updated", w.w.prs[number].updatedAt, "--why", "changed API",
+      "--recommend", "review compatibility", "--needs", "fact", "--tried", "ran tests"])
+    expect(parked.json.parked).toBe(`pr:${number}`)
+  }
+  const later = w.run(["park", "--token", w.token, "--item", "pr:10", "--updated", w.w.prs[10].updatedAt,
+    "--why", "return later", "--recommend", "try again", "--needs", "later", "--tried", "checked"])
+  expect(later.json.parked).toBe("pr:10")
+  w.w.prs[11].state = "CLOSED"
+  w.save()
+  const { out, md } = board(w)
+  expect(out.owner).toBe(1)
+  expect(md).toContain("`pr:10` changed API: review compatibility")
+  expect(md).not.toContain("`pr:11`")
+  expect(out.run).toEqual([])
+})
