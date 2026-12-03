@@ -2078,7 +2078,7 @@ def follow_ups(rows, motion, target):
     return chain
 
 
-def untried(repo, rows, target, main):
+def untried_ideas(repo, rows, target, main):
     """Other ideas the run parked for itself that no job has ever taken up and that one could take up now."""
     taken = {r.get("origin") for r in rows if r["event"] == "job"}
     waits = waiting(repo, rows, main)
@@ -2098,9 +2098,12 @@ def park_followed(repo, rows, main, target, jobs, untried):
     last = next((r for r in reversed(rows) if r.get("item") == target), None)
     if last and last["event"] == "park" and (last.get("jobs"), last.get("tried")) == (jobs, tried):
         return
+    # Every listing shows an item's latest row, so this one carries what the run said of the idea when it parked it.
+    parked_row = next(r for r in reversed(rows) if r["event"] == "park" and r["item"] == target)
+    said = parked_row.get("parked_as") or {k: parked_row.get(k) for k in ("why", "recommend", "tried")}
     append(repo, "park", item=target, updated=None, main=main, tip=repo.tip(), why="follow-up-limit",
            recommend=f"take up {', '.join(untried)} first; {len(jobs)} jobs in a row have taken this one up",
-           needs="later", tried=tried, instruction=None, jobs=jobs)
+           needs="later", tried=tried, instruction=None, jobs=jobs, parked_as=said)
 
 
 def job_denials(a, repo, policy, rows, origin, state):
@@ -2117,11 +2120,10 @@ def job_denials(a, repo, policy, rows, origin, state):
         yield ["owner-decides"], {}
     if origin not in ("internal", "external") and any(r["origin"] == origin for r in unfinished(rows)):
         yield ["job-unfinished"], {}
-    # Asked after the jobs on it have finished, so what is parked says what they learned.
     target = target_of(origin)
     if a.motion in DECIDES and target:
         chain = follow_ups(rows, a.motion, target)
-        others = untried(repo, rows, target, state) if len(chain) >= FOLLOW_UPS else []
+        others = untried_ideas(repo, rows, target, state) if len(chain) >= FOLLOW_UPS else []
         if others:
             yield ["follow-up-limit"], {"target": target, "jobs": [r["job"] for r in chain], "untried": others}
     if jobs_left(policy, rows) == 0:
@@ -3163,12 +3165,11 @@ def cmd_digest(a, repo):
     out["land"] = lands if a.full else [{**brief(r, "pr", "motion", "by"), "merge_sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH]} for r in lands]
     # Ledgers from before the hash hold a run's token, which lets whoever reads it act as that run.
     out["run"] = [brief(r, "at", "reclaimed", "under_allowance") for r in of("run")]
-    # The decision a job was to change, beside what became of it. Other jobs read as before.
-    out["job"] = [{**brief(r, "at", "job", "motion", "what", "origin", "decision"), **(outcome_of(history, r["job"]) if r.get("decision") else {})}
-                  for r in of("job")]
+    out["job"] = [brief(r, "at", "job", "motion", "what", "origin") for r in of("job")]
+    out["decided"] = [{**brief(r, "at", "job", "motion", "what", "origin", "decision"), **outcome_of(history, r["job"])} for r in of("job") if r.get("decision")]
     skills = {r["job"]: r["via"] for r in of("adopt") if r.get("via")}
     # What the owner must decide or be told is never left out or cut.
-    left_out, told = {}, ("land", "close", "rejected", "answer", "drop")
+    left_out, told = {}, ("land", "close", "rejected", "answer", "drop", "decided")
     if not a.full:
         left_out = {k: len(v) - DIGEST_RECENT for k, v in {**out, "skills": skills}.items() if k not in told and len(v) > DIGEST_RECENT}
         out = {k: v if k in told else [{n: clip(x) for n, x in r.items()} for r in v[-DIGEST_RECENT:]] for k, v in out.items()}

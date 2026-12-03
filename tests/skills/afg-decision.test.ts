@@ -13,7 +13,7 @@ const rows = (w: World) => readFileSync(store(w), "utf8").trim().split("\n").map
 const of = (w: World, event: string) => rows(w).filter((r) => r.event === event)
 const job = (w: World, motion: string, ...more: string[]) =>
   w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", ...more])
-const stamp = (ms = 0) => new Date(Date.now() - ms).toISOString().replace(/\.\d+Z/, "Z")
+const stamp = () => new Date().toISOString().replace(/\.\d+Z/, "Z")
 const ledgerRow = (w: World, r: any) => appendFileSync(store(w), JSON.stringify({ at: stamp(), ...r }) + "\n")
 
 describe("a climb or create job states the decision it changes", () => {
@@ -64,7 +64,7 @@ describe("a climb or create job states the decision it changes", () => {
 
 describe("a digest shows the decision beside what became of the job", () => {
   const sha = (c: string) => c.repeat(40)
-  const shown = (w: World, id: string) => w.run(["digest"]).json.job.find((r: any) => r.job === id)
+  const shown = (w: World, id: string) => w.run(["digest"]).json.decided.find((r: any) => r.job === id)
 
   test("a job that ended with nothing shows its sentence, that it ended, and why", () => {
     const w = new World(ALL).begin()
@@ -87,7 +87,20 @@ describe("a digest shows the decision beside what became of the job", () => {
       { event: "land", sha: sha("c"), head: sha("c"), merge_sha: sha("c"), motion: "stack", by: "script" }]) ledgerRow(w, r)
     expect(shown(w, "j")).toMatchObject({ decision: SENTENCE, outcome })
     expect(shown(w, "j")).not.toHaveProperty("why")
-    expect(Object.keys(shown(w, "k")).sort()).toEqual(["at", "job", "motion", "origin", "what"])
+    const digest = w.run(["digest"]).json
+    expect(digest.decided.map((r: any) => r.job)).toEqual(["j"])
+    for (const r of digest.job) expect(Object.keys(r).sort()).toEqual(["at", "job", "motion", "origin", "what"])
+  })
+
+  test("a long sentence, and a job older than the recent few, are shown whole", () => {
+    const w = new World(ALL).begin()
+    const long = `If ${"the cache halves the build and ".repeat(8)}nothing breaks we keep it, otherwise we drop the idea`
+    ledgerRow(w, { event: "job", job: "j", motion: "create", what: "x", origin: "internal", decision: long })
+    for (const n of [1, 2, 3, 4, 5, 6]) ledgerRow(w, { event: "job", job: `k${n}`, motion: "stack", what: "y", origin: "internal" })
+    const digest = w.run(["digest"]).json
+    expect(digest.left_out).toEqual({ job: 2 })
+    expect(digest.job.map((r: any) => r.job)).not.toContain("j")
+    expect(digest.decided).toEqual([{ at: expect.any(String), job: "j", motion: "create", what: "x", origin: "internal", decision: long, outcome: "started" }])
   })
 })
 
@@ -117,7 +130,8 @@ describe("a chain of follow-ups on one idea stops after two", () => {
     expect(r.json).toEqual({ allowed: false, reasons: ["follow-up-limit"], target: "idea:a", jobs: [first, second], untried: ["idea:b"] })
     expect(of(w, "job")).toHaveLength(2)
     const [row] = refusals(w)
-    expect(row).toMatchObject({ item: "idea:a", needs: "later", jobs: [first, second], recommend: expect.stringContaining("idea:b") })
+    expect(row).toMatchObject({ item: "idea:a", needs: "later", jobs: [first, second], recommend: expect.stringContaining("idea:b"),
+      parked_as: { why: "x", recommend: "y", tried: "looked at idea:a" } })
     for (const said of ["cache the build", "no gain: the cache was cold", "warm the cache first", "no gain: warm was no faster"]) expect(row.tried).toContain(said)
     const seen = w.run(["observe"]).json.parked_other.find((p: any) => p.item === "idea:a")
     expect(seen).toMatchObject({ why: "follow-up-limit", tried: row.tried })
@@ -180,7 +194,11 @@ describe("a chain of follow-ups on one idea stops after two", () => {
     spend(w, "idea:a")
     expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
     w.run(["answer", "--item", "idea:a", "--situation", "s", "--choice", "keep at it", "--reason-from", "none", "--scope", "once"])
-    expect(take(w, "idea:a").json.job).toBeString()
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    // The answer is now the idea's latest row, and the refusal still carries the words the run parked it with.
+    expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
+    expect(refusals(w).at(-1).parked_as).toEqual({ why: "x", recommend: "y", tried: "looked at idea:a" })
   })
 
   test("a motion whose work is asked for has no limit", () => {
@@ -226,6 +244,8 @@ describe("a chain of follow-ups on one idea stops after two", () => {
     expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
     expect(refusals(w)).toHaveLength(2)
     expect(refusals(w).at(-1).tried).toContain("warm was no faster")
+    expect(refusals(w).at(-1).tried).not.toContain("started")
+    expect(refusals(w).at(-1).parked_as).toEqual({ why: "x", recommend: "y", tried: "looked at idea:a" })
   })
 
   test("a busy machine answers that it is busy, records nothing and does not renew the lease", () => {
