@@ -601,7 +601,7 @@ describe("finished", () => {
     const j = w.prove()
     const r = w.compose(j)
     expect(w.verdict(j, r.body_sha, { [k]: false }).no).toEqual([k])
-    expect(w.verdict(j, r.body_sha).reasons).toEqual(["verdict-no"])
+    expect(w.verdict(j, r.body_sha)).toMatchObject({ reasons: ["verdict-no"], no: [], held_by: "prior-verdict" })
   })
 
   test("a verdict is about the title it read", () => {

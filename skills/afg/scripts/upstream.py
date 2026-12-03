@@ -890,7 +890,11 @@ def cmd_verdict(core, a, repo):
         ok = not no and verdict_of(rows, ready) is not False
         core.append(repo, "upstream-verdict", job=a.job, sha=ready["sha"], body=ready["body"], title=ready["title"], ok=ok, no=no,
                     reviewer=d["reviewer"], why=d["reason"])
-    return core.emit({"ok": True}) if ok else core.deny("verdict-no", no=no)
+    if ok:
+        return core.emit({"ok": True})
+    if no:
+        return core.deny("verdict-no", no=no)
+    return core.deny("verdict-no", no=[], held_by="prior-verdict")
 
 
 def add_commands(core, add):
