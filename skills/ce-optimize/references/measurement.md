@@ -118,7 +118,7 @@ baseline:
     ...
 ```
 
-If primary type is `judge`, each baseline run's judge evaluation is one sample of the starting judge score. Record the baseline's `worst_cases` from the measurement output or the judges, as Phase 3.3 does for experiments.
+If primary type is `judge`, each baseline run's judge evaluation is one sample of the starting judge score, recorded under `judge` in the same `{ aggregate, samples }` shape. Record the baseline's `worst_cases` from the measurement output or the judges, as Phase 3.3 does for experiments.
 
 **Offer to check the judge against the user (judge primary, no labels yet).** Assume the user wants the run automated. Once the baseline has been judged, real outputs and the judge's scores for them already exist, so this is the cheapest moment to find out whether the judge scores the way the user would. Offer it once, as an ordinary message of a sentence or two before any question: what the check is, that it takes a few minutes, and what it protects against, which is the run getting better at pleasing the automated scorer rather than at what the user actually wants. The reason is what lets the user decide, so it goes in that message and not only in an option's small print; the question that follows is a short yes or no. Make continuing without it the easy answer, and do not raise it again after a no.
 
