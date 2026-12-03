@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { appendFileSync, readFileSync } from "node:fs"
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, World } from "../helpers/afg-world"
 
@@ -88,5 +88,158 @@ describe("a digest shows the decision beside what became of the job", () => {
     expect(shown(w, "j")).toMatchObject({ decision: SENTENCE, outcome })
     expect(shown(w, "j")).not.toHaveProperty("why")
     expect(Object.keys(shown(w, "k")).sort()).toEqual(["at", "job", "motion", "origin", "what"])
+  })
+})
+
+describe("a chain of follow-ups on one idea stops after two", () => {
+  const park = (w: World, item: string, needs = "later", ...more: string[]) =>
+    w.run(["park", "--token", w.token, "--item", item, "--why", "x", "--recommend", "y", "--needs", needs, "--tried", `looked at ${item}`, ...more]).json
+  const take = (w: World, idea: string, motion = "climb", what = "x") =>
+    w.run(["job", "--token", w.token, "--motion", motion, "--what", what, "--origin", idea, "--decision", SENTENCE])
+  /** Take the idea up and end with nothing, so the place is free for the next job. */
+  const spend = (w: World, idea: string, motion = "climb", what = "x", why = "no gain") => {
+    const id = take(w, idea, motion, what).json.job
+    expect(id).toBeString()
+    expect(w.run(["job-end", "--token", w.token, "--job", id, "--why", why]).json).toEqual({ ended: id })
+    return id
+  }
+  const refusals = (w: World) => of(w, "park").filter((r) => r.why === "follow-up-limit")
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+
+  test("the third job in a row is refused while another idea is untried, and the idea is parked with what the two learned", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    const first = spend(w, "idea:a", "climb", "cache the build", "no gain: the cache was cold")
+    const second = spend(w, "idea:a", "climb", "warm the cache first", "no gain: warm was no faster")
+    const r = take(w, "idea:a")
+    expect(r.code).toBe(1)
+    expect(r.json).toEqual({ allowed: false, reasons: ["follow-up-limit"], target: "idea:a", jobs: [first, second], untried: ["idea:b"] })
+    expect(of(w, "job")).toHaveLength(2)
+    const [row] = refusals(w)
+    expect(row).toMatchObject({ item: "idea:a", needs: "later", jobs: [first, second], recommend: expect.stringContaining("idea:b") })
+    for (const said of ["cache the build", "no gain: the cache was cold", "warm the cache first", "no gain: warm was no faster"]) expect(row.tried).toContain(said)
+    const seen = w.run(["observe"]).json.parked_other.find((p: any) => p.item === "idea:a")
+    expect(seen).toMatchObject({ why: "follow-up-limit", tried: row.tried })
+  })
+
+  test("with no other idea to try, the third job starts", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    expect(take(w, "idea:a").json.job).toBeString()
+    expect(refusals(w)).toEqual([])
+  })
+
+  test("a job on another idea in between starts the count again", () => {
+    const w = new World(ALL).begin()
+    for (const idea of ["idea:a", "idea:b", "idea:c"]) park(w, idea)
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    spend(w, "idea:b")
+    // idea:c is still untried, so only the interruption lets this one start.
+    expect(take(w, "idea:a").json.job).toBeString()
+  })
+
+  test("the second job on an idea starts", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a")
+    expect(take(w, "idea:a").json.job).toBeString()
+  })
+
+  test.each<[string, (w: World) => void]>([
+    ["is a question for the owner", (w) => park(w, "idea:b", "fact")],
+    ["was taken up once, by any motion", (w) => { park(w, "idea:b"); spend(w, "idea:b", "stack") }],
+    ["waits for a day still to come", (w) => expect(park(w, "idea:b", "later", "--until", `date:${day(3)}`)).toEqual({ parked: "idea:b" })],
+  ])("another idea that %s is not one to try first", (_n, other) => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    other(w)
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    expect(take(w, "idea:a").json.job).toBeString()
+  })
+
+  test("the count is each motion's own", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a", "climb")
+    spend(w, "idea:a", "climb")
+    expect(take(w, "idea:a", "create").json.job).toBeString()
+  })
+
+  test("the owner's answer on the idea starts the count again", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
+    w.run(["answer", "--item", "idea:a", "--situation", "s", "--choice", "keep at it", "--reason-from", "none", "--scope", "once"])
+    expect(take(w, "idea:a").json.job).toBeString()
+  })
+
+  test("a motion whose work is asked for has no limit", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a", "stack")
+    spend(w, "idea:a", "stack")
+    expect(take(w, "idea:a", "stack").json.job).toBeString()
+  })
+
+  test("asking again is refused again and parks nothing more", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
+    expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
+    expect(refusals(w)).toHaveLength(1)
+  })
+
+  test("while the second job's PR is still to come, the third is told that, and nothing is parked", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a")
+    const pr = () => w.run(["job", "--token", w.token, "--motion", "climb", "--what", "x", "--origin", "idea:a", "--decision", SENTENCE, "--opens-pr"]).json
+    expect(pr().job).toBeString()
+    expect(pr().reasons).toEqual(["job-unfinished"])
+    expect(refusals(w)).toEqual([])
+  })
+
+  test("a refusal while the second job is still going is told again with how it ended", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a")
+    const second = take(w, "idea:a").json.job
+    expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
+    expect(refusals(w).at(-1).tried).toContain("x: started")
+    w.run(["job-end", "--token", w.token, "--job", second, "--why", "warm was no faster"])
+    expect(take(w, "idea:a").json.reasons).toEqual(["follow-up-limit"])
+    expect(refusals(w)).toHaveLength(2)
+    expect(refusals(w).at(-1).tried).toContain("warm was no faster")
+  })
+
+  test("a busy machine answers that it is busy, records nothing and does not renew the lease", () => {
+    const w = new World(ALL).begin()
+    park(w, "idea:a")
+    park(w, "idea:b")
+    spend(w, "idea:a")
+    spend(w, "idea:a")
+    const state = path.join(w.repo, ".context/compound-engineering/afg/state.json")
+    writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, "utf8")), at: "2020-01-01T00:00:00Z" }))
+    const before = readFileSync(store(w), "utf8")
+    w.env.AFG_LOAD_LIMIT = "0"
+    expect(take(w, "idea:a").json.reasons).toEqual(["machine-busy"])
+    expect(JSON.parse(readFileSync(state, "utf8")).at).toBe("2020-01-01T00:00:00Z")
+    expect(readFileSync(store(w), "utf8")).toBe(before)
   })
 })

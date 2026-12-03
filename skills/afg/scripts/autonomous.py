@@ -80,6 +80,8 @@ ORIGIN_REQUIRED = {"bugs", "security", "backlog"}
 DECIDES = {"climb", "create"}
 DECISION_FORM = "if this comes out X we do Y, otherwise Z"
 DECISION = re.compile(r"\s*if\b.+\botherwise\b.*\w", re.I | re.S)
+# Jobs in a row that may take up one idea while another has had none.
+FOLLOW_UPS = 2
 DEFAULTS = {"autonomous_motions": DEFAULT_MOTIONS, "autonomous_jobs_per_hour": None, "autonomous_open_pr_cap": 5,
             "autonomous_overrides": [], "autonomous_trusted_authors": [], "autonomous_babysit_authors": [],
             "autonomous_rules": [], "autonomous_landing_steps": [], "autonomous_judges": [], "autonomous_ignored_checks": [], "autonomous_checks": [],
@@ -2060,6 +2062,47 @@ def open_own_prs(repo, rows):
     return [p["number"] for p in live if p["number"] in numbers and canonical(p["author"]) == repo.login]
 
 
+def target_of(origin):
+    """What a job works on, as the ledger names it: the parked idea it takes up. Work the run found itself has no name until it is parked."""
+    return origin if origin.startswith("idea:") else None
+
+
+def follow_ups(rows, motion, target):
+    """The jobs of this motion that took the target up one after another, the latest last. The owner's answer on it starts the count again."""
+    chain = []
+    for r in rows:
+        if r["event"] == "job" and r.get("motion") == motion:
+            chain = chain + [r] if target_of(r.get("origin") or "") == target else []
+        elif r["event"] == "answer" and r.get("item") == target:
+            chain = []
+    return chain
+
+
+def untried(repo, rows, target, main):
+    """Other ideas the run parked for itself that no job has ever taken up and that one could take up now."""
+    taken = {r.get("origin") for r in rows if r["event"] == "job"}
+    waits = waiting(repo, rows, main)
+    return sorted(k for k in parked(rows) if k.startswith("idea:") and k not in taken | waits | {target} and not was_owners(rows, k))
+
+
+def park_followed(repo, rows, main, target, jobs, untried):
+    """Inside locked(): the refused idea is parked again with what its jobs learned, once for each account of them."""
+    began = next(n for n, r in enumerate(rows) if r["event"] == "job" and r["job"] == jobs[0])
+    learned = []
+    for j in jobs:
+        became = outcome_of(rows, j)
+        learned.append(f"{job_of(rows, j)['what']}: {became['outcome']}" + (f" ({became['why']})" if became.get("why") else ""))
+    # What the run wrote down when it parked the idea between those jobs, and not an earlier refusal's account of them.
+    learned += [r["tried"] for r in rows[began:] if r["event"] == "park" and r["item"] == target and r.get("tried") and "jobs" not in r]
+    tried = "; ".join(learned)
+    last = next((r for r in reversed(rows) if r.get("item") == target), None)
+    if last and last["event"] == "park" and (last.get("jobs"), last.get("tried")) == (jobs, tried):
+        return
+    append(repo, "park", item=target, updated=None, main=main, tip=repo.tip(), why="follow-up-limit",
+           recommend=f"take up {', '.join(untried)} first; {len(jobs)} jobs in a row have taken this one up",
+           needs="later", tried=tried, instruction=None, jobs=jobs)
+
+
 def job_denials(a, repo, policy, rows, origin, state):
     """Every (reasons, facts) against this job now, in the order `job` asks. It records nothing, but none means yes only inside locked()."""
     given = allowance(repo) or {}
@@ -2074,6 +2117,13 @@ def job_denials(a, repo, policy, rows, origin, state):
         yield ["owner-decides"], {}
     if origin not in ("internal", "external") and any(r["origin"] == origin for r in unfinished(rows)):
         yield ["job-unfinished"], {}
+    # Asked after the jobs on it have finished, so what is parked says what they learned.
+    target = target_of(origin)
+    if a.motion in DECIDES and target:
+        chain = follow_ups(rows, a.motion, target)
+        others = untried(repo, rows, target, state) if len(chain) >= FOLLOW_UPS else []
+        if others:
+            yield ["follow-up-limit"], {"target": target, "jobs": [r["job"] for r in chain], "untried": others}
     if jobs_left(policy, rows) == 0:
         yield ["hourly-cap"], {}
     reasons = upstream.job_reasons(sys.modules[__name__], repo, policy, rows, a) if repo.upstream else []
@@ -2139,7 +2189,8 @@ def start_job(a, repo):
         # Asked before the lease, so asking again and again does not keep it. Refused whatever this reads: only the reason can differ.
         busy = ["machine-busy"], {}
         try:
-            return lasting(job_denials(a, repo, policy, ledger(repo), origin, state), busy)
+            # The follow-up limit parks its idea, so it is told under the lock, where that can be recorded.
+            return lasting((x for x in job_denials(a, repo, policy, ledger(repo), origin, state) if x[0] != ["follow-up-limit"]), busy)
         except UNREADABLE:
             return busy
     with locked(repo):
@@ -2151,6 +2202,8 @@ def start_job(a, repo):
             # Nobody waits for a place that what comes later would refuse anyway.
             first = lasting(against, first)
         if first:
+            if first[0] == ["follow-up-limit"]:
+                park_followed(repo, rows, state, **first[1])
             return first
         job = secrets.token_hex(6)
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
