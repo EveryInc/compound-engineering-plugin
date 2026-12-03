@@ -4,6 +4,8 @@
   contract.py check [--file F]       is this contract sound, and what does it say
   contract.py who                    may this account contribute here, and to what
   contract.py table [--file F]       the README table, so it never says something else
+  contract.py widens --map F --base REF [--head REF]
+                                     may a run land this change to a map, or is it the owner's (exit 1)
   contract.py badge --out F.svg      the "agents welcome" badge
   contract.py promises [--out D]     the share of promises kept, counted from GitHub
 
@@ -283,6 +285,148 @@ def verdict(c, kinds, login, team):
     return list(dict.fromkeys(reasons)), promised
 
 
+# --- the map a kind fits (references/map.md) -------------------------------------
+
+AREA_STATES = ("not explored", "partly", "explored")  # a run moves an area only to the right
+GAP_STATES = ("open", "landed", "tried")
+GAP_ID = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,31}")
+MAP_FILE = re.compile(r"(?=.{1,200}$)[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
+MAP_TABLES = {"areas": ("area", "status", "notes"), "gaps": ("id", "gap", "area", "status", "result")}
+MAP_UNREADABLE = (Unsound, OSError, KeyError, TypeError, ValueError, UnicodeError)
+
+
+def _lines(text):
+    return text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _cells(line):
+    """The cells of one table row, or None for a line that is not one. A pipe inside a cell is written \\|."""
+    parts = re.split(r"(?<!\\)\|", line.strip())
+    if len(parts) < 3 or parts[0] or parts[-1]:
+        return None
+    return [p.replace("\\|", "|").strip() for p in parts[1:-1]]
+
+
+def _table(lines, name):
+    """The rows of the one table under '## <name>', each with the line it is on."""
+    head = MAP_TABLES[name]
+    at = [i for i, line in enumerate(lines) if re.fullmatch(rf"##\s+{name}\s*", line, re.I)]
+    if len(at) != 1:
+        raise Unsound(f"a map has one heading '## {name.title()}', and this has {len(at)}")
+    i = at[0] + 1
+    while i < len(lines) and _cells(lines[i]) is None and not lines[i].startswith("#"):
+        i += 1
+    if i >= len(lines) or [c.lower() for c in _cells(lines[i]) or []] != list(head):
+        raise Unsound(f"line {min(i, len(lines) - 1) + 1}: the table under '## {name.title()}' starts | {' | '.join(h.title() for h in head)} |")
+    rule = _cells(lines[i + 1]) if i + 1 < len(lines) else None
+    if not rule or len(rule) != len(head) or not all(re.fullmatch(r":?-+:?", c) for c in rule):
+        raise Unsound(f"line {i + 2}: a row of dashes follows the header")
+    rows = []
+    for n in range(i + 2, len(lines)):
+        cells = _cells(lines[n])
+        if cells is None:
+            break
+        if len(cells) != len(head):
+            raise Unsound(f"line {n + 1}: a row has {len(head)} cells, and this has {len(cells)}")
+        rows.append({**dict(zip(head, cells)), "line": n + 1})
+    return rows
+
+
+def read_map(text):
+    """A map's areas and gaps in file order, which is the gaps' rank. Raises Unsound for any other shape, naming the line."""
+    if len(text.encode("utf-8", "surrogatepass")) > MAX:
+        raise Unsound("the map is too large")
+    lines = _lines(text)
+    areas, gaps = _table(lines, "areas"), _table(lines, "gaps")
+    if not areas:
+        raise Unsound("a map lists at least one area")
+    names, ids = set(), set()
+    for a in areas:
+        if not a["area"] or a["area"] in names:
+            raise Unsound(f"line {a['line']}: an area has a name, once")
+        if a["status"] not in AREA_STATES:
+            raise Unsound(f"line {a['line']}: an area is {', '.join(AREA_STATES[:-1])} or {AREA_STATES[-1]}, not {a['status']!r}")
+        names.add(a["area"])
+    for g in gaps:
+        if not GAP_ID.fullmatch(g["id"]) or g["id"].lower() in ids:
+            raise Unsound(f"line {g['line']}: a gap's id starts with a letter, holds letters, digits and -, and is used once, not {g['id']!r}")
+        if not g["gap"]:
+            raise Unsound(f"line {g['line']}: gap {g['id']} says what is missing")
+        if g["area"] not in names:
+            raise Unsound(f"line {g['line']}: gap {g['id']} is in an area the map does not list: {g['area']!r}")
+        if g["status"] not in GAP_STATES:
+            raise Unsound(f"line {g['line']}: a gap is {', '.join(GAP_STATES[:-1])} or {GAP_STATES[-1]}, not {g['status']!r}")
+        if (g["status"] == "open") == bool(g["result"]):
+            raise Unsound(f"line {g['line']}: gap {g['id']} has a result exactly when it is no longer open")
+        ids.add(g["id"].lower())
+    return {"areas": areas, "gaps": gaps}
+
+
+def open_gaps(m):
+    return [g for g in m["gaps"] if g["status"] == "open"]
+
+
+def owner_changes(before, after):
+    """(the lines of this change to a map that only the owner lands, the gap ids it closes).
+
+    A run may close an open gap with its result and move an area forward, each on the row where it stands. Undo exactly
+    that in the newer map: whatever still differs from the older one widens or rewrites the map, whatever the edit was.
+    """
+    old, new = read_map(before), read_map(after)
+    then, now = _lines(before), _lines(after)
+    was, closed = {g["id"]: g for g in old["gaps"]}, []
+    for g in new["gaps"]:
+        o = was.get(g["id"])
+        if o and o["status"] == "open" and g["status"] != "open" and (o["gap"], o["area"]) == (g["gap"], g["area"]):
+            now[g["line"] - 1] = then[o["line"] - 1]
+            closed.append(g["id"])
+    stood = {a["area"]: a for a in old["areas"]}
+    for a in new["areas"]:
+        o = stood.get(a["area"])
+        if o and AREA_STATES.index(a["status"]) > AREA_STATES.index(o["status"]):
+            now[a["line"] - 1] = then[o["line"] - 1]
+    if now == then:
+        return [], closed
+    a = next((i for i, (x, y) in enumerate(zip(then, now)) if x != y), min(len(then), len(now)))
+    z = next((i for i, (x, y) in enumerate(zip(then[a:][::-1], now[a:][::-1])) if x != y), min(len(then), len(now)) - a)
+    return [f"- {x}" for x in then[a:len(then) - z]][:3] + [f"+ {x}" for x in now[a:len(now) - z]][:3], closed
+
+
+def _shown(ref, path):
+    """The file at that commit, or None where the commit has none."""
+    git = lambda *args: subprocess.run(["git", *args], capture_output=True, timeout=60)
+    if ref.startswith("-") or git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+        raise Unsound(f"{ref!r} is not a commit here")
+    p = git("show", f"{ref}:{path}")
+    return p.stdout if p.returncode == 0 else None
+
+
+def widens(path, base, head=None):
+    """(what `widens` prints, its exit code): 0 only when a run may land this change to the map."""
+    if not MAP_FILE.fullmatch(path):
+        raise Unsound("--map is the path of a map inside the repository, such as MAP.md")
+    before = _shown(base, path)
+    if head:
+        after = _shown(head, path)
+    elif os.path.isfile(path) and not os.path.islink(path):
+        with open(path, "rb") as f:
+            after = f.read()
+    else:
+        after = None
+    if before is None and after is None:
+        raise Unsound(f"{path} is not a file at either end")
+    closed = []
+    if before is None or after is None:
+        owner = [f"the map is {'new' if before is None else 'gone'}"]
+    else:
+        try:
+            owner, closed = owner_changes(before.decode("utf-8"), after.decode("utf-8"))
+        except (Unsound, UnicodeError) as e:
+            # A map that does not read at either end is not a result a run recorded.
+            owner = [f"{e}"]
+    return {"widens": bool(owner), "map": path, "closed": closed, "owner": owner}, 1 if owner else 0
+
+
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
@@ -431,11 +575,19 @@ def main():
     for name in ("check", "table"):
         sub.add_parser(name).add_argument("--file", default=PATH)
     sub.add_parser("who")
+    p = sub.add_parser("widens")
+    p.add_argument("--map", required=True)
+    p.add_argument("--base", required=True)
+    p.add_argument("--head")
     sub.add_parser("badge").add_argument("--out", required=True)
     p = sub.add_parser("promises")
     p.add_argument("--out")
     a = ap.parse_args()
     try:
+        if a.cmd == "widens":
+            out, code = widens(a.map, a.base, a.head)
+            print(json.dumps(out, indent=2))
+            return code
         if a.cmd in ("check", "table"):
             with open(a.file, encoding="utf-8") as f:
                 c = read(f.read())
