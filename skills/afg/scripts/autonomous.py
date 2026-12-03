@@ -605,6 +605,23 @@ def contract_says(policy, job, motion, author, team):
     return contract.verdict(policy["contract"], kinds, author, team)
 
 
+def gap_denial(a, repo, policy):
+    """(reasons, facts) against the gap this job names or leaves out, or None: a kind that fits a map takes one of its open gaps (references/map.md)."""
+    path = policy["contract"]["work"][a.kind].get("fits") if policy.get("contract") else None
+    if not path:
+        return (["gap-without-map"], {}) if a.gap else None
+    try:
+        entry = git("ls-tree", "--full-tree", repo.tip(), "--", path).stdout.split()
+        if not entry or entry[0] not in ("100644", "100755"):
+            raise contract.Unsound("it is not a file on the default branch")
+        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(git("show", f"{repo.tip()}:{path}").stdout))]
+    except (contract.Unsound, UnicodeError) as e:
+        return ["map-unreadable"], {"map": path, "detail": str(e)}
+    if a.gap in open_now:
+        return None
+    return ["gap-not-open" if a.gap else "gap-missing"], {"map": path, "open": open_now}
+
+
 def applying_checks(policy, names):
     out = []
     for c in policy["autonomous_checks"]:
@@ -2180,6 +2197,9 @@ def start_job(a, repo):
             return ["not-listed"], {"listed": listed}
         if contract.audience(policy["contract"], a.kind, repo.login, True) is None:
             return ["not-open-to-author"], {"listed": listed}
+    refused = gap_denial(a, repo, policy)
+    if refused:
+        return refused
     if a.motion in ORIGIN_REQUIRED and (not a.origin or a.motion == "bugs" and (a.origin == "internal" or a.origin.startswith("idea:")) and not repo.upstream):
         return ["origin-missing"], {}
     if a.motion in DECIDES and not DECISION.match(a.decision or ""):
@@ -2210,7 +2230,8 @@ def start_job(a, repo):
         job = secrets.token_hex(6)
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
                red_tip=repo.tip() if a.motion == "main-red" else None, what=a.what,
-               opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}), **({"decision": a.decision} if a.decision else {}))
+               opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}), **({"decision": a.decision} if a.decision else {}),
+               **({"gap": a.gap} if a.gap else {}))
     return [], {"job": job, "motion": a.motion, "origin_trusted": trusted}
 
 
@@ -3238,6 +3259,7 @@ def main():
     p.add_argument("--decision", help=f"what the result changes, as one sentence: \"{DECISION_FORM}\"; required for climb and create")
     p.add_argument("--opens-pr", action="store_true")
     p.add_argument("--wait", type=int, default=0, help="seconds to wait for a place, up to two hours; any other denial answers at once")
+    p.add_argument("--gap", help="the open gap this job takes, where its kind fits a map (references/map.md)")
     p = add("looked", cmd_looked)
     p.add_argument("--motion", required=True, choices=MOTIONS)
     p.add_argument("--what", required=True, help="what was read")

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { rmSync } from "node:fs"
+import { readFileSync, rmSync } from "node:fs"
 import path from "node:path"
-import { cleanup, ME, SCRIPT, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -295,5 +295,84 @@ print(json.dumps(contract.open_with_maps({k: {"as": "anyone"} for k in c["work"]
 
   test("a contract without fits is open as it always was", () => {
     expect(open(TERMS(""), {})).toEqual([{ bugs: { as: "anyone" }, features: { as: "anyone" } }, {}])
+  })
+})
+
+describe("starting a job on a gap", () => {
+  const SPEED = "  speed:\n    must: { tests: pass }\n    open_to: { team: auto-merge }\n"
+  // The default branch holds the contract and, unless it is left out, the map.
+  const world = (map: string | null = MAP, terms = TERMS() + SPEED) => {
+    const w = new World(HANDS_OFF + "autonomous_motions: [climb, create]\n")
+    w.write("contract.yaml", terms)
+    if (map !== null) w.write("MAP.md", map)
+    w.commit("contract and map")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    return w.begin()
+  }
+  const job = (w: World, motion: string, ...more: string[]) =>
+    w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", "--origin", "internal", ...more])
+  const jobs = (w: World) =>
+    readFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), "utf8").trim().split("\n")
+      .map((l) => JSON.parse(l)).filter((r) => r.event === "job")
+
+  test("a kind that fits a map starts on an open gap, and the job records it", () => {
+    const w = world()
+    const started = job(w, "create", "--kind", "features", "--gap", "G4").json
+    expect(started.reasons).toBeUndefined()
+    expect(jobs(w)).toMatchObject([{ job: started.job, motion: "create", kind: "features", gap: "G4" }])
+  })
+
+  test("without a gap it is refused, and told which are open, top first", () => {
+    const w = world()
+    expect(job(w, "create", "--kind", "features").json).toMatchObject({ reasons: ["gap-missing"], map: "MAP.md", open: ["G3", "G4"] })
+    expect(jobs(w)).toEqual([])
+  })
+
+  test.each([
+    ["one that has landed", "G1"],
+    ["one that was tried", "G2"],
+    ["one the map does not list", "G9"],
+    ["an open one in other letters", "g3"],
+  ])("a gap that is not open is refused: %s", (_name, gap) => {
+    expect(job(world(), "create", "--kind", "features", "--gap", gap).json).toMatchObject({ reasons: ["gap-not-open"], open: ["G3", "G4"] })
+  })
+
+  test("a map with no open gap starts nothing of that kind", () => {
+    expect(job(world(NO_GAP_LEFT), "create", "--kind", "features", "--gap", "G3").json).toMatchObject({ reasons: ["gap-not-open"], open: [] })
+  })
+
+  test.each([
+    ["is not on the default branch", null, "it is not a file on the default branch"],
+    ["does not read", MAP.replace("## Gaps", "## Holes"), "a map has one heading '## Gaps'"],
+  ])("a map that %s starts nothing of that kind", (_name, map, detail) => {
+    const r = job(world(map), "create", "--kind", "features", "--gap", "G3").json
+    expect(r).toMatchObject({ reasons: ["map-unreadable"], map: "MAP.md" })
+    expect(r.detail).toContain(detail)
+  })
+
+  test("the map that counts is the default branch's, not the working copy's", () => {
+    const w = world()
+    w.write("MAP.md", MAP.replace(G4, `${G4}\n| G5 | Export to a spreadsheet | Export | open | |`))
+    expect(job(w, "create", "--kind", "features", "--gap", "G5").json).toMatchObject({ reasons: ["gap-not-open"], open: ["G3", "G4"] })
+  })
+
+  test("a kind that fits no map starts as it always has, and takes no gap", () => {
+    const w = world()
+    expect(job(w, "climb", "--kind", "speed", "--gap", "G3").json.reasons).toEqual(["gap-without-map"])
+    const started = job(w, "climb", "--kind", "speed").json
+    expect(started.reasons).toBeUndefined()
+    expect(jobs(w)).toHaveLength(1)
+    expect(jobs(w)[0].gap).toBeUndefined()
+  })
+
+  test("a repository without a contract takes no gap", () => {
+    const w = new World(HANDS_OFF + "autonomous_motions: [climb, create]\n").begin()
+    expect(job(w, "climb", "--gap", "G3").json.reasons).toEqual(["gap-without-map"])
+  })
+
+  test("climb follows a map the same way", () => {
+    const w = world(MAP, TERMS() + SPEED.replace("    must:", "    fits: MAP.md\n    must:"))
+    expect(job(w, "climb", "--kind", "speed").json).toMatchObject({ reasons: ["gap-missing"], open: ["G3", "G4"] })
+    expect(job(w, "climb", "--kind", "speed", "--gap", "G3").json.reasons).toBeUndefined()
   })
 })
