@@ -9,4 +9,4 @@ One scheduled run for the person who pays. `allocate.py` picks the repository; t
 
 A grant ends at its `expires_at`. Work already going finishes; nothing new starts.
 
-End with what was granted, spent, landed and left waiting, per repository, and where nothing was measured. `"$PY" "$SKILL_DIR/scripts/board.py" --all` prints each repository's `trail` of the last week: add what a reader flagged, what no audit covers and what was corrected, in the ledgers' words.
+End with what was granted, spent, landed and left waiting, per repository, and where nothing was measured. `"$PY" "$SKILL_DIR/scripts/board.py" --all` prints each repository's `trail` of the last week. Add to that report, per repository, what a reader flagged, what no audit covers and what was corrected, in the ledgers' words.
