@@ -2,6 +2,7 @@
 """The welcome: block of compound.yaml: what work a repository welcomes, from whom, and what happens when it passes.
 
   contract.py check [--file F]       is this contract sound, and what does it say
+  contract.py write --from F         put a draft's welcome: block into compound.yaml, and change nothing else in it
   contract.py who                    may this account contribute here, and to what
   contract.py table [--file F]       the README table, so it never says something else
   contract.py widens --map F --base REF [--head REF]
@@ -22,6 +23,7 @@ import bisect
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -183,15 +185,21 @@ def outcome(text, who, kind):
     return {"then": "human", "days": int(m[1])}
 
 
+def _content(lines):
+    """(its place, its depth, its text) for each line that is neither blank nor a comment."""
+    seen = []
+    for i, raw in enumerate(lines):
+        body = _comment(raw.lstrip("\ufeff") if i == 0 else raw)
+        if body.strip():
+            seen.append((i, len(body) - len(body.lstrip(" \t")), body.strip()))
+    return seen
+
+
 def span(lines):
     """Where the terms are in the lines of PATH: (the line of the block's key, the line after the block's last), counted
     from 0, or None for a file with no such block. Only the file's top-level lines are looked at, so nothing another
     block holds is read. A key that is there and cannot hold terms raises: it is never taken for no block."""
-    seen = []
-    for i, raw in enumerate(lines):
-        body = _comment(raw.lstrip("﻿") if i == 0 else raw)
-        if body.strip():
-            seen.append((i, len(body) - len(body.lstrip(" \t")), body.strip()))
+    seen = _content(lines)
     if not seen:
         return None
     top, key = seen[0][1], rf"""(["']?){BLOCK}\1"""
@@ -302,7 +310,7 @@ def read(text):
 
 def _was_contract(text):
     """Whether the reader that took OLD for the contract would have: what it read, and what it refused as a broken one."""
-    text = text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if "\0" in text or any("\udc80" <= ch <= "\udcff" for ch in text):
         return True
     if text.lstrip().startswith("{"):
@@ -333,6 +341,61 @@ def beside(path):
         with open(full, encoding="utf-8") as f:
             return f.read()
     return load
+
+
+def _raw(path):
+    """A file's lines, each with the line end it has, so that joining them gives back every byte.
+    A byte order mark stands alone before them, so it stays with its file and not with a line taken from it."""
+    with open(path, "rb") as f:
+        text = f.read().decode("utf-8")
+    mark = text[:1] if text[:1] == "\ufeff" else ""
+    return [mark] * bool(mark) + text[len(mark):].splitlines(True)
+
+
+def write(draft, path):
+    """Put the draft's BLOCK into `path` and leave every byte outside that block's lines as it was. Returns what `write` prints.
+
+    Nothing is written unless the file it would leave holds sound terms. OLD beside it does not stop the write,
+    because an owner moving their terms writes them here first: it is named as the file to delete.
+    """
+    new = _raw(draft)
+    if read("".join(new)) is None:
+        raise Unsound(f"no {BLOCK}: block in {draft}")
+    first, end = span(new)
+    block = new[first:end]
+    if not block[-1].endswith(("\n", "\r")):
+        block[-1] += "\n"
+    if os.path.islink(path) or os.path.isdir(path):
+        raise Unsound(f"{path} is a link or a folder")
+    created = not os.path.exists(path)
+    old = [] if created else _raw(path)
+    there, others = span(old), _content(old)
+    if others and _content(block)[0][1] != others[0][1]:
+        raise Unsound(f"{BLOCK}: starts in another column in {draft} than the blocks of {path} do")
+    if there:
+        out = old[:there[0]] + block + old[there[1]:]
+    else:
+        # After what is there: on a line of its own, and after an empty one.
+        ended = not old or old[-1].endswith(("\n", "\r"))
+        out = old + ([] if ended else ["\n"]) + (["\n"] if old and old[-1].strip() else []) + block
+    text = "".join(out)
+    c = read(text)
+    if c is None:
+        raise Unsound(f"{path} is not written one key a line, so it cannot hold {BLOCK}:")
+    folder = os.path.dirname(path)
+    maps_checked(c, folder or ".")
+    left = beside(path)(OLD)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(text.encode("utf-8"))
+        if not created:
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    finally:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+    return {"wrote": path, "created": created, **({"delete": os.path.join(folder, OLD)} if left is not None and _was_contract(left) else {})}
 
 
 def kinds_for(c, kind, motion):
@@ -947,6 +1010,9 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("check", "table"):
         sub.add_parser(name).add_argument("--file", default=PATH)
+    p = sub.add_parser("write")
+    p.add_argument("--from", dest="draft", required=True)
+    p.add_argument("--file", default=PATH)
     sub.add_parser("who")
     p = sub.add_parser("widens")
     p.add_argument("--map", required=True)
@@ -970,6 +1036,9 @@ def main():
             if c is None:
                 raise Unsound(f"no {BLOCK}: block in this file")
             print(table(c) if a.cmd == "table" else json.dumps({"sound": True, **c, **maps_checked(c, os.path.dirname(a.file) or ".")}, indent=2))
+            return 0
+        if a.cmd == "write":
+            print(json.dumps(write(a.draft, a.file), indent=2))
             return 0
         if a.cmd == "who":
             out, code = who()

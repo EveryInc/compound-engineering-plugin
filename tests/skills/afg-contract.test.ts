@@ -865,6 +865,67 @@ describe("private quotes", () => {
   })
 })
 
+describe("writing the terms", () => {
+  // A folder that holds these files, after `write` put the draft's block into its compound.yaml.
+  const put = (files: Record<string, string>, draft = WELCOME(TERMS())) => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-write-")))
+    records.push(dir)
+    for (const [name, text] of Object.entries({ ...files, "draft.yaml": draft })) writeFileSync(path.join(dir, name), text)
+    const p = spawnSync("python3", [CONTRACT, "write", "--from", "draft.yaml"], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+    const at = path.join(dir, "compound.yaml")
+    return { dir, code: p.status, json: JSON.parse(p.stdout), bytes: existsSync(at) ? readFileSync(at, "utf8") : null }
+  }
+  const BEFORE = "# What this repository asks of tools.\r\n\r\n"
+  const AFTER = "\r\n# what this repository uses\r\n" + USES.replaceAll("\n", "\r\n").trimEnd()
+  const OLD_BLOCK = WELCOME(TERMS("human looks, 9 days"))
+
+  test.each([
+    ["between a comment and a block with other line ends, in a file that ends without one", BEFORE, OLD_BLOCK, AFTER],
+    ["first, before an empty line, a comment and another block", "", OLD_BLOCK, "\n# what this repository uses\n" + USES],
+    ["last, in a file that ends inside it", USES + "\n", OLD_BLOCK.trimEnd(), ""],
+    ["under a byte order mark", "\ufeff", OLD_BLOCK, USES],
+  ])("only the lines of the block change: %s", (_n, before, block, after) => {
+    const out = put({ "compound.yaml": before + block + after }, "# a draft\n" + WELCOME(TERMS()))
+    expect(out).toMatchObject({ code: 0, json: { wrote: "compound.yaml", created: false } })
+    expect(out.bytes).toBe(before + WELCOME(TERMS()) + after)
+  })
+
+  test.each([
+    ["a file of other blocks", USES, USES + "\n" + WELCOME(TERMS())],
+    ["a file that ends without a line end", USES.trimEnd(), USES + "\n" + WELCOME(TERMS())],
+    ["a file that ends with an empty line", USES + "\n", USES + "\n" + WELCOME(TERMS())],
+  ])("where there is no block it is added after what is there: %s", (_n, before, after) => {
+    expect(put({ "compound.yaml": before })).toMatchObject({ code: 0, json: { created: false }, bytes: after })
+  })
+
+  test("where there is no file it is created, and check calls it sound", () => {
+    const out = put({}, "\ufeff# a draft\n" + WELCOME(TERMS()) + USES)
+    expect(out).toMatchObject({ code: 0, json: { wrote: "compound.yaml", created: true }, bytes: WELCOME(TERMS()) })
+    const r = spawnSync("python3", [CONTRACT, "check"], { cwd: out.dir, env: GIT_ENV, encoding: "utf8" })
+    expect(JSON.parse(r.stdout)).toMatchObject({ sound: true, owner: ME })
+  })
+
+  test.each([
+    ["terms that are not sound", { "compound.yaml": USES + OLD_BLOCK }, WELCOME(TERMS().replace("human looks, 2 days", "auto-merge")), "never auto-merges"],
+    ["a draft with no block", { "compound.yaml": USES + OLD_BLOCK }, TERMS(), "no welcome: block in draft.yaml"],
+    ["a file that sets the block twice", { "compound.yaml": OLD_BLOCK + USES + OLD_BLOCK }, WELCOME(TERMS()), "twice"],
+    ["a file whose blocks start in another column", { "compound.yaml": "  uses:\n    packs: [a]\n" }, WELCOME(TERMS()), "another column"],
+    ["a file that is one map in braces", { "compound.yaml": "{ uses: { packs: [a] } }\n" }, WELCOME(TERMS()), "one key a line"],
+    ["a map the terms name that is not there", {}, WELCOME(TERMS().replace("  speed:", "  speed:\n    fits: MAP.md")), "MAP.md"],
+  ] as [string, Record<string, string>, string, string][])("nothing is written for %s", (_n, files, draft, says) => {
+    const out = put(files, draft)
+    expect(out).toMatchObject({ code: 1, json: { sound: false }, bytes: files["compound.yaml"] ?? null })
+    expect(out.json.error).toContain(says)
+  })
+
+  test("terms left in contract.yaml do not stop the write, which names that file to delete", () => {
+    const out = put({ "contract.yaml": TERMS() })
+    expect(out).toMatchObject({ code: 0, json: { created: true, delete: "contract.yaml" } })
+    const r = spawnSync("python3", [CONTRACT, "check"], { cwd: out.dir, env: GIT_ENV, encoding: "utf8" })
+    expect(JSON.parse(r.stdout).error).toContain("delete contract.yaml")
+  })
+})
+
 describe("the setup prose and the script agree", () => {
   const AFG = path.join(path.dirname(SCRIPT), "..")
   const prose = (name: string) => (existsSync(path.join(AFG, "references", name)) ? readFileSync(path.join(AFG, "references", name), "utf8") : "")
