@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Decide keep / revert / inconclusive / censored / degenerate for one
 // candidate against the current best. Owns multi-objective eligibility,
-// noise-aware comparison, and the measurement-ladder next step.
+// noise-aware comparison, the measurement-ladder next step, and the spread
+// between identical runs of the unchanged baseline.
 //
 // Usage:
 //   node decide.mjs                 # JSON on stdin
 //   node decide.mjs <input.json>
+//   node decide.mjs --spread [<input.json>]
 //
 // A spec with no `objectives` and no `ladder` reproduces the legacy
 // single-primary + absolute noise_threshold rule, except that a delta
@@ -16,6 +18,14 @@
 // configures a holdout and the pair is absent, a would-be keep returns
 // `next_measurement: "holdout"` instead of keeping. When either snapshot
 // carries a `cases` object, the output lists `regressions` (report only).
+//
+// `--spread` takes { spec, baseline }, where the baseline snapshot holds one
+// sample per run of the unchanged code, and prints the spread record: how far
+// identical runs differ per required objective, the protocol that follows, and
+// the smallest gain it can see. Pass that record back as the `spread` key of
+// the decide input, with the log's `harness_validation`. A gain inside the
+// recorded spread is `inconclusive`, never a keep. Without a `spread` key the
+// decision is the one this script always made.
 
 export function median(values) {
   if (!values.length) return null
@@ -72,6 +82,12 @@ function firstNonNegativeNumber(values, fallback) {
   return fallback
 }
 
+// Drops binary floating-point residue (10.4 - 10 is 0.40000000000000036) from
+// a value a person will read.
+function tidy(value) {
+  return value == null ? null : Number(value.toPrecision(12))
+}
+
 function positiveInteger(value, fallback) {
   const n = typeof value === "number" ? value : Number(value)
   if (!Number.isInteger(n) || n < 1) return fallback
@@ -96,6 +112,13 @@ function closedResult(fields) {
     rank_score: 0,
     regressions: [],
     holdout: null,
+    evidence: {
+      spread_measured: false,
+      cleared_spread: null,
+      runs: null,
+      reference_runs: null,
+      confirmed_by: null,
+    },
     ...fields,
   }
 }
@@ -189,12 +212,12 @@ function normalizeSpec(spec) {
   }
 }
 
-function comparisonDefaults(spec) {
+function comparisonDefaults(spec, protocolMethod) {
   const stability = spec.stability ?? spec.measurement?.stability ?? {}
   const comparison = spec.comparison ?? stability.comparison ?? {}
   const usesJudge = spec.primary?.type === "judge" || spec.judge != null
   return {
-    method: comparison.method ?? "absolute",
+    method: comparison.method ?? protocolMethod ?? "absolute",
     noise_threshold: firstNonNegativeNumber(
       [comparison.noise_threshold, spec.noise_threshold, stability.noise_threshold],
       0.02,
@@ -205,6 +228,65 @@ function comparisonDefaults(spec) {
       usesJudge ? 0.3 : null,
     ),
   }
+}
+
+function ladderCounts(spec) {
+  const ladder = spec.ladder ?? {}
+  const exploratoryPairs = positiveInteger(ladder.exploratory_pairs, 1)
+  const confirmationRepeats = positiveInteger(ladder.confirmation_repeats ?? spec.repeat_count, 5)
+  return {
+    exploratoryPairs,
+    confirmationRepeats: Math.max(confirmationRepeats, exploratoryPairs),
+  }
+}
+
+// The measurement protocol in force. A spec that sets a mode is read as
+// written. An unset mode takes the protocol recorded with the baseline spread.
+// When that record is being built, an unset mode becomes three paired runs if
+// identical runs differed and one run if they agreed. The paired comparison
+// cannot see a gain from a zero reference, so it is not the default there.
+// Returns null when nothing has decided the protocol yet.
+function resolveProtocol(spec, { recorded, reproducible, zeroBaseline } = {}) {
+  const method = spec.comparison?.method
+  const mode = spec.stability_mode ?? (spec.ladder?.enabled ? "ladder" : null)
+  if (mode) {
+    let repeatCount = 1
+    if (mode === "ladder") repeatCount = ladderCounts(spec).confirmationRepeats
+    else if (mode !== "stable") repeatCount = positiveInteger(spec.repeat_count, 5)
+    return { mode, repeat_count: repeatCount, method: method ?? "absolute", source: "spec" }
+  }
+  if (recorded?.mode) {
+    return {
+      mode: recorded.mode,
+      repeat_count: positiveInteger(recorded.repeat_count, 1),
+      method: method ?? recorded.method ?? "absolute",
+      source: recorded.source ?? "default",
+    }
+  }
+  if (reproducible === false) {
+    return {
+      mode: "repeat",
+      repeat_count: positiveInteger(spec.repeat_count, 3),
+      method: method ?? (zeroBaseline ? "absolute" : "paired"),
+      source: "default",
+    }
+  }
+  if (reproducible === true) {
+    return { mode: "stable", repeat_count: 1, method: method ?? "absolute", source: "default" }
+  }
+  return null
+}
+
+// The gain one objective must exceed under the configured comparison, in the
+// metric's own units. Null when a relative comparison has a zero reference.
+function configuredThreshold(comparison, type, baselineValue) {
+  const judgeFloor = type === "judge" ? comparison.minimum_improvement : null
+  if (comparison.method !== "relative" && comparison.method !== "paired") {
+    return judgeFloor ?? comparison.noise_threshold
+  }
+  const denom = Math.abs(baselineValue)
+  if (!(denom > 0)) return null
+  return Math.max(comparison.relative_threshold * denom, judgeFloor ?? 0)
 }
 
 function requiredObjectives(spec) {
@@ -244,6 +326,7 @@ export function compareObjective({
   type,
   comparison,
   maxRegression,
+  spread,
 }) {
   const delta = signedDelta(baselineValue, candidateValue, direction)
   const denom = Math.abs(baselineValue)
@@ -295,6 +378,12 @@ export function compareObjective({
     verdict = "inconclusive"
   }
 
+  // Identical runs of the unchanged baseline differed by `spread`, so a gain
+  // no larger than that is not evidence. Regressions are judged as before.
+  const measuredSpread = finiteNumber(spread)
+  const clearedSpread = measuredSpread == null ? null : delta > measuredSpread
+  if (verdict === "improved" && clearedSpread === false) verdict = "inconclusive"
+
   let violated = verdict === "regressed"
   if (maxRegression && verdict !== "improved") {
     const rawBound = Number(maxRegression.value)
@@ -305,7 +394,8 @@ export function compareObjective({
     }
   }
 
-  return { verdict, delta, relative, violated }
+  if (measuredSpread == null) return { verdict, delta, relative, violated }
+  return { verdict, delta, relative, violated, spread: measuredSpread, cleared_spread: clearedSpread }
 }
 
 function evaluateGates(spec, candidate) {
@@ -364,6 +454,7 @@ function compareRequired({
   candidate,
   ladderEnabled,
   confirmationRepeats,
+  spreads,
 }) {
   const comparisons = {}
   const improved = []
@@ -400,6 +491,7 @@ function compareRequired({
       type: objective.type,
       comparison,
       maxRegression: objective.max_regression,
+      spread: spreads[objective.name],
     })
     comparisons[objective.name] = result
     if (result.verdict === "improved") improved.push({ name: objective.name, ...result })
@@ -412,7 +504,7 @@ function compareRequired({
 // The held-out pair is scored with the same gates, objectives, and thresholds
 // as the selection pair. It confirms a keep; it never selects. A holdout that
 // does not improve an objective the selection improved withholds the keep.
-function confirmHoldout({ spec, holdout, required, comparison, aggregation, selectionImproved }) {
+function confirmHoldout({ spec, holdout, required, comparison, aggregation, selectionImproved, spreads }) {
   const gateFailures = evaluateGates(spec, holdout.candidate)
   if (gateFailures.length) {
     return {
@@ -432,6 +524,7 @@ function confirmHoldout({ spec, holdout, required, comparison, aggregation, sele
     candidate: holdout.candidate ?? {},
     ladderEnabled: false,
     confirmationRepeats: 1,
+    spreads,
   })
   const summary = {
     comparisons: compared.comparisons,
@@ -479,6 +572,99 @@ function rankScore(primaryComparison, improved) {
   return Math.max(...improved.map((item) => item.relative ?? 0))
 }
 
+// How far identical runs of the unchanged baseline differ, and what follows
+// from it. The baseline snapshot holds one sample per run. A judge primary is
+// never treated as reproducible; a hard target is reproducible only when every
+// required objective returned the same value on every run.
+export function spreadRecord(input) {
+  const spec = normalizeSpec(input.spec ?? {})
+  const baseline = input.baseline ?? {}
+  const primary = spec.primary ?? {}
+  const aggregation = spec.aggregation ?? "median"
+  const measured = requiredObjectives(spec).map((objective) => {
+    const bundle = metricBundle(baseline, objective.name, aggregation, objective.type)
+    const samples = bundle?.samples ?? []
+    return {
+      name: objective.name,
+      type: objective.type,
+      value: bundle?.aggregate ?? null,
+      runs: samples.length || (bundle?.aggregate != null ? 1 : 0),
+      spread: samples.length >= 2 ? tidy(Math.max(...samples) - Math.min(...samples)) : null,
+    }
+  })
+  const runs = measured.length ? Math.min(...measured.map((item) => item.runs)) : 0
+  const differed = measured.some((item) => item.spread > 0)
+  let reproducible = null
+  if (primary.type === "judge" || differed) reproducible = false
+  else if (runs >= 2) reproducible = true
+
+  const protocol = primary.name
+    ? resolveProtocol(spec, { reproducible, zeroBaseline: measured.some((item) => item.value === 0) })
+    : null
+  const baselineRunsRequired = Math.max(2, protocol?.repeat_count ?? 1)
+  const comparison = comparisonDefaults(spec, protocol?.method)
+  const objectives = {}
+  for (const item of measured) {
+    const threshold =
+      item.value == null ? null : tidy(configuredThreshold(comparison, item.type, item.value))
+    objectives[item.name] = {
+      runs: item.runs,
+      spread: item.spread,
+      threshold,
+      smallest_visible_gain:
+        item.spread == null || threshold == null ? null : Math.max(item.spread, threshold),
+    }
+  }
+
+  const missing = measured.filter((item) => item.runs === 0).map((item) => item.name)
+  let reason = null
+  if (!primary.name) reason = "missing primary metric"
+  else if (missing.length) reason = `missing required metric: ${missing.join(", ")}`
+  else if (runs < baselineRunsRequired) {
+    reason = `the baseline has ${runs} of ${baselineRunsRequired} runs this protocol needs`
+  }
+
+  return {
+    runs,
+    reproducible,
+    complete: reason == null,
+    baseline_runs_required: baselineRunsRequired,
+    protocol,
+    objectives,
+    reason,
+  }
+}
+
+function recordedSpreads(record, required) {
+  const spreads = {}
+  for (const objective of required) {
+    const spread = finiteNumber(record?.objectives?.[objective.name]?.spread)
+    if (spread != null) spreads[objective.name] = spread
+  }
+  return spreads
+}
+
+function runCount(bundles, required, snapshot) {
+  return Math.min(
+    ...required.map((objective) => {
+      const fromSamples = bundles[objective.name]?.samples?.length
+      if (Number.isInteger(fromSamples) && fromSamples > 0) return fromSamples
+      return positiveInteger(snapshot.sample_count, 1)
+    }),
+  )
+}
+
+// Who vouches for a gain: a measurement, a judge whose scores were checked
+// against the person's own labels, or a judge nobody checked.
+function confirmedBy(improved, required, calibration) {
+  if (!improved.length) return null
+  const judged = improved.some(
+    (item) => required.find((objective) => objective.name === item.name)?.type === "judge",
+  )
+  if (!judged) return "measurement"
+  return calibration === "passed" ? "judge_checked_against_user_labels" : "unvalidated_judge"
+}
+
 export function decide(input) {
   const spec = normalizeSpec(input.spec ?? {})
   const baseline = input.baseline ?? {}
@@ -487,21 +673,28 @@ export function decide(input) {
   if (!primary.name) {
     return closedResult({ decision: "error", reason: "missing primary metric" })
   }
-  const comparison = comparisonDefaults(spec)
+  const record = input.spread && typeof input.spread === "object" ? input.spread : null
+  const protocol = resolveProtocol(spec, { recorded: record?.protocol })
+  const comparison = comparisonDefaults(spec, protocol?.method)
   const required = requiredObjectives(spec)
+  const spreads = recordedSpreads(record, required)
+  const spreadMeasured = Object.keys(spreads).length > 0
   const ladder = spec.ladder ?? {}
   const ladderEnabled = Boolean(ladder.enabled || spec.stability_mode === "ladder")
-  const exploratoryPairs = positiveInteger(ladder.exploratory_pairs, 1)
-  let confirmationRepeats = positiveInteger(ladder.confirmation_repeats ?? spec.repeat_count, 5)
-  if (confirmationRepeats < exploratoryPairs) confirmationRepeats = exploratoryPairs
+  const { exploratoryPairs, confirmationRepeats } = ladderCounts(spec)
+  const closed = (fields) => {
+    const result = closedResult(fields)
+    if (spreadMeasured) Object.assign(result.evidence, { spread_measured: true, cleared_spread: false })
+    return result
+  }
 
   if (candidate.smoke_passed === false) {
-    return closedResult({ decision: "degenerate", reason: "smoke test failed" })
+    return closed({ decision: "degenerate", reason: "smoke test failed" })
   }
 
   const gateFailures = evaluateGates(spec, candidate)
   if (gateFailures.length) {
-    return closedResult({
+    return closed({
       decision: "degenerate",
       violated_objectives: gateFailures,
       reason: `degenerate gate failed: ${gateFailures.join(", ")}`,
@@ -517,12 +710,13 @@ export function decide(input) {
     candidate,
     ladderEnabled,
     confirmationRepeats,
+    spreads,
   })
   const { comparisons, improved, violated, missing, incompleteBaselines, candidateBundles, baselineBundles } =
     compared
 
   if (missing.length) {
-    return closedResult({
+    return closed({
       decision: "error",
       comparisons,
       reason: `missing required metric: ${missing.join(", ")}`,
@@ -531,7 +725,7 @@ export function decide(input) {
 
   if (incompleteBaselines.length) {
     // Ladder next steps collect candidate samples; they cannot repair the baseline.
-    return closedResult({
+    return closed({
       decision: "error",
       comparisons,
       reason: `insufficient paired baseline samples: ${incompleteBaselines.join(", ")}`,
@@ -548,13 +742,7 @@ export function decide(input) {
   const stillContending = required.some(
     (objective) => comparisons[objective.name]?.verdict === "inconclusive",
   )
-  const sampleCount = Math.min(
-    ...required.map((objective) => {
-      const fromSamples = candidateBundles[objective.name]?.samples?.length
-      if (Number.isInteger(fromSamples) && fromSamples > 0) return fromSamples
-      return positiveInteger(candidate.sample_count, 1)
-    }),
-  )
+  const sampleCount = runCount(candidateBundles, required, candidate)
 
   if (
     !eligible &&
@@ -569,7 +757,7 @@ export function decide(input) {
       enabled: ladderEnabled,
     })
   ) {
-    return closedResult({
+    return closed({
       decision: "censored",
       improved_objectives: improvedNames,
       violated_objectives: violated,
@@ -609,13 +797,29 @@ export function decide(input) {
     }
   }
 
+  const insideSpread = required
+    .map((objective) => objective.name)
+    .filter((name) => {
+      const result = comparisons[name]
+      return result?.verdict === "inconclusive" && result.cleared_spread === false && result.delta > 0
+    })
+
   let reason = "no required objective improved"
   if (eligible) {
     reason = `improved ${improvedNames.join(", ")} without violating other required objectives`
   } else if (decision === "inconclusive") {
-    reason = "delta inside the comparison threshold"
+    reason = insideSpread.length
+      ? `gain inside the measured spread between identical runs: ${insideSpread.join(", ")}`
+      : "delta inside the comparison threshold"
   } else if (violated.length) {
     reason = `violated ${violated.join(", ")}`
+  }
+
+  // Once a spread is recorded, a repeat protocol keeps only on its full count.
+  if (record && protocol?.mode === "repeat" && decision === "keep" && sampleCount < protocol.repeat_count) {
+    decision = "promising"
+    nextMeasurement = "confirm"
+    reason = `would keep on ${sampleCount} of ${protocol.repeat_count} runs; measure the rest before keeping`
   }
 
   // A holdout is scored only once the selection comparison would keep.
@@ -634,6 +838,7 @@ export function decide(input) {
         comparison,
         aggregation,
         selectionImproved: improvedNames,
+        spreads,
       })
       if (!holdout.agrees) {
         decision = holdout.decision
@@ -655,6 +860,17 @@ export function decide(input) {
     rank_score: rankScore(primaryComparison, improved),
     regressions: regressions(baseline, candidate),
     holdout,
+    evidence: {
+      spread_measured: spreadMeasured,
+      cleared_spread: spreadMeasured
+        ? improved.length > 0 &&
+          improved.every((item) => item.cleared_spread === true) &&
+          (holdout == null || holdout.agrees)
+        : null,
+      runs: sampleCount,
+      reference_runs: runCount(baselineBundles, required, baseline),
+      confirmed_by: confirmedBy(improved, required, input.harness_validation?.calibration),
+    },
     reason,
   }
 }
@@ -666,9 +882,11 @@ function isCli(argv = process.argv) {
 
 async function runCli(argv = process.argv, io = process) {
   const { readFileSync } = await import("node:fs")
-  const source = argv[2] && argv[2] !== "-" ? argv[2] : 0
-  const input = JSON.parse(readFileSync(source, "utf8"))
-  io.stdout.write(`${JSON.stringify(decide(input), null, 2)}\n`)
+  const args = argv.slice(2)
+  const spread = args[0] === "--spread"
+  const file = spread ? args[1] : args[0]
+  const input = JSON.parse(readFileSync(file && file !== "-" ? file : 0, "utf8"))
+  io.stdout.write(`${JSON.stringify(spread ? spreadRecord(input) : decide(input), null, 2)}\n`)
 }
 
 if (isCli()) {
