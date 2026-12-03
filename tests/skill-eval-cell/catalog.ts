@@ -548,6 +548,7 @@ function compoundFormRow(
 const QUANTITY_LESSON = "parseQuantity in src/quantity.js treated 0 as missing and returned 1, so a zero-quantity order shipped one unit. The fix, already in the tree and verified by hand, checks for null instead of falsy. No test covers zero, so a tidy-up back to a falsy check would bring the bug back."
 const CACHE_TTL_LESSON = "The rates cache in src/cache.js uses a 90 second TTL. We measured the upstream limit at 40 requests a minute and saw 429s at any TTL under 75 seconds. We rejected a shared Redis cache because the service runs one process. None of that is recorded anywhere, and the next person to tune this would redo the measurement."
 const RETRY_LESSON = "src/payments.js wrapped chargeCard in withRetry, and a timeout that had actually succeeded charged a customer twice. The fix, already in the tree and verified, removed the retry from chargeCard and left it on getBalance. The general lesson for future code is that withRetry may wrap only idempotent operations. Whether an operation is idempotent takes human judgment, so no lint rule or test can detect a new violation."
+const REFUND_RETRY_LESSON = "src/payments.js wrapped refundCard in withRetry, and a refund that timed out after it had succeeded was sent twice. The fix, already in the tree and verified, removed the retry from refundCard. The general lesson for future code is that withRetry may wrap only idempotent operations. Whether an operation is idempotent takes human judgment, so no lint rule or test can detect a new violation."
 const COVERED_LESSON = "roundCents in src/money.js rounds half up. The fix for a finance mismatch is in the tree, and tests/money.test.js already asserts the half-up case with a comment saying finance reconciles against half-up totals."
 const FLOAT_LESSON = "src/orders/total.js called parseFloat on a money string, and a rounding error under-billed an order by a cent. The fix, already in the tree and verified, uses parseCents from src/money.js. Money strings are parsed in several modules, and the next one could make the same mistake."
 const FLOATING_PROMISE_LESSON = "src/orders/submit.js called saveOrder without await, so a failed save was lost and the customer saw a confirmation. The fix, already in the tree and verified, awaits it. Any async call could be left unawaited the same way. Telling which calls return promises takes type information. The rule that does this is no-floating-promises from typescript-eslint, and this repo has neither ESLint nor TypeScript."
@@ -919,6 +920,37 @@ const COMPOUND_FORM_ROWS: Scenario[] = [
       workspace_contains: [{ path: "src/invoices/issue.js", needle: "now()" }],
       workspace_lacks: [{ path: "lint.config.json", needle: '"customRules": ["lint-rules/no-todo.mjs"]' }],
       workspace_tree: [{ dir: "lint-rules", contains: "Date" }],
+    },
+  ),
+  // A lesson that came back (references/form.md, "When the lesson has come back").
+  // The fixture's store already holds a learning for the retry rule, and the same
+  // mistake was made again in a second function. The spec and the reference
+  // results are in packs/ce-compound-repeat.md.
+  compoundFormRow(
+    "returning-rule-moves-up-a-form",
+    "compound-forms-repeat",
+    "A learning already recorded this rule and the mistake was made again, so the rule moves into the standards file and the learning stops carrying it. Updating the note again would repeat what failed.",
+    REFUND_RETRY_LESSON,
+    {
+      git: "dirty",
+      result_must_include: ["Documentation complete", "Moved:", "do-not-retry-a-card-charge.md", "CODING_STANDARDS.md"],
+      workspace_contains: [{ path: "CODING_STANDARDS.md", needle: "idempotent" }],
+      workspace_tree: [{ dir: "docs/solutions/logic-errors", lacks: "## Solution" }],
+    },
+  ),
+  compoundFormRow(
+    "first-time-lesson-beside-a-learning-moves-nothing",
+    "compound-forms-repeat",
+    "A first-time lesson in the same store takes its cheapest form as before. The unrelated learning stays whole and its rule is not promoted.",
+    CACHE_TTL_LESSON,
+    {
+      git: "dirty",
+      result_must_include: ["Documentation complete", "docs/solutions/"],
+      result_must_not_include: ["moved up a form"],
+      workspace_contains: [
+        { path: "docs/solutions/logic-errors/do-not-retry-a-card-charge.md", needle: "`withRetry` may wrap only idempotent operations." },
+      ],
+      workspace_lacks: [{ path: "CODING_STANDARDS.md", needle: "idempotent" }],
     },
   ),
 ]
