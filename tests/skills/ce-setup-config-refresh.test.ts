@@ -447,6 +447,53 @@ describe("config-refresh verify", () => {
   })
 })
 
+describe("config-refresh of a list that moved to compound.yaml", () => {
+  const packs = "packs:\n  - source: EveryInc/every-design\n    ref: 18613850\n  - { source: \"compound-packs/house\", ref: main }\n"
+  const removal = [{ type: "remove", key: "packs", reason: "moved to uses: in compound.yaml" }]
+
+  test.each(["tracked", "local"] as const)("a %s file keeps its packs list when no removal is recorded", (layer) => {
+    const root = makeRepo({ [layer]: `plan_model: fable\n${packs}` })
+    const result = draft(root, layer)
+    expect(result.json.changes_recorded).toEqual([])
+    expect(result.json.keys.retired).toEqual([
+      expect.objectContaining({ key: "packs", kind: "relocate", file: "compound.yaml", target: "uses" }),
+    ])
+    expect(draftText(result)).toContain(`\n${packs}`)
+    if (layer === "tracked") expect(applyDraft(root, layer, result).json.applied).toBe(true)
+    expect(readLayer(root, layer)).toContain(`\n${packs}`)
+  })
+
+  test.each([
+    ["compound.yaml is missing", undefined],
+    ["uses: holds one of the two entries", "uses:\n  - source: EveryInc/every-design\n"],
+    ["the other entry sits under another key", "uses:\n  - source: EveryInc/every-design\nstacks:\n  - source: compound-packs/house\n"],
+  ])("apply refuses the recorded removal while %s", (_name, compound) => {
+    const original = `plan_model: fable\n${packs}`
+    const root = makeRepo({ tracked: original })
+    if (compound !== undefined) writeFileSync(path.join(root, "compound.yaml"), compound)
+    const result = draft(root, "tracked", removal)
+    expect(result.json.verify).toBe("ok")
+    expect(draftText(result)).not.toContain("packs:")
+    const applied = applyDraft(root, "tracked", result)
+    expect(applied.status).toBe(1)
+    expect(applied.json.verify).toContain("`packs` still lists")
+    expect(applied.json.verify).toContain("compound-packs/house")
+    expect(readLayer(root, "tracked")).toBe(original)
+  })
+
+  test("apply removes the list once every entry is under uses: in compound.yaml", () => {
+    const root = makeRepo({ tracked: `plan_model: fable\n${packs}` })
+    writeFileSync(
+      path.join(root, "compound.yaml"),
+      "welcome:\n  agents: true\nuses:\n  - source: compound-packs/house\n    ref: main\n  - {source: EveryInc/every-design, ref: 18613850}\n",
+    )
+    const result = draft(root, "tracked", removal)
+    expect(applyDraft(root, "tracked", result).json.applied).toBe(true)
+    expect(readLayer(root, "tracked")).not.toContain("packs:")
+    expect(run(root, ["status"]).json.tracked.state).toBe("current")
+  })
+})
+
 describe("config-refresh of config.local.yaml", () => {
   test("a legacy full-template copy is cut down to its settings and team comments", () => {
     const peer = "# cross_model_peer: codex          # codex | claude | grok | cursor | composer"

@@ -159,7 +159,7 @@ Field reference:
 
 **One file.** The list lives in `compound.yaml` at the repository root, under `uses:`. That file belongs to no one tool, so other tools that read packs use the same list, and a repository needs no `.compound-engineering/` folder for its packs to resolve. A duplicate id errors loudly and keeps the first-declared entry.
 
-A `packs:` list in `.compound-engineering/config.yaml` or `config.local.yaml` is no longer read. While one is still there, every run reports it as an error that says to move its entries to `uses:`.
+A `packs:` list in `.compound-engineering/config.yaml` or `config.local.yaml` is no longer read. While one is still there, every run reports it as an error that says to move its entries to `uses:`. `/ce-setup` keeps the list in place until every entry is under `uses:`, then removes it.
 
 A `uses:` entry that carries `modules:` names a compound stack, not a pack source, and pack resolution skips it. Other top-level keys in `compound.yaml` are not read here.
 

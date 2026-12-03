@@ -1077,6 +1077,29 @@ describe("ce-setup check-health Compound Packs section", () => {
     }
   })
 
+  test("a packs: list left in config.yaml is reported with where its entries go", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    try {
+      await initGitRepo(root)
+      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+      await writeFile(
+        path.join(root, ".compound-engineering", "config.yaml"),
+        CURRENT_VERSION_LINE + "packs:\n  - source: packs/house-rules\n",
+      )
+
+      const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain("Retired config key 'packs' in config.yaml — No longer read")
+      expect(result.stdout).toContain("uses: in compound.yaml at the repository root")
+      expect(result.stdout).toContain("Pack config error: .compound-engineering/config.yaml: `packs:` is no longer read")
+      expect(result.stdout).not.toContain("pack house-rules")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("skips quietly when no packs are configured", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
     try {
