@@ -203,7 +203,7 @@ rails-domain-package/
 └── .claude-plugin/plugin.json
 ```
 
-The resolver enumerates **only** directories holding `.md` files with `title` + `applies_when` frontmatter — `skills/`, `docs/`, `resources/`, and `README.md` are invisible to it, so nothing collides. The `uses:` entry ingests the knowledge; a normal plugin install registers the skills. Skills cannot ride in through `packs:` — making a skill invocable is the harness's plugin machinery, which CE cannot drive at runtime.
+The resolver enumerates **only** directories holding `.md` files with `title` + `applies_when` frontmatter — `skills/`, `docs/`, `resources/`, and `README.md` are invisible to it, so nothing collides. The `uses:` entry ingests the knowledge; a normal plugin install registers the skills. Skills cannot ride in through `uses:` — making a skill invocable is the harness's plugin machinery, which CE cannot drive at runtime.
 
 ## Big data in packs
 

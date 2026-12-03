@@ -60,7 +60,7 @@ Rails controllers own routes and props. A page gets its data through `render ine
 
 What planning does with it:
 
-- **No `packs` key in either config file** — nothing changes; `ce-plan` and `ce-brainstorm` behave exactly as before.
+- **No `uses:` key in `compound.yaml`** — nothing changes; `ce-plan` and `ce-brainstorm` behave exactly as before.
 - **Packs resolve but no file matches the work** — planning proceeds unchanged and the plan does not mention packs.
 - **A file's `applies_when` (or title/tags) matches** — `ce-plan`'s learnings research reads it and every requirement, decision, constraint, or risk it shapes carries a citation: `(pack: rails, <path inside the pack>)`. `ce-brainstorm`'s grounding scout quotes matching files into its dossier and the Product Contract cites them the same way. The marker is reserved for packs, so a reader can tell a pack rule from a `docs/solutions/` learning.
 - **A pack file without frontmatter or without `applies_when`** — skipped; `ce-plan` warns once naming the file. The pack's top-level `README.md` is its description, never a rule whatever its frontmatter, and is neither published nor warned about.
