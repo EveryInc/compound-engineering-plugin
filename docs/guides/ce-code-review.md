@@ -18,7 +18,7 @@ Collected review agents and validators are released before the next batch or han
 
 ---
 
-If the repo declares [Compound Packs](./packs.md) in its `packs` config, the institutional-learnings pass also searches the resolved pack roots, and a diff that violates a matching pack rule is flagged with a `(pack: <id>, <path within the pack>)` citation. That pass runs on the full spine. A diff the depth gate sends down the lite or focused path is checked in context against the pack rules whose `applies_when` fits it, and its receipt names the rule files matched.
+If the repo declares [Compound Packs](./packs.md) under `uses:` in its root `compound.yaml`, the institutional-learnings pass also searches the resolved pack roots, and a diff that violates a matching pack rule is flagged with a `(pack: <id>, <path within the pack>)` citation. That pass runs on the full spine. A diff the depth gate sends down the lite or focused path is checked in context against the pack rules whose `applies_when` fits it, and its receipt names the rule files matched.
 
 ## TL;DR
 

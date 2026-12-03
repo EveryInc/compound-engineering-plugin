@@ -1062,8 +1062,8 @@ describe("ce-setup check-health Compound Packs section", () => {
       await mkdir(path.join(root, "packs", "house-rules"), { recursive: true })
       await writeFile(path.join(root, "packs", "house-rules", "rule.md"), knowledgeFile("House rule"))
       await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        "packs:\n  - source: packs/house-rules\n  - source: packs/missing\n",
+        path.join(root, "compound.yaml"),
+        "uses:\n  - source: packs/house-rules\n  - source: packs/missing\n",
       )
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
@@ -1073,6 +1073,29 @@ describe("ce-setup check-health Compound Packs section", () => {
       expect(result.stdout).toContain("pack house-rules")
       expect(result.stdout).toContain("Pack config error:")
       expect(result.stdout).toContain("project issue(s) found")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a packs: list left in config.yaml is reported with where its entries go", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    try {
+      await initGitRepo(root)
+      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+      await writeFile(
+        path.join(root, ".compound-engineering", "config.yaml"),
+        CURRENT_VERSION_LINE + "packs:\n  - source: packs/house-rules\n",
+      )
+
+      const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain("Retired config key 'packs' in config.yaml — No longer read")
+      expect(result.stdout).toContain("uses: in compound.yaml at the repository root")
+      expect(result.stdout).toContain("Pack config error: .compound-engineering/config.yaml: `packs:` is no longer read")
+      expect(result.stdout).not.toContain("pack house-rules")
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -1112,10 +1135,8 @@ describe("ce-setup check-health Compound Packs section", () => {
       await writeFile(path.join(pack, "research", "obs-001.md"), knowledgeFile("Observation 1"))
       await writeFile(path.join(pack, "research", "obs-002.md"), knowledgeFile("Observation 2"))
       await writeFile(path.join(pack, "research", "observations", "obs-003.md"), knowledgeFile("Two levels down"))
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        CURRENT_VERSION_LINE + "packs:\n  - source: packs/house-rules\n",
-      )
+      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: packs/house-rules\n")
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
 
@@ -1142,14 +1163,14 @@ describe("ce-setup check-health Compound Packs section", () => {
       await mkdir(path.join(pack, "research"), { recursive: true })
       await writeFile(path.join(pack, "README.md"), "# House rules\n\nSee research/.\n")
       await writeFile(path.join(pack, "research", "adr-001.md"), knowledgeFile("Decision 1"))
-      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), "packs:\n  - source: compound-packs\n")
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: compound-packs\n")
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain("publishes no packs")
       expect(result.stdout).toContain(
-        "  🟡  config.yaml:2: pack `house-rules` has 1 rule-shaped file(s) under `research/` that discovery never reads",
+        "  🟡  compound.yaml:2: pack `house-rules` has 1 rule-shaped file(s) under `research/` that discovery never reads",
       )
       expect(result.stdout).not.toContain("Pack config error:")
     } finally {
@@ -1212,8 +1233,8 @@ describe("ce-setup check-health pack drift note", () => {
       await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
       await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
       await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        `packs:\n  - source: file://${upstream}\n    ref: ${branch}\n`,
+        path.join(root, "compound.yaml"),
+        `uses:\n  - source: file://${upstream}\n    ref: ${branch}\n`,
       )
 
       const run = () => runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin", { CE_PACKS_CACHE_ROOT: cache })
@@ -1258,8 +1279,8 @@ describe("ce-setup check-health pack drift note", () => {
       await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
       await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
       await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        `packs:\n  - source: file://${upstream}\n    ref: v1\n`,
+        path.join(root, "compound.yaml"),
+        `uses:\n  - source: file://${upstream}\n    ref: v1\n`,
       )
 
       const run = () => runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin", { CE_PACKS_CACHE_ROOT: cache })
