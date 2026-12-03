@@ -134,6 +134,7 @@ Considered and not built:
   3. Apply the floor (KTD6) where a verdict becomes `improved`, for the selection pair and the holdout pair, and return `spread` and `cleared_spread` on each objective comparison.
   4. Under a repeat protocol with a recorded spread, answer a would-be keep on too few candidate runs with `promising` and a request for more runs (R6).
   5. Return an `evidence` object on every decision: whether a spread was recorded, whether the gain cleared it, candidate and reference run counts, and `confirmed_by` (KTD7).
+  6. Added after code review: compare the gain and the spread with float residue removed from both, so a gain equal to the spread is never kept (R5); and answer a spread record that is not complete with `error` and its reason, because such a record holds no spread for some required objective. A payload with no record is still R7.
 - **Execution note:** write the failing tests for AE4 and AE6 first; AE6 guards every existing test in the file.
 - **Patterns to follow:** `comparisonDefaults` and `normalizeSpec` for reading nested and flattened specs; the ladder block in `decide` for `promising` plus `next_measurement`; the CLI probe at the bottom of the file.
 - **Test scenarios:**
