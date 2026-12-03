@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
@@ -467,8 +467,8 @@ const record = () => {
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
   }
   const write = (p: string, text: string) => {
-    mkdirSync(path.dirname(path.join(dir, p)), { recursive: true })
-    writeFileSync(path.join(dir, p), text)
+    mkdirSync(path.dirname(path.resolve(dir, p)), { recursive: true })
+    writeFileSync(path.resolve(dir, p), text)
   }
   git("init", "-q", "-b", "main")
   git("config", "commit.gpgsign", "false")
@@ -605,5 +605,88 @@ describe("receipts", () => {
     expect(r.code).toBe(1)
     expect(r.json.sound).toBe(false)
     expect(r.json.error).toMatch(error)
+  })
+})
+
+// What the owner said somewhere git does not hold: the run saves the text it read, and quotes from that copy.
+const CHAT = "maintainer, 2026-05-20:\nDesign changes need my sign-off\nbefore any code is written. Ask me first.\n"
+const SIGNOFF = "Design changes need my sign-off before any code is written."
+const SAVED = ".context/saved/chat.txt"
+const heard = (more: object = {}) => said(SIGNOFF, { source: SAVED, where: "team chat, design channel", when: "2026-05-20", ...more })
+const design = (more: object = {}) => term({ term: "work.design", says: "the owner looks at every design change", receipts: [heard()], ...more })
+
+describe("private quotes", () => {
+  test.each([
+    ["the receipts file", "draft.receipts.json", SAVED, "draft.receipts.json", SAVED],
+    ["the saved source", DRAFT, "saved/chat.txt", "saved/chat.txt", DRAFT],
+  ])("a private quote is refused where git could track %s", (_n, file, saved, named, unnamed) => {
+    const r = record()
+    r.write(saved, CHAT)
+    const out = verify(r, draft([design({ receipts: [heard({ source: saved })] })]), [], file)
+    expect(out.code).toBe(1)
+    expect(out.json.problems).toEqual([{ term: "work.design", problem: "private-quote-exposed", detail: expect.stringContaining(named) }])
+    expect(out.json.problems[0].detail).not.toContain(unnamed)
+  })
+
+  test.each([
+    ["against", { receipts: [said(PROOF)], against: [heard()] }],
+    ["context", { receipts: [said(PROOF)], context: [heard({ who: "passerby" })] }],
+  ] as [string, object][])("a private quote under %s is held to the same rule", (_n, more) => {
+    const r = record()
+    r.write(SAVED, CHAT)
+    const out = verify(r, draft([design({ status: "contested", differs: "design changes land without a look", ...more })]), [], "draft.receipts.json")
+    expect(out.code).toBe(1)
+    expect(out.json.problems.map((p: any) => p.problem)).toEqual(["private-quote-exposed"])
+  })
+
+  test("in a folder git ignores, a quote from a saved copy is sound and marked private", () => {
+    const r = record()
+    r.write(SAVED, CHAT)
+    const out = verify(r, draft([design(), term()]))
+    expect(out.code).toBe(0)
+    expect(out.json.found).toEqual([
+      { term: "work.design", under: "receipts", source: SAVED, line: 2, private: true },
+      { term: "work.bugs.must.proof", under: "receipts", source: "AGENTS.md", line: 3, private: false },
+    ])
+  })
+
+  test("outside the work tree nothing can be tracked", () => {
+    const r = record()
+    const away = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-record-away-")))
+    records.push(away)
+    writeFileSync(path.join(away, "chat.txt"), CHAT)
+    const out = verify(r, draft([design({ receipts: [heard({ source: path.join(away, "chat.txt") })] })]), [], path.join(away, "draft.receipts.json"))
+    expect(out.json).toMatchObject({ sound: true, found: [{ private: true }] })
+  })
+
+  test("the shareable copy keeps each private quote's pointer, speaker and date, and none of its words", () => {
+    const r = record()
+    r.write(SAVED, CHAT)
+    r.write(".context/saved/pr-41.txt", "maintainer, 2026-06-01, review of pull request 41:\nI close refactors that arrive without an issue.\n")
+    const comment = said("I close refactors that arrive without an issue.", { source: ".context/saved/pr-41.txt", where: "pull request 41, review", when: "2026-06-01", private: false })
+    const out = verify(r, draft([
+      term(),
+      design({ status: "contested", against: [heard({ quote: "Ask me first." })], context: [heard({ quote: "before any code is written", who: "passerby" })] }),
+      term({ term: "work.refactoring", says: "refused without an issue", receipts: [comment] }),
+    ]), ["--public"])
+    expect(out.code).toBe(0)
+    expect(out.json.wrote).toBe("contract.receipts.json")
+    const bytes = readFileSync(path.join(r.dir, "contract.receipts.json"), "utf8")
+    for (const words of [SIGNOFF, "sign-off", "Ask me first", "before any code", ".context/saved"]) expect(bytes).not.toContain(words)
+    const copy = JSON.parse(bytes)
+    const pointer = { where: "team chat, design channel", who: ME, when: "2026-05-20", private: true }
+    expect(copy.speakers).toEqual([ME])
+    expect(copy.terms[0].receipts).toEqual([said(PROOF)])
+    expect(copy.terms[1]).toMatchObject({ term: "work.design", says: "the owner looks at every design change", status: "contested", receipts: [pointer], against: [pointer], context: [{ ...pointer, who: "passerby" }] })
+    expect(copy.terms[2].receipts).toEqual([{ quote: comment.quote, where: comment.where, who: ME, when: "2026-06-01", private: false }])
+  })
+
+  test("no copy is written from a file that is not sound", () => {
+    const r = record()
+    r.write(SAVED, CHAT)
+    const out = verify(r, draft([design({ receipts: [heard({ quote: "Design changes never need my sign-off" })] })]), ["--public", "shared.json"])
+    expect(out.code).toBe(1)
+    expect(out.json.wrote).toBeUndefined()
+    expect(existsSync(path.join(r.dir, "shared.json"))).toBe(false)
   })
 })

@@ -10,6 +10,7 @@
   contract.py promises [--out D]     the share of promises kept, counted from GitHub
   contract.py receipts --file F      is every quote behind a drafted term in the source it cites
                 [--contract C]       and does every kind and must name of that draft have one
+                [--public [OUT]]     write the copy that is safe to share: private quotes as pointers
 
 Read from the default branch, never from a change it judges. It can only make a
 landing stricter: what it calls auto-merge still needs everything else a landing needs.
@@ -551,8 +552,28 @@ def _day(text):
         return False
 
 
+def _held(top, path):
+    """How git holds a path: tracked, ignored, loose (a commit could take it), or outside the work tree."""
+    real = os.path.realpath(path)
+    try:
+        if not top or os.path.commonpath([real, top]) != top:
+            return "outside"
+    except ValueError:
+        return "outside"
+    git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
+    if git("ls-files", "--error-unmatch") == 0:
+        return "tracked"
+    # Anything but a plain yes, a failed probe included, is a file a commit could take.
+    return "ignored" if git("check-ignore", "-q") == 0 else "loose"
+
+
 def receipts(path, contract=None):
-    """What a receipts file shows. A quote that is found is in its source; what it meant is for a reader."""
+    """(what a receipts file shows, the copy of it that is safe to share).
+
+    A quote that is found is in its source; what it meant is for a reader. A quote is private unless
+    its source is a file tracked here or it says private: false, and a private quote is refused
+    wherever a commit could take it.
+    """
     with open(path, encoding="utf-8") as f:
         try:
             doc = json.load(f)
@@ -570,11 +591,18 @@ def receipts(path, contract=None):
     if not isinstance(terms, list) or not isinstance(gaps, list) or not all(isinstance(x, dict) for x in terms + gaps):
         raise Unsound("terms and gaps are lists of entries")
     may = {x.strip().casefold() for x in speakers}
-    bad, found, sources = [], [], {}
+    bad, found, sources, held = [], [], {}, {}
     text = lambda x, key: x[key] if isinstance(x.get(key), str) and x[key].strip() else ""
+    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True)
+    top = os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n")) if p.returncode == 0 and p.stdout.strip() else ""
+
+    def hold(x):
+        if x not in held:
+            held[x] = _held(top, x)
+        return held[x]
 
     def checked(name, under, r):
-        """One quoted statement: is it whole, and is the quote in the source it cites."""
+        """One quoted statement: is it whole, is the quote in the source it cites, and what of it may be shared."""
         if not isinstance(r, dict):
             return bad.append({"term": name, "problem": "missing-field", "detail": f"{under} holds entries with quote, source, where, who, when"})
         if set(r) - {"quote", "source", "where", "who", "when", "private"}:
@@ -582,6 +610,11 @@ def receipts(path, contract=None):
         missing = [k for k in ("quote", "source", "where", "who", "when") if not text(r, k)]
         if missing:
             return bad.append({"term": name, "problem": "missing-field", "detail": f"{under}: {', '.join(missing)}"})
+        private = r["private"] is not False if "private" in r else hold(r["source"]) != "tracked"
+        if private:
+            open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in ("ignored", "outside")]
+            if open_to_git:
+                bad.append({"term": name, "problem": "private-quote-exposed", "detail": f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them"})
         if not _day(r["when"]):
             bad.append({"term": name, "problem": "bad-date", "detail": f"{r['when']!r} is not a day written YYYY-MM-DD"})
         if under != "context" and r["who"].strip().casefold() not in may:
@@ -599,9 +632,13 @@ def receipts(path, contract=None):
         line = _line(r["quote"], sources[r["source"]])
         if not line:
             return bad.append({"term": name, "problem": "quote-not-found", "detail": f"not word for word in {r['source']}"})
-        found.append({"term": name, "under": under, "source": r["source"], "line": line})
+        found.append({"term": name, "under": under, "source": r["source"], "line": line, "private": private})
+        if private:
+            return {"where": r["where"], "who": r["who"], "when": r["when"], "private": True}
+        # A path git does not hold exists on this machine alone, so it is not a pointer anyone else can follow.
+        return {k: v for k, v in r.items() if k != "source" or hold(r["source"]) == "tracked"}
 
-    seen, filled, ask = set(), [], []
+    seen, filled, ask, share = set(), [], [], []
     for t in terms:
         name = text(t, "term")
         if not name or name in seen:
@@ -616,9 +653,7 @@ def receipts(path, contract=None):
         if "answered" in t and not _day(t["answered"]):
             bad.append({"term": name, "problem": "bad-date", "detail": f"answered {t['answered']!r} is not a day written YYYY-MM-DD"})
         said = {k: t[k] if isinstance(t.get(k), list) else [] for k in ("receipts", "against", "context")}
-        for under, quotes in said.items():
-            for r in quotes:
-                checked(name, under, r)
+        share.append({**t, **{under: [checked(name, under, r) for r in quotes] for under, quotes in said.items() if under in t}})
         status = t.get("status")
         if status not in STATUSES:
             bad.append({"term": name, "problem": "unknown-status", "detail": f"one of {', '.join(STATUSES)}"})
@@ -658,8 +693,8 @@ def receipts(path, contract=None):
                 if need not in seen:
                     bad.append({"term": need, "problem": "uncovered", "detail": f"{contract} has it, and no term or gap is about it"})
     if bad:
-        return {"sound": False, "problems": bad}
-    return {"sound": True, "speakers": speakers, "filled": filled, "ask": ask, "found": found}
+        return {"sound": False, "problems": bad}, None
+    return {"sound": True, "speakers": speakers, "filled": filled, "ask": ask, "found": found}, {"receipts": 1, "speakers": speakers, "terms": share, "gaps": gaps}
 
 
 # --- GitHub, only to read --------------------------------------------------------
@@ -828,6 +863,7 @@ def main():
     p = sub.add_parser("receipts")
     p.add_argument("--file", required=True)
     p.add_argument("--contract")
+    p.add_argument("--public", nargs="?", const=RECEIPTS)
     a = ap.parse_args()
     try:
         if a.cmd == "widens":
@@ -851,7 +887,11 @@ def main():
             print(json.dumps({"wrote": a.out}))
             return 0
         if a.cmd == "receipts":
-            out = receipts(a.file, a.contract)
+            out, share = receipts(a.file, a.contract)
+            if share and a.public:
+                with open(a.public, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(share, indent=2, ensure_ascii=False) + "\n")
+                out["wrote"] = a.public
             print(json.dumps(out, indent=2))
             return 0 if out["sound"] else 1
         repo, _ = target()
