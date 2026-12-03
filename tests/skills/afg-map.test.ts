@@ -330,7 +330,8 @@ describe("starting a job on a gap", () => {
     return w.begin()
   }
   const job = (w: World, motion: string, ...more: string[]) =>
-    w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", "--origin", "internal", ...more])
+    w.run(["job", "--token", w.token, "--motion", motion, "--what", "x", "--origin", "internal",
+      "--decision", "If the gap closes we keep the change, otherwise we record what was tried", ...more])
   const jobs = (w: World) =>
     readFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), "utf8").trim().split("\n")
       .map((l) => JSON.parse(l)).filter((r) => r.event === "job")
