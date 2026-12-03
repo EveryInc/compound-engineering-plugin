@@ -335,12 +335,14 @@ def contract_of(load):
 
 
 def beside(path):
-    """A loader for `path` standing in for PATH, with OLD looked for in the same folder."""
+    """A loader for a local file read as PATH. A file of that name is taken for the repository's own, so OLD is looked
+    for in its folder. A draft under another name is read alone, whatever sits beside it."""
     def load(name):
         full = path if name == PATH else os.path.join(os.path.dirname(path), name)
-        if name != PATH and not os.path.isfile(full):
+        if name != PATH and (os.path.basename(path) != PATH or not os.path.isfile(full)):
             return None
-        with open(full, encoding="utf-8") as f:
+        # Bytes that are not UTF-8 come back as marks the reader refuses by name, as they do on the route through git.
+        with open(full, encoding="utf-8", errors="surrogateescape") as f:
             return f.read()
     return load
 
@@ -349,7 +351,7 @@ def _raw(path):
     """A file's lines, each with the line end it has, so that joining them gives back every byte.
     A byte order mark stands alone before them, so it stays with its file and not with a line taken from it."""
     with open(path, "rb") as f:
-        text = f.read().decode("utf-8")
+        text = f.read().decode("utf-8", "surrogateescape")
     mark = text[:1] if text[:1] == "\ufeff" else ""
     return [mark] * bool(mark) + text[len(mark):].splitlines(True)
 

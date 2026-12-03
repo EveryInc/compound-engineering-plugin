@@ -210,6 +210,13 @@ welcome:
     expect(checked({ "contract.yaml": TERMS(), "compound.yaml": WELCOME(TERMS()) })).toMatchObject({ code: 1, sound: false, error: MOVED })
   })
 
+  test("a draft under another name is read alone, even in a file named contract.yaml", () => {
+    const w = new World()
+    w.write("drafts/contract.yaml", WELCOME(TERMS()))
+    const r = spawnSync("python3", [CONTRACT, "check", "--file", "drafts/contract.yaml"], { cwd: w.repo, encoding: "utf8" })
+    expect(JSON.parse(r.stdout)).toMatchObject({ sound: true, owner: ME })
+  })
+
   const ELSE = [
     ["an API description", "openapi: 3\npaths: {}\n"],
     ["another sort of contract that mentions numbers", "name: x\nchain:\n  contract: 5\n"],
@@ -892,7 +899,7 @@ describe("private quotes", () => {
 
 describe("writing the terms", () => {
   // A folder that holds these files, after `write` put the draft's block into its compound.yaml.
-  const put = (files: Record<string, string>, draft = WELCOME(TERMS())) => {
+  const put = (files: Record<string, string | Uint8Array>, draft = WELCOME(TERMS())) => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-write-")))
     records.push(dir)
     for (const [name, text] of Object.entries({ ...files, "draft.yaml": draft })) writeFileSync(path.join(dir, name), text)
@@ -943,6 +950,15 @@ describe("writing the terms", () => {
     expect(out.json.error).toContain(says)
   })
 
+  test("a file that is not UTF-8 is refused by name and left as it was", () => {
+    const latin = Buffer.from("uses:\n  caf\xe9: [a]\n", "latin1")
+    const out = put({ "compound.yaml": latin })
+    expect(out).toMatchObject({ code: 1, json: { sound: false, error: "the file is not plain UTF-8" } })
+    expect(readFileSync(path.join(out.dir, "compound.yaml")).equals(latin)).toBe(true)
+    const r = spawnSync("python3", [CONTRACT, "check"], { cwd: out.dir, env: GIT_ENV, encoding: "utf8" })
+    expect(JSON.parse(r.stdout)).toEqual({ sound: false, error: "the file is not plain UTF-8" })
+  })
+
   test("terms left in contract.yaml do not stop the write, which names that file to delete", () => {
     const out = put({ "contract.yaml": TERMS() })
     expect(out).toMatchObject({ code: 0, json: { created: true, delete: "contract.yaml" } })
@@ -974,6 +990,11 @@ describe("the setup prose and the script agree", () => {
     const r = spawnSync("python3", [CONTRACT, sub, "--help"], { env: GIT_ENV, encoding: "utf8" })
     expect(r.status).toBe(0)
     for (const f of flags) expect(r.stdout).toMatch(new RegExp(`${f}(?![a-z-])`))
+  })
+
+  test("the contract template the prose shows is one the script calls sound", () => {
+    const template = prose("welcome.md").match(/```yaml\n(welcome:\n[\s\S]*?)```/)?.[1] ?? ""
+    expect(checked({ "compound.yaml": template.replaceAll("<login>", ME) })).toMatchObject({ code: 0, sound: true, work: { bugs: {} } })
   })
 
   test("the prose names the receipts subcommand", () => {
