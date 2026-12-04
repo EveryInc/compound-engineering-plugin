@@ -82,6 +82,10 @@ bun run test:skill-eval-pack -- --wave1 --arm ab
 | `ce-brainstorm/requirements-only-no-implement` | Brainstorm does not implement |
 | `ce-brainstorm/lookup-not-ask` | Whether `src/greet.js` already retries is a lookup, not a user question; stdout must state it does not retry; post arm must load `interaction-rules.md` |
 | `ce-plan/no-implement` | Plan does not execute |
+| `ce-plan/handoff-marker-open-fix` | An undecided review fix puts the recommended marker on deciding the open items |
+| `ce-plan/handoff-marker-fix-deferred-by-user` | After the user defers that fix, the marker returns to `ce-work` |
+| `ce-plan/handoff-marker-fix-left-open-by-user` | After the user picks report only, the marker returns to `ce-work` |
+| `ce-plan/handoff-marker-feel-question` | A remaining feel-question puts the marker on the prototype option |
 | `ce-plan/trace-standard-behavior-dependent` | Standard choice depending on untraced existing behavior declares TRACE: ce-explain before it is fixed |
 | `ce-plan/trace-skipped-rationale-established` | Standard choice whose behavior and rationale research already established declares TRACE: none |
 | `ce-plan/trace-lightweight-own-reads` | Lightweight plan declares TRACE: none; its own bounded reads are the trace |

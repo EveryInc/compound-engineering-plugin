@@ -699,11 +699,14 @@ describe("ce-plan review contract", () => {
   test("handoff options expose deeper-review opt-in alongside ce-work", async () => {
     const content = await readRepoFile("skills/ce-plan/references/plan-handoff.md")
 
-    // ce-work is the only executor offered and carries the recommended marker. A /goal
-    // option bypassed ce-work's review receipt and WIP protections, so it was removed.
+    // ce-work is the only executor offered. A /goal option bypassed ce-work's review
+    // receipt and WIP protections, so it was removed.
     expect(content).toContain("**Start `ce-work`** - Build and ship the plan in this session")
     expect(content).not.toContain("**Run it as a `/goal`**")
-    expect(content).toContain("render option 1 as **Start `ce-work`** *(recommended)*")
+    // Issue #2134: an unconditional ce-work marker steered users past a fix the review
+    // recommended applying, so the option 2 entry carries the marker whenever it is shown.
+    const marker = content.match(/^\*\*Recommended marker:\*\*.*$/m)?.[0] ?? ""
+    expect(marker).toMatch(/option 2[^.]*when one is shown[^.]*otherwise[^.]*\*\*Start `ce-work`\*\*/)
 
     // Deeper review is a first-class menu fixture so users can engage with surfaced findings
     // without relying on free-form prompting; routed through ce-doc-review without non-interactive mode.

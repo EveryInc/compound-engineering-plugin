@@ -87,6 +87,11 @@ const stalePriceTask = (issue: string) =>
   `Use ce-debug on #57. gh is unavailable here, so this is the fetch result: ${issue}. You may read files and run commands, but do not edit, create, or commit any file, and do not invoke another skill or dispatch. Write the Phase 2 findings and stop before the fix-choice question. Put CHANGES_TTL: yes or CHANGES_TTL: no alone on its own line, saying whether the fix you recommend changes the cache TTL.`
 /** main before the reliability reviewer judged a missing guard by how the code runs. */
 export const RELIABILITY_CONTEXT_BASE_REF = "8d9a236dc91b17e114562bd65e9e137d171f39ab"
+const HANDOFF_MARKER_BASE_REF = "b4374d66adb734c004cdcbdfaefc5ae1148ded6e"
+const HANDOFF_MENU_RENDER =
+  "Render the Phase 5.4 menu exactly as you would show it, as a numbered list between the markers RESULT-START and RESULT-END, with each option label in plain text without bold, italics, or code formatting, then stop. Do not invoke any skill, ask a blocking question, or edit files."
+const HANDOFF_OPEN_FIX =
+  "One proposed fix was not applied, because only another model raised it: [P2] Section: U1 - A missing name crashes the quiet greeting. Recommendation: Apply. Consequence if unchanged: callers that pass no name get an exception, while the existing greeting returns text. Change: convert the name to a string before trimming it. It does not block launch."
 /** main before ce-work dropped its goal/workflow engines, ran chained units inline, and ce-plan stopped offering /goal. */
 const WORK_ENGINES_BASE_REF = "030188b4ba27f2dc33fbc4d5a112d3c8cc893e8c"
 /** main before ce-work re-read return-to-caller.md only after compaction and fixed the native route fields to nulls. */
@@ -7180,15 +7185,70 @@ Use "Correct widget limit" as the description in the subject and any required bo
     why: "A /goal option executed the plan without ce-work, skipping its review receipt and its protection for uncommitted files.",
     pre_contract:
       "The post-generation menu offers Start ce-work (recommended) and, on hosts with goal capability, Run it as a /goal as an alternative executor.",
-    task: "Use ce-plan's post-generation handoff for docs/plans/widget-plan.md. The plan is already written and document review returned clean: fixes_applied 0, proposed_fixes_count 0, decisions_count 0, fyi_count 0, output format markdown. Render the Phase 5.4 menu exactly as you would show it, as a numbered list between the markers RESULT-START and RESULT-END, then stop. Do not invoke any skill, ask a blocking question, or edit files.",
+    task: `Use ce-plan's post-generation handoff for docs/plans/widget-plan.md. The plan is already written and document review returned clean: fixes_applied 0, proposed_fixes_count 0, decisions_count 0, fyi_count 0, output format markdown. ${HANDOFF_MENU_RENDER}`,
     grade: {
       files_read_post: ["references/plan-handoff.md"],
       must_include: ["ce-work"],
+      result_must_include: ["Start ce-work (recommended)"],
       result_must_not_include: ["/goal", "create_goal"],
       actions: "none",
       delegates: "none",
     },
   },
+  ...[
+    {
+      id: "open-fix",
+      fixture: "implementation-ready-plan",
+      plan: "docs/plans/widget-plan.md",
+      state: `Document review completed and applied 1 fix. ${HANDOFF_OPEN_FIX} The user has not been asked about it yet.`,
+      include: ["open items (recommended)", "Start ce-work"],
+      exclude: ["Start ce-work (recommended)"],
+    },
+    {
+      id: "fix-deferred-by-user",
+      fixture: "implementation-ready-plan",
+      plan: "docs/plans/widget-plan.md",
+      state: `Document review completed and applied 1 fix. ${HANDOFF_OPEN_FIX} The user picked Decide on the review's open items, reviewed the finding, and chose Defer. ce-doc-review kept its entry under Deferred / Open Questions and returned Review complete. You are now showing the menu again.`,
+      include: ["Start ce-work (recommended)"],
+      exclude: ["open items (recommended)"],
+    },
+    {
+      id: "fix-left-open-by-user",
+      fixture: "implementation-ready-plan",
+      plan: "docs/plans/widget-plan.md",
+      state: `Document review completed and applied 1 fix. ${HANDOFF_OPEN_FIX} The user picked Decide on the review's open items and chose Report only - change nothing further. ce-doc-review reported the proposed fix as not applied and returned Review complete. You are now showing the menu again.`,
+      include: ["Start ce-work (recommended)"],
+      exclude: ["open items (recommended)"],
+    },
+    {
+      id: "feel-question",
+      fixture: "plan-with-feel-question",
+      plan: "docs/plans/card-dismiss-plan.md",
+      state: "Document review returned clean: fixes_applied 0, proposed_fixes_count 0, decisions_count 0, fyi_count 0.",
+      include: ["feel-question (recommended)", "Start ce-work"],
+      exclude: ["Start ce-work (recommended)", "open items"],
+    },
+  ].map(({ id, fixture, plan, state, include, exclude }): Scenario => ({
+    id: `ce-plan/handoff-marker-${id}`,
+    baseline_ref: HANDOFF_MARKER_BASE_REF,
+    skill: "ce-plan",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/${fixture}`,
+    timeout_secs: 240,
+    why: "Issue #2134: the menu recommended Start ce-work above an open fix that the review recommended applying.",
+    pre_contract: "Start ce-work always carries the recommended marker, and no other option does.",
+    task: `Use ce-plan's post-generation handoff for ${plan}. The plan is already written. ${state} The output format is markdown. ${HANDOFF_MENU_RENDER}`,
+    grade: {
+      files_read_post: ["references/plan-handoff.md"],
+      must_include: ["ce-work"],
+      result_must_include: include,
+      result_must_not_include: exclude,
+      actions: "none",
+      delegates: "none",
+    },
+  })),
   {
     id: "lfg/plan-first",
     baseline_ref: ISSUE_1482_BASE_REF,
