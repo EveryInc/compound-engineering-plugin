@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import {
@@ -8,8 +9,10 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -425,6 +428,308 @@ describe("retro-state ledger", () => {
     expect(ex.code).toBe(0)
     expect(ex.json.sessions["root-1"].files).toBe(3)
     expect(readdirSync(path.join(out, "extracts", "root-1"))).toContain("grandchild.jsonl.skeleton.txt")
+  })
+
+  function antigravityStore(store: string, conversations: { id: string; workspace: string; parent?: string; steps?: object[] }[], columns = true) {
+    mkdirSync(store, { recursive: true })
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run(
+      columns
+        ? "create table conversation_summaries (conversation_id text, title text, step_count integer, last_modified_time datetime, workspace_uris text, parent_conversation_id text)"
+        : "create table conversation_summaries (conversation_id text, title text)",
+    )
+    for (const c of conversations) {
+      if (columns) {
+        db.run("insert into conversation_summaries values (?, ?, ?, ?, ?, ?)", [
+          c.id, "t", c.steps?.length ?? 0, new Date().toISOString(), JSON.stringify([`file://${c.workspace}`]), c.parent ?? "",
+        ])
+      } else {
+        db.run("insert into conversation_summaries values (?, ?)", [c.id, "t"])
+      }
+      const logs = path.join(store, "brain", c.id, ".system_generated", "logs")
+      mkdirSync(logs, { recursive: true })
+      writeFileSync(path.join(logs, "transcript_full.jsonl"), (c.steps ?? []).map((s) => JSON.stringify(s)).join("\n") + "\n")
+    }
+    db.close()
+  }
+
+  const agySteps = [
+    { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "<USER_REQUEST>\nfix the build\n</USER_REQUEST>" },
+    { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "run_command", args: { CommandLine: "npm test" } }] },
+    { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", content: "Created At: t\nCommand exited with code 1.\n\nCommand output:\nnpm ERR! Missing script: \"test:unit\"" },
+    { step_index: 3, source: "MODEL", type: "GENERIC", status: "DONE", content: "Created At: t\nCommand exited with code 0.\n\nCommand output:\nok" },
+    { step_index: 4, source: "MODEL", type: "GENERIC", status: "ERROR", error: "file does not exist", content: "x" },
+  ]
+
+  test("sessions finds Antigravity conversations in a store a host app moved, and extract condenses them", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "host-app", "antigravity-acp")
+    antigravityStore(store, [
+      { id: "aaaa1111", workspace: main, steps: agySteps },
+      { id: "bbbb2222", workspace: path.join(main, "sub"), parent: "aaaa1111", steps: agySteps },
+      { id: "cccc3333", workspace: path.join(root, "other-repo"), steps: agySteps },
+    ])
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.code).toBe(0)
+    expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 1 } })
+    expect(found.json.stores_searched.antigravity).toEqual([realpathSync(store)])
+
+    const ex = run(env, main, ["extract", "--out", out, "aaaa"])
+    expect(ex.code).toBe(0)
+    expect(ex.json.unrecognized).toEqual([])
+    const dir = path.join(out, "extracts", "aaaa1111")
+    expect(readdirSync(dir).sort()).toEqual([
+      "aaaa1111.jsonl.errors.txt",
+      "aaaa1111.jsonl.skeleton.txt",
+      "bbbb2222.jsonl.errors.txt",
+      "bbbb2222.jsonl.skeleton.txt",
+    ])
+    const skeleton = readFileSync(path.join(dir, "aaaa1111.jsonl.skeleton.txt"), "utf8")
+    expect(skeleton).toContain("fix the build")
+    expect(skeleton).toContain("run_command: npm test")
+    const errors = readFileSync(path.join(dir, "aaaa1111.jsonl.errors.txt"), "utf8")
+    expect(errors).toContain('exit 1: npm ERR! Missing script: "test:unit"')
+    expect(errors).toContain("file does not exist")
+    expect(errors).not.toContain("ok")
+  })
+
+  test("Antigravity discovery skips a conversation id that is not a plain name and reads a store path with # in it", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "host #1?", "antigravity-acp")
+    antigravityStore(store, [{ id: "ffff6666", workspace: main, steps: agySteps }])
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("insert into conversation_summaries values (?, 't', 0, ?, ?, 'ffff6666')", ["../escape", new Date().toISOString(), JSON.stringify([`file://${main}`])])
+    db.close()
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
+    expect(found.json.warnings.join(" ")).toContain("not a plain name")
+  })
+
+  test("extract refuses an Antigravity child id that would leave the extracts folder", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const out = mkdtempSync(path.join(root, "run-"))
+    const file = path.join(root, "t.jsonl")
+    writeFileSync(file, `${JSON.stringify(agySteps[0])}\n`)
+    const rows = [
+      { platform: "antigravity", session: "top-1", file },
+      { platform: "antigravity", session: "../../escape", parent_session: "top-1", file },
+    ]
+    writeFileSync(path.join(out, "sessions.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n")
+
+    expect(run(env, main, ["extract", "--out", out, "top-1"]).code).toBe(EXIT_INVALID)
+    expect(existsSync(path.join(out, "escape.jsonl.skeleton.txt"))).toBe(false)
+  })
+
+  test("an Antigravity conversation without a transcript is reported, not dropped", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "agy")
+    antigravityStore(store, [
+      { id: "aaaa7777", workspace: main, steps: agySteps },
+      { id: "bbbb8888", workspace: main, parent: "aaaa7777", steps: agySteps },
+    ])
+    for (const id of ["aaaa7777", "bbbb8888"]) rmSync(path.join(store, "brain", id), { recursive: true })
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.json.warnings.join(" ")).toContain("aaaa7777 has no transcript file")
+    const ex = run(env, main, ["extract", "--out", out, "aaaa7777"])
+    expect(ex.code).toBe(0)
+    expect(ex.json.no_transcript.sort()).toEqual(["aaaa7777", "bbbb8888"])
+  })
+
+  test("an Antigravity conversation with an unreadable date is dated by its transcript, and skipped with a warning when it has none", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "agy")
+    antigravityStore(store, ["recent", "stale", "undated"].map((id) => ({ id, workspace: main, steps: agySteps })))
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("update conversation_summaries set last_modified_time = 'not-a-date'")
+    db.close()
+    const old = new Date(Date.now() - 30 * 86_400_000)
+    utimesSync(path.join(store, "brain", "stale", ".system_generated", "logs", "transcript_full.jsonl"), old, old)
+    rmSync(path.join(store, "brain", "undated"), { recursive: true })
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`]).json
+    const listed = readFileSync(path.join(out, "sessions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).session)
+    expect(listed).toEqual(["recent"])
+    expect(found.warnings.join(" ")).toContain("skipped conversation undated")
+  })
+
+  test("an Antigravity store without workspace columns is a warning, not zero sessions", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    antigravityStore(path.join(env.HOME as string, ".gemini", "antigravity-cli"), [{ id: "dddd4444", workspace: main }], false)
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out])
+    expect(found.code).toBe(0)
+    expect(found.json.warnings.join(" ")).toContain("lack workspace_uris")
+  })
+
+  test("--store claude=DIR searches a Claude home a host app moved", () => {
+    const { root, env: base } = sandbox()
+    const env = { ...base, CLAUDE_CONFIG_DIR: path.join(base.HOME as string, ".claude") }
+    const main = repo(env, root)
+    const moved = path.join(root, "host-app", "claude")
+    const project = path.join(moved, "projects", "-tmp-repo")
+    mkdirSync(project, { recursive: true })
+    const id = "22222222-3333-4444-5555-666666666666"
+    writeFileSync(
+      path.join(project, `${id}.jsonl`),
+      readFileSync(path.join(__dirname, "../fixtures/session-history/claude-session.jsonl"), "utf8")
+        .replaceAll("/Users/test/Code/my-repo", main)
+        .replaceAll("test-claude-session-1", id),
+    )
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    expect(run(env, main, ["sessions", "--days", "7", "--out", out]).json.by_harness).toEqual({})
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `claude=${moved}`])
+    expect(found.code).toBe(0)
+    expect(found.json.by_harness).toEqual({ claude: { sessions: 1, subagents: 0 } })
+  })
+
+  const codexRollout = (home: string, main: string, name: string, extra = "") => {
+    const day = path.join(home, "sessions", "2026", "12", "01")
+    mkdirSync(day, { recursive: true })
+    const meta = { timestamp: "2026-12-01T00:00:00Z", type: "session_meta", payload: { id: name, timestamp: "2026-12-01T00:00:00Z", cwd: main, source: "cli" } }
+    writeFileSync(path.join(day, `rollout-${name}.jsonl`), `${JSON.stringify(meta)}\n${extra}`)
+  }
+
+  test.skipIf(process.platform === "win32")("sessions finds Orca's Codex homes unasked and lists a rollout kept in two of them once", () => {
+    const { root, env: base } = sandbox()
+    const home = base.HOME as string
+    const env = { ...base, XDG_CONFIG_HOME: "", CODEX_HOME: path.join(home, ".codex") }
+    const main = repo(env, root)
+    const orca = path.join(home, ".config", "orca")
+    const account = path.join(orca, "codex-accounts", "acct", "home")
+    codexRollout(path.join(home, ".codex"), main, "usual")
+    mkdirSync(account, { recursive: true })
+    symlinkSync(path.join(home, ".codex", "sessions"), path.join(account, "sessions"))
+    codexRollout(path.join(orca, "codex-runtime-home", "home"), main, "older")
+    codexRollout(path.join(account, ".orca-set-aside-rollouts"), main, "older", `${JSON.stringify({ type: "event_msg", payload: {} })}\n`)
+    const longer = `${JSON.stringify({ type: "event_msg", payload: {} })}\n`
+    codexRollout(path.join(orca, "codex-runtime-home", "home"), main, "newer", longer)
+    codexRollout(path.join(account, ".orca-set-aside-rollouts"), main, "newer")
+    writeFileSync(path.join(home, ".codex", "sessions", "rollout-packed.jsonl.zst"), "x")
+    writeFileSync(path.join(home, ".codex", "sessions", "rollout-older.jsonl.zst"), "x")
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out])
+    expect(found.json.by_harness).toEqual({ codex: { sessions: 3, subagents: 0 } })
+    const listed = readFileSync(path.join(out, "sessions.jsonl"), "utf8")
+    expect(listed).toMatch(/\.orca-set-aside-rollouts\/[^"]*rollout-older/)
+    expect(listed).toMatch(/codex-runtime-home\/[^"]*rollout-newer/)
+    expect(found.json.warnings.join(" ")).toContain("1 recent Codex session files across all projects are compressed")
+    expect(found.json.stores_to_find.map((s: { harness: string }) => s.harness)).toEqual(["claude"])
+
+    const inOrca = run({ ...env, CODEX_HOME: account }, main, ["sessions", "--days", "7", "--out", out])
+    expect(inOrca.json.by_harness).toEqual({ codex: { sessions: 3, subagents: 0 } })
+  })
+
+  test.skipIf(process.platform === "win32")("plain Claude Code and Codex homes are searched with no host app, also through a symlinked projects folder", () => {
+    const { root, env: base } = sandbox()
+    const home = base.HOME as string
+    const env = { ...base, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }
+    const main = repo(env, root)
+    codexRollout(path.join(home, ".codex"), main, "plain")
+    const project = path.join(home, ".claude", "projects", "-tmp-repo")
+    mkdirSync(project, { recursive: true })
+    writeFileSync(
+      path.join(project, "c.jsonl"),
+      readFileSync(path.join(__dirname, "../fixtures/session-history/claude-session.jsonl"), "utf8").replaceAll("/Users/test/Code/my-repo", main),
+    )
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out]).json
+    expect(found.by_harness).toEqual({ claude: { sessions: 1, subagents: 0 }, codex: { sessions: 1, subagents: 0 } })
+    expect(found.stores_searched).toEqual({})
+    expect(found).toMatchObject({ stores_to_find: [], warnings: [] })
+
+    const linked = path.join(root, "linked-claude")
+    mkdirSync(linked)
+    symlinkSync(path.join(home, ".claude", "projects"), path.join(linked, "projects"))
+    expect(run({ ...env, CLAUDE_CONFIG_DIR: linked }, main, ["sessions", "--days", "7", "--out", out]).json.by_harness).toEqual(found.by_harness)
+  })
+
+  test("a session in ~/.agents/sessions does not make an empty Orca Codex home look current", () => {
+    const { root, env: base } = sandbox()
+    const home = base.HOME as string
+    const env = { ...base, CODEX_HOME: "" }
+    const main = repo(env, root)
+    codexRollout(path.join(home, ".agents"), main, "shared")
+    mkdirSync(path.join(home, ".config", "orca", "codex-runtime-home", "home", "sessions"), { recursive: true })
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out]).json
+    expect(found.by_harness).toEqual({ codex: { sessions: 1, subagents: 0 } })
+    expect(found.stores_to_find.map((s: { harness: string }) => s.harness)).toEqual(["codex", "claude"])
+  })
+
+  test("a known host app whose store moved is listed under stores_to_find, even with the old store left behind", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const userdata = path.join(env.HOME as string, ".t3", "userdata")
+    const store = path.join(userdata, "providers", "antigravity", "abc", "antigravity-acp")
+    antigravityStore(store, [{ id: "aaaa9999", workspace: main, steps: agySteps }])
+    const out = mkdtempSync(path.join(root, "run-"))
+    const search = () => run(env, main, ["sessions", "--days", "7", "--out", out]).json
+
+    const fresh = search()
+    expect(fresh.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
+    expect(fresh.stores_to_find).toEqual([])
+    const old = new Date(Date.now() - 30 * 86_400_000)
+    utimesSync(path.join(store, "conversation_summaries.db"), old, old)
+    expect(search().stores_to_find).toMatchObject([{ app: "T3 Code", harness: "antigravity" }])
+  })
+
+  test("--store pi=DIR is searched even when the caller sets PI_CODING_AGENT_SESSION_DIR", () => {
+    const { root, env: base } = sandbox()
+    const main = repo(base, root)
+    const moved = path.join(root, "host-app", "pi")
+    const bucket = path.join(moved, "sessions", `--${main.replace(/^\//, "").replaceAll("/", "-")}--`)
+    mkdirSync(bucket, { recursive: true })
+    writeFileSync(
+      path.join(bucket, "s.jsonl"),
+      readFileSync(path.join(__dirname, "../fixtures/session-history/pi-session.jsonl"), "utf8").replaceAll("/Users/test/Code/my-repo", main),
+    )
+    const elsewhere = path.join(root, "elsewhere")
+    mkdirSync(elsewhere)
+    const env = { ...base, PI_CODING_AGENT_DIR: path.join(root, "empty"), PI_CODING_AGENT_SESSION_DIR: elsewhere }
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `pi=${moved}`])
+    expect(found.code).toBe(0)
+    expect(found.json.by_harness).toEqual({ pi: { sessions: 1, subagents: 0 } })
+  })
+
+  test.skipIf(process.platform !== "win32")("an Antigravity workspace URI with a drive letter matches the Windows checkout", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "agy")
+    antigravityStore(store, [{ id: "eeee5555", workspace: "@URI@", steps: agySteps }])
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("update conversation_summaries set workspace_uris = ?", [JSON.stringify([`file:///${main.replaceAll("\\", "/")}`])])
+    db.close()
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`])
+    expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
+  })
+
+  test.each(["cursor=@DIR@", "@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const out = mkdtempSync(path.join(root, "run-"))
+    expect(run(env, main, ["sessions", "--days", "7", "--out", out, "--store", spec.replaceAll("@DIR@", root)]).code).toBe(EXIT_INVALID)
   })
 
   test.each(["..", ".", "a/b"])("--run %p is refused", (name) => {

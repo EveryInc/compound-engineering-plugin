@@ -48,13 +48,21 @@ A single session is not filtered by the ledger's run cutoffs. Earlier decisions 
 
 ## Find sessions
 
-A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo:
+A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
+
+The search already looks in each harness's usual store, including every Antigravity store under `~/.gemini/`, and in the folders where T3 Code and Orca are known to keep stores of their own. It does not read app settings: when T3 Code is installed, check `~/.t3/userdata/settings.json` for a non-empty `homePath` on a Claude or Codex provider, which names a home of its own for that harness.
+
+Any other app that runs agents for the user can also start a harness with a data folder of the app's own, and the sessions it started are then missing from the usual store. Apps keep their data in two places, so list both: the hidden folders in the home directory, and the system's application-data directory. Search the folder of every other agent app you find in either place for `projects/`, `sessions/`, and `conversation_summaries.db`, which can be several levels down. You may also read the path flags of running harness processes; do not copy their other arguments, which can hold tokens.
+
+Pass each store found this way to the command below as `--store <harness>=<dir>`, repeating the flag for each one and leaving it out when you found none. The harness is `claude`, `codex`, `pi`, `omp`, or `antigravity`. The directory is the folder that directly holds Claude's `projects/`, Codex's `sessions/`, Pi's or oh-my-pi's `sessions/`, or Antigravity's `conversation_summaries.db`.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-"$PY" "$SKILL_DIR/scripts/retro-state.py" sessions --days "<days>" --out "<this run's scratch directory>"
+"$PY" "$SKILL_DIR/scripts/retro-state.py" sessions --days "<days>" --out "<this run's scratch directory>" --store "<harness>=<dir>"
 ```
+
+The output's `stores_searched` lists the stores it read beyond the usual ones, and every Antigravity store. `stores_to_find` names T3 Code or Orca when the app is installed but the folders the script knows for one harness are missing or have no session within the days searched. The app may have moved that store. Search each listed `folder` for that harness's layout. When you find a store that `stores_searched` does not list, run the command again with every `--store` from the first run plus the new one, because each run replaces `sessions.jsonl`. Finding none is normal when the user does not run that harness in that app, and the entry can stay listed after the second run.
 
 For the last session, search about 30 days back and take the newest finished one. For a time span the user named, pass that span as the days.
 
@@ -64,9 +72,13 @@ It prints counts per harness, plus `warnings` when part of the search failed, wh
 
 Leave out the session this run is in. Match it by the harness session id or its transcript file, never by a scratch or worktree directory name, which can carry a different id. Leave out sessions that are themselves skill evaluations or synthetic runs, such as a prompt that begins by pointing at a skill file to test, and sessions that only processed other transcripts, such as an earlier retro's readers, which some hosts log as sessions of their own. Their first prompt shows it. They show friction no real user hit.
 
-The bundled scripts recognize the session file shapes and folder layouts that Claude, Codex, Cursor, Pi, and oh-my-pi use today, and a harness update can change them. A file is not recognized when its skeleton comes back empty or the skeleton's `_meta` carries a `warning`; `extract` lists such files under `unrecognized`. A harness whose store holds recent files that `sessions` keeps none of may have changed format too. The search's `files_without_metadata` count alone does not mean that: it spans every project on the machine and is mostly stub files with no user turn. Then work from the raw JSONL instead; it is plain text. Raw session logs often run to tens of megabytes, mostly tool output and repeated context, so never read one whole: search it for the user's turns, the commands run, and the failures, and write what you find to the run's scratch directory as that session's extract.
+The bundled scripts recognize the session file shapes and folder layouts that Claude, Codex, Cursor, Pi, oh-my-pi, and Antigravity use today, and a harness update can change them. A file is not recognized when its skeleton comes back empty or the skeleton's `_meta` carries a `warning`; `extract` lists such files under `unrecognized`. A harness whose store holds recent files that `sessions` keeps none of may have changed format too. The search's `files_without_metadata` count alone does not mean that: it spans every project on the machine and is mostly stub files with no user turn. Then work from the raw JSONL instead; it is plain text. Raw session logs often run to tens of megabytes, mostly tool output and repeated context, so never read one whole: search it for the user's turns, the commands run, and the failures, and write what you find to the run's scratch directory as that session's extract.
 
-For a scope wider than one session, record a status for every harness: **searched** (found N), **present but not read** (a store exists that the scripts do not read, such as Codex archived sessions), or **absent**. List an unrecognized file as present with its format not recognized, never as clean. When a harness's store exists but discovery finds nothing in it, say so rather than reporting zero sessions. A thin search must not read as a clean one.
+Antigravity is the one harness whose transcripts never record the folder a session ran in. Its store keeps that folder in the `workspace_uris` column of `conversation_summaries.db`, and also as a `file://` path inside each `conversations/<id>.db`. Each conversation's steps are in `brain/<id>/.system_generated/logs/transcript_full.jsonl` (older conversations may have only `transcript.jsonl`), one JSON object per line. The user's turns are steps of type `USER_INPUT`, the model's tool calls are in `tool_calls`, and failed tool steps carry an `error`. A failed shell command does not: its result step's `content` says `Command exited with code N.` Start from these facts when its format moves.
+
+When the folders above turn up the store of a harness the scripts do not know at all, read it raw as well: find where it records the folder each session ran in, keep this repo's sessions, and search only those. Do not scan the machine for unknown stores.
+
+For a scope wider than one session, record a status for every harness the scripts read and for any other harness whose store you found: **searched** (found N), **present but not read** (a store exists that the scripts do not read, such as Codex archived sessions), or **absent**. List an unrecognized file as present with its format not recognized, never as clean. When a harness's store exists but discovery finds nothing in it, say so rather than reporting zero sessions. A thin search must not read as a clean one.
 
 ## Wide scopes
 
@@ -83,7 +95,7 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 "$PY" "$SKILL_DIR/scripts/retro-state.py" extract --out "<this run's scratch directory>" "<session-id>" "<session-id>"
 ```
 
-It takes full ids or unique prefixes from `sessions.jsonl` and writes each session's extracts, its subagents' included, to `extracts/<session-id>/`, named after each session file. It prints each session's file count and size, and the files it could not extract or that came back unrecognized.
+It takes full ids or unique prefixes from `sessions.jsonl` and writes each session's extracts, its subagents' included, to `extracts/<session-id>/`, named after each session file. It prints each session's file count and size, the files it could not extract or that came back unrecognized, and under `no_transcript` the sessions that have no transcript file to extract. Coverage names those as present but not read.
 
 To read one session file directly, as the current session, run the bundled extractors on it, each in its own call, into the scratch directory. Name the output after the session file, never the session id: a Claude subagent transcript shares its parent's session id, so id-named outputs overwrite each other.
 
@@ -95,4 +107,4 @@ SESSION_FILE="<session-file>";
 "$PY" "$SKILL_DIR/scripts/session-history/extract-skeleton.py" --output "$RUN_DIR/$(basename "$SESSION_FILE").skeleton.txt" < "$SESSION_FILE"
 ```
 
-Run `extract-errors.py` the same way with an `.errors.txt` output. Cursor transcripts do not log tool results, so they yield no errors.
+Run `extract-errors.py` the same way with an `.errors.txt` output. Cursor transcripts do not log tool results, so they yield no errors. For an Antigravity transcript, run `scripts/antigravity.py skeleton` and `scripts/antigravity.py errors` instead, with the same `--output` and stdin. The shared extractors do not read its format. Name its outputs after the conversation id, because every Antigravity transcript has the same file name.
