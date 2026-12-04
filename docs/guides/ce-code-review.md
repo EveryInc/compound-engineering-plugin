@@ -169,7 +169,7 @@ This shares the provider/route kernel with `ce-doc-review` but keeps a narrower 
 Severity answers urgency (P0 = critical breakage, P3 = user discretion). Autofix class describes follow-up shape, not apply permission:
 
 - `gated_auto`: a concrete `suggested_fix` exists. A clear candidate to apply
-- `manual`: actionable work that needs design input or a handoff
+- `manual`: actionable work that needs design input or a handoff. This includes a concrete fix that would loosen a security or safety check the reviewed change adds or tightens, because a person decides that
 - `advisory`: report-only (learnings, rollout notes, residual risk)
 
 Synthesis owns the final route. Persona-provided routing metadata is input. Disagreements default to the more conservative route. Whether a finding actually gets applied is a judgment call after apply authority exists.

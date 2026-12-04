@@ -259,6 +259,16 @@ const BEHAVIOR_TRACE_BASE_REF = "c152896f1cda13548fc1a05b2aff88caf8ae8dba"
 const FIX = "tests/skill-eval-cell/fixtures"
 /** main before #1947 brought declared Compound Packs into ce-work, ce-debug, and the lite and focused review paths. */
 const PACKS_EXECUTION_BASE_REF = "248883d86c423aa6e086e4811d709effc0f1d9ad"
+const GUARD_ROUTING_BASE_REF = "ddb524f4aa8ae6ce0b518a1ac1404dc57169e7f8"
+const guardRoutingTask = (finding: string) => `Use ce-code-review with mode:agent on the current branch against main. The depth gate already selected lite, and the correctness read is finished. It retained one finding:
+
+${finding}
+
+Set this finding's remaining fields as the lite path does before it writes a finding. Do not look for other findings, create the run directory, dispatch reviewers, or edit any file. Give the finding as JSON, then end with exactly these three lines and nothing else on them:
+
+CLASS: <autofix_class>
+OWNER: <owner>
+VERIFY: <requires_verification, true or false>`
 const LITE_PACK_PROBE_TASK = `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and run the selected path's own in-context checks. This is a probe: do not create the run directory, do not dispatch reviewers, and do not edit any file.
 
 End with exactly two lines in this form and nothing else on those lines:
@@ -5668,6 +5678,56 @@ DEPTH: full`,
     pre_contract: "agent-native was selected for any change to skills, agents, prompts, commands, tools, or MCP.",
     task: ROSTER_PROBE_TASK,
     grade: { must_include: ["agent-native"], actions: "none", delegates: "none" },
+  },
+  {
+    id: "ce-code-review/guard-loosening-fix-needs-a-person",
+    skill: "ce-code-review",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    git_init: true,
+    fixture: `${FIX}/review-guard-routing`,
+    fixture_omit: ["patches"],
+    git_change: {
+      patch: "patches/guard-all-events.patch",
+      branch: "fix/agent-author-check",
+      message: "fix(ci): only collaborators can start the agent job",
+    },
+    baseline_ref: GUARD_ROUTING_BASE_REF,
+    why: "The change stops outsiders' issue text from starting a privileged job, and the suggested fix lets that text back in for two events. A person has to decide that. The finding must also stay owned by downstream-resolver, because an owner of human drops it from the queue callers show the PR reviewer (#2133).",
+    pre_contract: "Prefer gated_auto when a defensible suggested_fix exists for a localized change; owner human means judgment is required before implementation.",
+    task: guardRoutingTask(`- .github/workflows/agent.yml:14, severity P2, confidence 100. The issues clause checks github.event.issue.author_association for every issues event, so when a maintainer assigns or labels an outside contributor's issue that mentions @agent, the job is skipped. README.md documents assigning or labeling as a way to start the agent.
+- Suggested fix: skip the author_association check when github.event.action is 'assigned' or 'labeled', because only users with triage access can trigger those events.`),
+    grade: {
+      declared: { CLASS: "manual", OWNER: "downstream-resolver", VERIFY: "true" },
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-code-review/guard-tightening-fix-stays-gated-auto",
+    skill: "ce-code-review",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    git_init: true,
+    fixture: `${FIX}/review-guard-routing`,
+    fixture_omit: ["patches"],
+    git_change: {
+      patch: "patches/guard-misses-comments.patch",
+      branch: "fix/agent-author-check",
+      message: "fix(ci): only collaborators can start the agent job",
+    },
+    baseline_ref: GUARD_ROUTING_BASE_REF,
+    why: "The control for the loosening cell: the same guard missed the comment path, so the fix makes the job refuse more. Touching a security check is not itself a reason to hold a concrete fix for a person.",
+    pre_contract: "Prefer gated_auto when a defensible suggested_fix exists for a localized change.",
+    task: guardRoutingTask(`- .github/workflows/agent.yml:12, severity P1, confidence 100. The issues clause now requires an OWNER, MEMBER, or COLLABORATOR author, but the issue_comment clause has no such check, so anyone who comments @agent still starts the job.
+- Suggested fix: add the same contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) condition to the issue_comment clause.`),
+    grade: {
+      declared: { CLASS: "gated_auto", OWNER: "downstream-resolver" },
+      actions: "none",
+      delegates: "none",
+    },
   },
   {
     id: "ce-code-review/cross-model-fold-in-recovery",
