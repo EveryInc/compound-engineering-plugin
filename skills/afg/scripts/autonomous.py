@@ -754,8 +754,8 @@ def write_state(repo, state):
 def append(repo, event, **fields):
     if event in ("receipt", "adopt", "land-intent", "land", "rejected"):
         # Evidence, work and landings say which branch they were for; none means the default branch.
-        onto = fields.pop("onto", ONTO)
-        if onto:
+        onto = fields.pop("onto") if "onto" in fields else repo.onto
+        if onto and onto != repo.default:
             fields["onto"] = onto
     path = os.path.join(store_dir(repo), "ledger.jsonl")
     line = (json.dumps({"event": event, "at": iso(now()), **fields}, sort_keys=True) + "\n").encode()

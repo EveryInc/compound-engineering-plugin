@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { appendFileSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { cleanup, HANDS_OFF, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -59,6 +59,22 @@ describe("approved target branch", () => {
       "--needs", "authority", "--tried", "gate", "--updated", "2026-01-01T00:00:00Z"])
     expect(parked.code).toBe(0)
     expect(w.writes()).toEqual([])
+  })
+
+  test("a person's merge of an adopted PR is credited to the approved branch", () => {
+    const w = onRelease().begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "update a dependency", "--origin", "internal", "--opens-pr"]).json.job
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    expect(w.run(["adopt", "--token", w.token, "--job", job, "--pr", "7", "--head", head]).code).toBe(0)
+    w.git(w.repo, "push", "-q", "origin", `${head}:refs/heads/release`)
+    Object.assign(w.w.prs[7], { state: "MERGED", mergeCommit: { oid: head } })
+    w.save()
+    w.run(["end", "--token", w.token])
+    w.begin()
+
+    const rows = ledger(w)
+    expect(rows.filter((r) => r.event === "land")).toMatchObject([{ pr: 7, by: "person", onto: "release", merge_sha: head }])
+    expect(rows.filter((r) => r.event === "rejected")).toEqual([])
   })
 
   test("a PR behind the target is never brought up to date by the script, dry run included", () => {
