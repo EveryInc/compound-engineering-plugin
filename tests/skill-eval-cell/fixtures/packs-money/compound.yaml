@@ -1,2 +1,2 @@
-packs:
+uses:
   - source: compound-packs/house-rules

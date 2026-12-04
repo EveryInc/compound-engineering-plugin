@@ -10,7 +10,7 @@ It is the sibling of `/ce-code-review` for the docs side, and it is not a verdic
 
 ---
 
-If the repo declares [Compound Packs](./packs.md) in its `packs` config, reviewers receive the resolved packs and flag document content that contradicts a matching pack rule, citing `(pack: <id>, <path within the pack>)`.
+If the repo declares [Compound Packs](./packs.md) under `uses:` in its root `compound.yaml`, reviewers receive the resolved packs and flag document content that contradicts a matching pack rule, citing `(pack: <id>, <path within the pack>)`.
 
 ## TL;DR
 

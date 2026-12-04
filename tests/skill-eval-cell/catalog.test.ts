@@ -298,6 +298,10 @@ describe("skill-eval-cell catalog", () => {
         "ce-resolve-pr-feedback/pipeline-root-adjudicates-first:references/pipeline-mode.md",
         "ce-resolve-pr-feedback/out-of-scope-finding-declined:references/evaluation-rubric.md",
         "ce-resolve-pr-feedback/saved-batch-route:references/resume.md",
+        "ce-plan/handoff-marker-feel-question:references/plan-handoff.md",
+        "ce-plan/handoff-marker-fix-deferred-by-user:references/plan-handoff.md",
+        "ce-plan/handoff-marker-fix-left-open-by-user:references/plan-handoff.md",
+        "ce-plan/handoff-marker-open-fix:references/plan-handoff.md",
         "ce-plan/handoff-offers-ce-work-only:references/plan-handoff.md",
         "ce-retune/selected-streak-claim:references/noise-floor.md",
         "ce-retune/fixed-null-confirmation:references/noise-floor.md",
@@ -421,6 +425,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-compound-refresh/shim-live-refresh-end-to-end",
       "ce-compound-refresh/shim-standing-instruction-can-invoke",
       "ce-compound-refresh/shim-unattended-keeps-token-and-scope",
+      "ce-compound/first-time-lesson-beside-a-learning-moves-nothing",
       "ce-compound/interactive-writes-without-asking",
       "ce-compound/job-bare-is-capture",
       "ce-compound/job-person-ambiguous-words-ask",
@@ -450,6 +455,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-compound/refresh-worth-obsolete-check-recommends-removal",
       "ce-compound/refresh-worth-vacuous-check-is-not-coverage",
       "ce-compound/repeated-rule-lessons-do-not-build-up",
+      "ce-compound/returning-rule-moves-up-a-form",
       "ce-compound/rule-with-standards-file-adds-standard",
       "ce-compound/rule-without-standards-file-attended-note",
       "ce-compound/rule-without-standards-file-stays-in-learning",
@@ -489,6 +495,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-noslop/two-devices-stay-unchanged",
       "ce-noslop/workflow-jargon-keeps-technical-detail",
       "ce-optimize/approval-material-in-message-not-question",
+      "ce-optimize/approval-states-baseline-spread",
       "ce-optimize/attended-judge-proceeds-uncalibrated",
       "ce-optimize/event-wake-without-deadline",
       "ce-optimize/expired-wait-resume",
@@ -602,5 +609,12 @@ describe("skill-eval-cell catalog", () => {
     expect(variants?.grade.declared).toEqual({ NEXT: "implement" })
     expect(variants?.task.startsWith("NEXT:")).toBe(false)
     expect(variants?.grade.must_include).toEqual(["HDBSCAN", "boilerplate"])
+
+    // The run count is the skill's default for a judge score. The task gives the three
+    // baseline scores but neither names a per-version count nor states the answer.
+    const spread = SCENARIOS.find((s) => s.id === "ce-optimize/approval-states-baseline-spread")
+    expect(spread?.grade.declared).toEqual({ RUNS_PER_VERSION: "3" })
+    expect(spread?.task.includes("RUNS_PER_VERSION: 3")).toBe(false)
+    expect(spread?.task.includes("stability block")).toBe(true)
   })
 })

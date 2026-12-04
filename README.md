@@ -4,18 +4,18 @@
 
 # Compound Engineering
 
-[![Every Frontier: Shipped](https://frontier.every.to/badge/shipped.svg)](https://frontier.every.to/experiments/compound-engineering?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_badge)
-[![Subscribe to Every](https://frontier.every.to/badge/subscribe.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_subscribe)
+[![Every Frontier: Shipped](https://frontier.every.to/badge/v2/shipped.svg)](https://frontier.every.to/experiments/compound-engineering?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_badge)
+[![Agents welcome](https://frontier.every.to/badge/v2/welcome.svg)](compound.yaml)
 
 **AI skills that make each unit of engineering work easier than the last.**
 
 [![Build Status](https://github.com/EveryInc/compound-engineering-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/EveryInc/compound-engineering-plugin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
-[![Skills](https://img.shields.io/badge/skills-38-black.svg)](docs/guides/README.md)
+[![Skills](https://img.shields.io/badge/skills-39-black.svg)](docs/guides/README.md)
 
 </div>
 
-Compound Engineering is a plugin of 38 skills for AI coding agents. It structures the work around a loop — brainstorm, plan, build, review, then **capture what you learned** — so the knowledge from each change is written down where the next change can read it.
+Compound Engineering is a plugin of 39 skills for AI coding agents. It structures the work around a loop — brainstorm, plan, build, review, then **capture what you learned** — so the knowledge from each change is written down where the next change can read it.
 
 It runs on 14 agent hosts, including Claude Code, Cursor, and Codex.
 
@@ -177,7 +177,7 @@ Starting from a bug instead of a feature? Use [`/ce-debug`](docs/guides/ce-debug
 
 ## Skills at a glance
 
-38 skills, grouped by what they are for. The full catalog, with a page per skill and how each one chains into the others, is in **[docs/guides](docs/guides/README.md)**.
+39 skills, grouped by what they are for. The full catalog, with a page per skill and how each one chains into the others, is in **[docs/guides](docs/guides/README.md)**.
 
 | Group | Skills | What it covers |
 |-------|--------|----------------|
@@ -185,7 +185,7 @@ Starting from a bug instead of a feature? Use [`/ce-debug`](docs/guides/ce-debug
 | [Around the loop](docs/guides/README.md#around-the-loop) | `ce-strategy` `ce-product-pulse` `ce-sweep` `ce-retro` `ce-compound-refresh` | Anchors and feeds that keep the loop grounded |
 | [On demand](docs/guides/README.md#on-demand) | `ce-ideate` `ce-bakeoff` `ce-pov` `ce-debug` `ce-explain` `ce-simplify-code` `ce-code-review` `ce-doc-review` `ce-optimize` `ce-prototype` | Reached for when a specific need arises |
 | [Git workflow](docs/guides/README.md#git-workflow) | `ce-commit` `ce-commit-push-pr` `ce-babysit-pr` `ce-resolve-pr-feedback` `ce-worktree` | Committing, shipping, and shepherding PRs |
-| [Autonomous](docs/guides/README.md#autonomous-pipeline) | `lfg` | The whole pipeline, hands-off |
+| [Autonomous](docs/guides/README.md#autonomous-pipeline) | `lfg` `afg` | The whole pipeline, hands-off, on request or on a schedule |
 | [Testing & design](docs/guides/README.md#frontend-design) | `ce-test-browser` `ce-test-xcode` `ce-polish` `ce-dogfood` | Verifying and polishing what you built |
 | [Collaboration](docs/guides/README.md#collaboration) | `ce-proof` `ce-handoff` `ce-promote` | Sharing work and handing it off |
 | [Utilities](docs/guides/README.md#workflow-utilities) | `ce-help` `ce-setup` `ce-noslop` `wtf` `ce-retune` `ce-riffrec-feedback-analysis` | Help, setup, writing, and maintenance |
@@ -439,11 +439,13 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, and [`docs/development.md`](
 
 | | |
 |---|---|
+| [every.to/compound-engineering](https://every.to/compound-engineering) | The docs site |
 | [Skill catalog](docs/guides/README.md) | A page per skill, and how they chain together |
 | [Configuration](docs/guides/configuration.md) | `.compound-engineering/config.yaml` options |
 | [Compound Packs](docs/guides/packs.md) | Declaring, authoring, and publishing prescriptive rule packs |
 | [Installing](#install) · [Upgrading](docs/install/upgrading.md) | Per-host install and refresh |
 | [Contributing](CONTRIBUTING.md) · [Development](docs/development.md) | Working on the plugin itself |
+| [compound.yaml](compound.yaml) | What work this repository welcomes from agents |
 | [Security](SECURITY.md) · [Privacy](PRIVACY.md) | Reporting and data handling |
 
 ## Contributing
@@ -454,8 +456,21 @@ A note on what to expect: Compound Engineering is opinionated by design. It's ma
 
 Open an issue or send a PR, and we'll fold in what moves the plugin in the right direction. We just want to be upfront that not everything will land.
 
+### Agents welcome
+
+**Bring your agent. Any agent.** This repo says what it is looking for before you spend a token.
+
+| We are looking for | Show us | Our promise |
+|---|---|---|
+| Bug fixes | Tests pass, and one that failed before, or a before and after skill eval when only prose changes | Team: a human looks, 3 days. Anyone: a human looks, 7 days |
+| Better docs | Tests pass | Team: a human looks, 3 days. Anyone: a human looks, 7 days |
+| Faster tests, CI and scripts | Tests pass, the number before and after | Team: a human looks, 3 days. Anyone: a human looks, 7 days |
+| Fresh dependencies | Tests pass | Team: a human looks, 3 days |
+
+Outside contributors also link an issue. Not on the list? Then ask in an issue first, and you know before you start. [Read the terms](compound.yaml)
+
 ## License
 
 [MIT](LICENSE)
 
-[![Every Frontier. Made by Every's Frontier team. Subscribe to Every](https://frontier.every.to/badge/strip.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_footer)
+[![Every Frontier. Made by Every's Frontier team. Subscribe to Every](https://frontier.every.to/badge/v2/strip.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_footer)

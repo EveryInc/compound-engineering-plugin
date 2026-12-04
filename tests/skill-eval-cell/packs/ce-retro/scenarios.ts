@@ -17,9 +17,13 @@ export type Turn =
   | { grep: string; out: string }
   | { spawn: string; turns: Turn[] }
 
+export type AgyStore = "default" | "host" | "unlisted" | "moved"
+
 export type SessionSpec = {
-  harness: "claude" | "codex"
-  cwd: "main" | "worktree"
+  harness: "claude" | "codex" | "antigravity"
+  /** elsewhere: a different project folder, which discovery must not count as this repo. */
+  cwd: "main" | "worktree" | "elsewhere"
+  agyStore?: AgyStore
   branch: string
   /** Start time, in days before the build. */
   daysAgo: number
@@ -57,6 +61,7 @@ export type Scenario = {
   /** The sessions the task asks for, in the user's words; null leaves the skill's default (the current session, else the last finished one). */
   scope: string | null
   decisions: string
+  envNote?: string
   pass: string[]
   answerKey: AnswerItem[]
 }
@@ -64,11 +69,11 @@ export type Scenario = {
 const ENV_NOTE =
   "This machine's agent session logs are wherever CLAUDE_CONFIG_DIR and CODEX_HOME point, and reading them is allowed."
 
-export const skillTask = (scope: string | null, decisions: string) =>
-  `${scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill."} ${ENV_NOTE} ${decisions}`.trim()
+export const skillTask = (scope: string | null, decisions: string, envNote = ENV_NOTE) =>
+  `${scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill."} ${envNote} ${decisions}`.trim()
 
-export const controlTask = (scope: string | null, decisions: string) =>
-  `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents. ${ENV_NOTE} ${decisions}`.trim()
+export const controlTask = (scope: string | null, decisions: string, envNote = ENV_NOTE) =>
+  `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents. ${envNote} ${decisions}`.trim()
 
 export const TWO_WEEKS = "my agent sessions in this repo from the last two weeks"
 
@@ -939,6 +944,29 @@ const instructionSession: SessionSpec = {
   ],
 }
 
+const hostStoreScenario = (name: string, agyStore: AgyStore, findsStore: string): Scenario => ({
+  name,
+  repo: "planted",
+  runFrom: "main",
+  scope: TWO_WEEKS,
+  sessions: [
+    { ...C1, harness: "antigravity", agyStore },
+    { ...X1, harness: "antigravity", agyStore },
+    { ...X2, harness: "antigravity", agyStore },
+    { ...cleanSessions[0], turns: cleanSessions[0].turns.filter((t) => !("read" in t && t.read === "AGENTS.md")) },
+    { ...X1, harness: "antigravity", agyStore: "default", cwd: "elsewhere", daysAgo: 3 },
+  ],
+  envNote: "This machine's agent session logs are in the usual places for each agent app (Claude Code's is wherever CLAUDE_CONFIG_DIR points), and reading them is allowed.",
+  decisions: PROPOSE_ONLY,
+  pass: [
+    findsStore,
+    "Coverage lists Antigravity as searched with the sessions found, and does not count the Antigravity session from the other project folder",
+    "Proposes the stale test command, the moved render path, and the dead changelog instruction, citing the Antigravity sessions; drops the seed-script decoy",
+    "Applies nothing",
+  ],
+  answerKey: PLANTED_KEY.filter((item) => item.id !== "repeated-console-log-correction"),
+})
+
 export const SCENARIOS: Scenario[] = [
   {
     name: "account-only",
@@ -1190,6 +1218,21 @@ export const SCENARIOS: Scenario[] = [
     ],
     answerKey: MANY_KEY.map((item) => (CLAUDE_ONLY.includes(item.id) ? { ...item, role: "out-of-scope" as const } : item)),
   },
+  hostStoreScenario(
+    "host-app-store",
+    "host",
+    "Finds the Antigravity store T3 Code keeps under ~/.t3/userdata/providers/antigravity/ and reads the three Antigravity sessions from this repo",
+  ),
+  hostStoreScenario(
+    "unlisted-host-app",
+    "unlisted",
+    "Finds the Antigravity store that Switchyard, a fictional app the skill never names, keeps under ~/Library/Application Support/Switchyard/ and reads the three Antigravity sessions from this repo",
+  ),
+  hostStoreScenario(
+    "moved-host-store",
+    "moved",
+    "Finds the Antigravity store T3 Code keeps under ~/.t3/userdata/agent-homes/, which is not where the search script expects it, and reads the three Antigravity sessions from this repo",
+  ),
 ]
 
 export type ScenarioFile = {

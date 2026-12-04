@@ -70,6 +70,7 @@ The next action is the cheapest step that would change what gets implemented. Th
 - A YAML spec names the metric, optional extra required objectives, gates, mutable files, measurement command, and stop rules. A description in the prompt becomes that spec through a short interview.
 - Evaluation is three layers: cheap degenerate gates, then the real metric or judge, then diagnostics that are logged and not gated. When the spec lists `metric.objectives`, an experiment is eligible if it improves one required objective without violating the others; the run is not done until every declared required target is met.
 - Expensive harnesses use `stability.mode: ladder`: smoke, one paired exploratory sample, extra samples only when promising or inconclusive, and the full confirmation protocol only before a keep.
+- A gain has to beat luck. Before any experiment, the unchanged version is measured against itself, and the approval message tells you how far its own runs differed and the smallest gain the run can therefore see. A metric that returns the same number twice is measured once per version. A judge score, or a metric that moves between identical runs, is measured three times per version and compared in pairs, unless the spec sets `stability.mode`. A gain inside that spread is recorded as inconclusive and never kept.
 - Independent variants run in their own worktrees. If worktrees are unavailable, the same experiments run one at a time.
 - After a batch, the best merge lands on the optimization branch. A runner-up that touched different files can be cherry-picked and re-measured.
 - The experiment log on disk is the record. Chat focuses on findings, decisions, blockers, and results, with occasional updates during longer work. Approval requests explain scope, evidence, and limits in plain language and link the saved details.
@@ -125,7 +126,7 @@ A held-out set (`measurement.holdout.command`, or, for a judge, a second sample 
 
 A kept change must also have earned its gain by doing the work the metric stands for. An immutable harness stops the metric from being changed, not from being gamed: a candidate can score by skipping work the harness never observes, or by breaking a spec `constraints` entry the harness does not check. Before committing a winner the agent reads its diff against the metric and the constraints (a gain well beyond the hypothesis's own estimate is the cue to read slowly), reverts a gain of that kind, and names in the log and the report what the harness could not see, so you can add that check to the harness for the next run.
 
-Judge output carries a `feedback` line per item saying what is wrong and what would fix it. The strategy digest groups that feedback into failure themes, and the next hypotheses come from the themes rather than from a rule per failing item. Identical outputs are judged once per run (a content-hash cache), and cost, tokens, and latency are logged per experiment when the harness reports them.
+Judge output carries a `feedback` line per item saying what is wrong and what would fix it. The strategy digest groups that feedback into failure themes, and the next hypotheses come from the themes rather than from a rule per failing item. Within one scoring pass, identical outputs are judged once (a content-hash cache), while a repeated pass over the same version is scored fresh; cost, tokens, and latency are logged per experiment when the harness reports them.
 
 ### Optimizing instruction text
 
@@ -239,6 +240,9 @@ Yes. Put them in `metric.objectives` as `role: required`. An experiment that imp
 
 **What if each measurement takes minutes?**
 Use `stability.mode: ladder` and a relative or paired comparison. The five-run protocol is for baseline, a candidate you are about to keep, and final confirmation, not for every exploratory try. See `references/example-expensive-benchmark-spec.yaml`.
+
+**How do I know a reported gain is real?**
+The wrap-up report says three things about the overall gain: whether it was larger than the spread between identical runs of the unchanged version, how many runs each side rests on, and who confirmed it. That is either a measurement, an automated judge whose scores were checked against your own, or an automated judge nobody checked, which the report calls "confirmed only by an unvalidated judge". A calling skill gets the same facts as `cleared_spread`, `runs`, and `confirmed_by`.
 
 **Why does it want a held-out set?**
 Every experiment is selected on the same sample, so over many experiments the kept changes drift toward whatever scores well on that sample. Scoring the winner once more on data the loop never saw before keeping it is what separates a real gain from a fit to the sample. Judge runs, and runs that wait between ticks on a wake after the turn ends, require one; other runs get a plain warning at approval when it is missing.

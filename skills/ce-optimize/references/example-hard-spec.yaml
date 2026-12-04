@@ -24,11 +24,11 @@ measurement:
   command: "python evaluate.py"
   timeout_seconds: 300
   working_directory: "tools/eval"
-  stability:
-    mode: repeat
-    repeat_count: 3
-    aggregation: median
-    noise_threshold: 0.05
+  # No stability block. Phase 1 runs the unchanged code at least twice and
+  # records how far those identical runs differ. Build time rarely repeats
+  # exactly, so this target will be measured three times per version and
+  # compared in pairs; a metric that returns the same number twice is measured
+  # once per version. Set stability.mode to choose the protocol yourself.
 
 scope:
   mutable:

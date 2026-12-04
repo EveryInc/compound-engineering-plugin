@@ -57,9 +57,10 @@ encode_pi_cwd() {
 discover_claude() {
     local base="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
     [ -d "$base" ] || return 0
-    find "$base" -mindepth 2 -maxdepth 2 -type f -name "*.jsonl" -mtime "-${DAYS}" 2>/dev/null
+    # -H: a host app's home can hold projects/ or sessions/ as a symlink to the usual one.
+    find -H "$base" -mindepth 2 -maxdepth 2 -type f -name "*.jsonl" -mtime "-${DAYS}" 2>/dev/null
     if [ "$INCLUDE_SUBAGENTS" = 1 ]; then
-        find "$base" -mindepth 4 -maxdepth 4 -type f -path "*/subagents/*.jsonl" -mtime "-${DAYS}" 2>/dev/null
+        find -H "$base" -mindepth 4 -maxdepth 4 -type f -path "*/subagents/*.jsonl" -mtime "-${DAYS}" 2>/dev/null
     fi
 }
 
@@ -72,7 +73,7 @@ discover_codex() {
         # Use mtime-based discovery (consistent with Claude/Cursor) so that
         # sessions started before the scan window but still active within it
         # are not missed.
-        find "$base" -name "*.jsonl" -mtime "-${DAYS}" 2>/dev/null
+        find -H "$base" -name "*.jsonl" -mtime "-${DAYS}" 2>/dev/null
     done
 }
 

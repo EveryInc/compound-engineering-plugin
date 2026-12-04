@@ -39,12 +39,13 @@ When the file holds the same comment text more than once, add `"lineno": N` to a
 Decide each one this way:
 
 - **A retired setting with a migration.** A migration never overrides a setting that is already active and would win. When the draft reports `target_winning`, record `remove`, and give a reason that names the setting that superseded it. Otherwise record `migrate` with the value the registry maps to. Word the reason as the behavior change the team gets, not as a rename.
+- **A retired setting whose entries moved to another file.** The draft reports it as `relocate`, with the `file` and the `target` key its entries now belong under, and keeps it, because that list may be the only copy of its entries. To finish the move, record `remove`, and list with the file's other changes that its entries go to that key of that file. When the refresh goes ahead, append the entries there unchanged before `apply`, creating the file or the key when it is missing and leaving every other key as it is. `apply` refuses while an entry's `source` is missing from the new place, and leaves the config file untouched. The new file is tracked and `config.local.yaml` is one person's, so move entries out of `config.local.yaml` only when the user says to share them. Otherwise keep the list and say in the summary that nothing reads it.
 - **An unrecognized setting.** Rename it only when it is plainly a typo of its top candidate, with the same kind of value. Otherwise leave it. The draft keeps it in a marked section at the end of the file, and the summary names it. Never remove one; it may come from a newer plugin or a teammate.
 - **A team comment the draft could not place.** It also lands in the marked section. Move it above the setting it describes. Remove it only when it is plainly about a setting this refresh removed. When unsure, leave it where it is.
 - **A current setting's value never changes**, including `docs_root` and invalid values. Steps 6a and 6b repair those afterwards, on the refreshed file.
 
 ## Approving and writing
 
-`config.yaml` is rebuilt on the current template. `config.local.yaml` loses retired settings and gets migrations. A full copy of the old local template is cut down to the settings and team comments it holds. Values never move between the two files.
+`config.yaml` is rebuilt on the current template. `config.local.yaml` loses the retired settings recorded as removed and gets migrations. A full copy of the old local template is cut down to the settings and team comments it holds. Values never move between the two files.
 
 In an interactive run, show the list of changes with their reasons, and offer the diff. Then ask one yes or no question for each file. On yes, run `apply` with the draft and changes paths the last `draft` printed. On no, write nothing. Re-run the health check afterwards. A refreshed file reports as current, and running setup again drafts nothing.

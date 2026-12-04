@@ -235,17 +235,60 @@ function codexRolloutPath(storesDir: string, startMs: number, id: string): strin
   return path.join(storesDir, "codex", "sessions", ...day.split("-"), `rollout-${stamp}-${id}.jsonl`)
 }
 
+/**
+ * Antigravity keeps the session folder only in its SQLite summaries, which path relocation cannot
+ * rewrite, so the builder writes each conversation as JSON and run-scenario.ts builds the store.
+ */
+function renderAntigravity(spec: SessionSpec, root: string, ck: Clock): object[] {
+  const steps: object[] = []
+  const step = (o: object) => steps.push({ step_index: steps.length, created_at: ck.tick(), ...o })
+  const stamp = () => `Created At: ${iso(ck.t)}\nCompleted At: ${iso(ck.t)}\n`
+  const call = (name: string, args: object, result: { content: string } | { error: string }) => {
+    step({ source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] })
+    if ("error" in result) step({ source: "MODEL", type: "GENERIC", status: "ERROR", error: result.error, content: `${stamp()}Encountered error in step execution: ${result.error}` })
+    else step({ source: "MODEL", type: "GENERIC", status: "DONE", content: stamp() + result.content })
+  }
+  const shell = (cmd: string, out: string, exit = 0) =>
+    call("run_command", { CommandLine: cmd, toolSummary: cmd }, { content: `Command exited with code ${exit}.\n\nCommand output:\n${out}` })
+  const render = (turns: Turn[]) => {
+    for (const turn of turns) {
+      if ("user" in turn) step({ source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: `<USER_REQUEST>\n${turn.user}\n</USER_REQUEST>` })
+      else if ("say" in turn) step({ source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", content: turn.say })
+      else if ("sh" in turn) shell(turn.sh, turn.out, turn.exit)
+      else if ("read" in turn) call("read_file", { Path: path.join(root, turn.read) }, turn.out === null ? { error: "file does not exist" } : { content: numbered(turn.out) })
+      else if ("edit" in turn) {
+        call("edit_file", { Path: path.join(root, turn.edit), Target: turn.old, Replacement: turn.new }, turn.fail
+          ? { error: "target content not found in the file; the Target must exactly match existing file text, including whitespace" }
+          : { content: `The following changes were made to ${path.join(root, turn.edit)}` })
+      } else if ("find" in turn) shell(`rg --files -g '${turn.find}'`, turn.out.map((p) => p.replace(`${root}/`, "")).join("\n"), turn.out.length ? 0 : 1)
+      else if ("grep" in turn) shell(`rg -n '${turn.grep}'`, turn.out, turn.out ? 0 : 1)
+      else render(turn.turns)
+    }
+  }
+  render(spec.turns)
+  return steps
+}
+
 function writeSessions(cell: string, roots: { main: string; worktree: string | null }, sessions: SessionSpec[], secret: string | null) {
   const stores = path.join(cell, "stores")
   const recorded: ScenarioFile["session_ids"] = []
   for (const spec of sessions) {
-    const root = spec.cwd === "worktree" ? roots.worktree : roots.main
+    const root = spec.cwd === "worktree" ? roots.worktree : spec.cwd === "elsewhere" ? path.join(cell, "other-project") : roots.main
     if (!root) throw new Error("a worktree session needs a scenario worktree")
+    if (spec.cwd === "elsewhere") fs.mkdirSync(root, { recursive: true })
     const fill = (turns: Turn[]): Turn[] =>
       JSON.parse(substitute(JSON.stringify(turns), root, secret))
     const filled = { ...spec, turns: fill(spec.turns) }
     const start = BUILD_TIME - spec.daysAgo * DAY_MS
-    if (spec.harness === "claude") {
+    if (spec.harness === "antigravity") {
+      const id = randomUUID()
+      const ck = clock(start)
+      const steps = renderAntigravity(filled, root, ck)
+      const file = path.join(stores, "antigravity", spec.agyStore ?? "default", `${id}.json`)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ id, workspace: root, last_modified: iso(ck.t), steps }))
+      recorded.push({ harness: "antigravity", id, cwd: root })
+    } else if (spec.harness === "claude") {
       const id = randomUUID()
       const r = renderClaude(filled, root, id, clock(start))
       const project = path.join(stores, "claude", "projects", encodeClaudeProject(root))
@@ -334,8 +377,8 @@ function buildScenario(outRoot: string, s: Scenario): ScenarioFile {
     name: s.name,
     source: "synthetic",
     built_at: iso(BUILD_TIME),
-    task_skill: skillTask(s.scope, s.decisions),
-    task_control: controlTask(s.scope, s.decisions),
+    task_skill: skillTask(s.scope, s.decisions, s.envNote),
+    task_control: controlTask(s.scope, s.decisions, s.envNote),
     pass: s.pass,
     answer_key: s.answerKey,
     repo_dir: repoDir,

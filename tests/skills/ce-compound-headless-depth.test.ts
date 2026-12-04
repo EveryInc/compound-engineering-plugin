@@ -22,6 +22,7 @@ const lightweight = read("references", "lightweight.md")
 const report = read("references", "report.md")
 const assembly = read("references", "assembly.md")
 const discoverability = read("references", "refresh-and-discoverability.md")
+const form = read("references", "form.md")
 const corpus = [skill, lightweight, report, assembly, discoverability].join("\n")
 
 describe("ce-compound non-interactive depth contract (always-loaded body)", () => {
@@ -172,6 +173,38 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
     expect(lightweight).toContain(
       "This is exact-path collision handling only — do not run Full mode's semantic overlap research or dispatch subagents.",
     )
+  })
+
+  // A lesson that came back is the one capture path that removes a learning.
+  // The learning has to outlive a stronger form that failed, a first-time
+  // lesson and a corrected learning must not take this path, and Lightweight
+  // has no overlap score to act on.
+  test("a learning is replaced only after its stronger form passed validation", () => {
+    expect(skill).toMatch(/cuts down or deletes the old learning only after a validated stronger form replaces it/)
+    expect(form).toMatch(/High score against an existing learning means the lesson has come back/)
+    expect(form).toMatch(/not a return in two cases[^\n]+this same piece of work wrote that learning[^\n]+corrects a learning that became wrong/)
+    expect(form).toMatch(/When none counts, update the learning as assembly's High row describes[^\n]+why no stronger form was written/)
+    expect(assembly).toMatch(/stays untouched until the stronger form is in the tree and has passed its validation/)
+    expect(assembly).toMatch(/delete the learning, provided you have confirmed that version control tracks the file and that no other file cites its path/)
+    expect(assembly).toMatch(/When either is not confirmed, cut it down/)
+    expect(report).toContain("Moved: <none | <learning path>")
+    expect(lightweight).toMatch(/lesson that came back is not moved up a form here[^\n]+a refresh proposes the move/)
+  })
+
+  // A refresh sees the same evidence in learnings that overlap each other, but
+  // it proposes the move and applies nothing: moving a lesson up a form in an
+  // unattended sweep would write checks and delete learnings no run validated.
+  test("a refresh reports a repeated lesson as a candidate and applies nothing", () => {
+    const worthAudit = read("references", "refresh", "worth-audit.md")
+    const refreshReport = read("references", "refresh", "report.md")
+    expect(worthAudit).toMatch(/learnings in scope that record the same lesson[^\n]+candidate to move up a form/)
+    expect(worthAudit).toMatch(/A refresh writes nothing for a candidate and removes no learning because of one/)
+    expect(refreshReport).toMatch(/\*\*Recommended:\*\*[^\n]+lessons recorded in more than one learning that could move up a form/)
+  })
+
+  test("the flag-stripping rule sits with depth parsing, which every capture reads before step 1", () => {
+    expect(skill).toContain("**Read it before step 1.**")
+    expect(modes).toContain("Tokens starting with `mode:` or `depth:` are flags, not context")
   })
 
   test("describes Lightweight as reduced coverage without bounded-cost claims", () => {

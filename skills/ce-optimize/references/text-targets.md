@@ -43,7 +43,7 @@ When the project has a prompt-optimizer library installed and the harness can be
 ## Reading the score
 
 - **A ceiling is a smell, not a finish.** When the current best scores at the top of the scale on the selection set, the eval is too easy for the text as it now stands. Stop on `target_reached`, report that the set no longer separates candidates, and recommend adding harder or adversarial cases for the next run. Do not tighten the rubric or grow the set inside the run.
-- **Real gains lost to noise** on a small case set are a reason to raise the sample or repeat count, not to lower the threshold.
+- **Real gains lost to noise** on a small case set are a reason to raise the sample or repeat count, not to lower the threshold. A lower threshold would not help: a gain inside the spread Phase 1 measured between identical runs of the unchanged text is inconclusive whatever the threshold says.
 - **Length is a stated objective or it is not measured.** If shorter text matters, put `prompt_tokens` in `metric.objectives` (minimize, `role: secondary` to log it, `required` to make it a keep condition). Otherwise do not penalize length by hand.
 
 ## Where things live

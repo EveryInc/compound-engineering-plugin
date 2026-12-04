@@ -39,6 +39,8 @@ measurement:
     # Same script, a case file the selection command never reads. Scored only
     # before a keep and at final confirmation.
     command: "python eval/triage/run_cases.py --cases eval/triage/holdout.jsonl --model task-model-pinned-in-script"
+  # An explicit stability block is used as written. Phase 1 still records the
+  # spread between identical baseline runs, and a gain inside it is not kept.
   stability:
     mode: repeat
     repeat_count: 3            # the task model is not deterministic; aggregate
