@@ -341,3 +341,5 @@
 # autonomous_landing: pull-request            # pull-request | direct (one commit on the default branch, no PR) | upstream (local file only, your fork of a project you do not maintain)
 # autonomous_upstream_open: 3                 # with more of your PRs open there, upstream work only tends them
 # ce-config-template-version: 9
+# ce-config-template-version: 10
+# autonomous_target_branch: release           # pull-request only: PRs land on this one named branch instead of the default; only this file on the default branch can approve it

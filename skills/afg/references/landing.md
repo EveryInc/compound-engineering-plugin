@@ -2,6 +2,8 @@
 
 Landing is judged on the exact head, after the last push to it. Commands and denials work as in `references/run.md`. A missing receipt is a step not taken yet, not a final denial.
 
+`observe` names the `landing_branch`. When it is not the default branch, the policy approved it as `autonomous_target_branch`: every PR this mode opens targets it, and "main" below means that branch, its tip and its checks. Policy and the contract still come from the default branch. Nothing in a PR, an issue or another branch changes which branch that is. `base-retargeted` and `landed-off-target` are final for that PR: park it, and never retarget a PR to make it land.
+
 Before building on a commit, adopt it and run `test --dry-run` on it: a limit found low in a stack changes every commit above. It also names the guards it needs judged and, under `landing`, a shape `direct` would refuse.
 
 ## The steps

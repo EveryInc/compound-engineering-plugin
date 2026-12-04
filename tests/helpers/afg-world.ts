@@ -33,9 +33,11 @@ if a[:2] == ["pr", "view"]:
     out(w["prs"][a[2]])
 if a[:2] == ["pr", "merge"]:
     head = a[a.index("--match-head-commit") + 1]
+    # Someone retargets the PR between the last read and the merge; GitHub merges into whatever the base is then.
+    if w.get("retarget_on_merge"): w["prs"][a[2]]["baseRefName"] = w["retarget_on_merge"]
     if not w.get("merge_invisible"):
         import subprocess
-        subprocess.run(["git", "-C", os.path.join(d, "..", "origin.git"), "update-ref", "refs/heads/main", head], check=True)
+        subprocess.run(["git", "-C", os.path.join(d, "..", "origin.git"), "update-ref", "refs/heads/" + w["prs"][a[2]]["baseRefName"], head], check=True)
     w["prs"][a[2]].update(state="MERGED", mergeCommit={"oid": head if not w.get("merge_invisible") else "f" * 40})
     json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
 if a[0] in ("pr", "issue") and a[1] in ("close", "comment"):
@@ -49,7 +51,9 @@ if a[0] == "api":
     if m:
         if m[1] in w.get("published", []): out({"sha": m[1]})
         print(w.get("commit_error", "gh: No commit found for SHA (HTTP 422)"), file=sys.stderr); sys.exit(1)
-    if u == "graphql": out({"data": {"repository": {"mergeQueue": w.get("queue")}}})
+    if u == "graphql":
+        branch = next((x[2:] for x in a if x.startswith("b=")), "main")
+        out({"data": {"repository": {"mergeQueue": w.get("queues", {}).get(branch, w.get("queue"))}}})
     if u == "-X":
         m = re.search(r"pulls/(\\d+)/update-branch$", a[3])
         if m and w["prs"][m[1]].get("updated_head"): w["prs"][m[1]]["headRefOid"] = w["prs"][m[1]]["updated_head"]
@@ -69,8 +73,9 @@ if a[0] == "api":
         out({"total_count": len(runs), "check_runs": runs})
     if re.search(r"commits/[0-9a-f]+/status", u): out({"statuses": []})
     if "/rules/branches/" in u:
-        if w.get("rules_error"): print(w["rules_error"], file=sys.stderr); sys.exit(1)
-        out(w.get("rules", []))
+        branch = re.search(r"/rules/branches/(.+)\\?per_page", u)[1]
+        if w.get("rules_error") or branch in w.get("rules_error_on", []): print(w.get("rules_error") or "HTTP 500", file=sys.stderr); sys.exit(1)
+        out(w.get("rules_by_branch", {}).get(branch, w.get("rules", [])))
     m = re.search(r"/actions/runs.head_sha=([0-9a-f]+)", u)
     if m:
         flows = w.get("flows", {}).get(m[1], [])
@@ -118,6 +123,8 @@ export class World {
   w: any = { prs: {}, checks: {}, issues: {}, flows: {}, comments: {} }
   token = ""
   noVia = false
+  // The branch PRs are opened against and reviews are scoped to.
+  onto = "main"
 
   constructor(team: string | null = HANDS_OFF, local?: string) {
     roots.push(this.root)
@@ -195,14 +202,15 @@ export class World {
     return this
   }
   pr(n: number, files: Record<string, string>, author: any = { login: "app/dependabot", is_bot: true }, extra: any = {}) {
-    this.git(this.repo, "checkout", "-q", "-b", `pr${n}`, "origin/main")
+    if ((extra.baseRefName ?? this.onto) !== "main") this.git(this.repo, "fetch", "-q", "origin")
+    this.git(this.repo, "checkout", "-q", "-b", `pr${n}`, `origin/${extra.baseRefName ?? this.onto}`)
     for (const [p, t] of Object.entries(files)) this.write(p, t)
     const head = this.commit(`pr ${n}`, Object.keys(files))
     this.git(this.repo, "push", "-q", "origin", `HEAD:refs/pull/${n}/head`, `HEAD:refs/heads/pr${n}`)
     this.git(this.repo, "checkout", "-q", "main")
     this.w.prs[n] = {
       number: n, state: "OPEN", isDraft: false, author, headRefOid: head, headRefName: `pr${n}`, isCrossRepository: false,
-      baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "", title: "t", url: "u",
+      baseRefName: this.onto, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "", title: "t", url: "u",
       updatedAt: "2026-01-01T00:00:00Z",
       headRepositoryOwner: { login: "o" },
       api_commits: [{
@@ -216,7 +224,7 @@ export class World {
     return head
   }
   reviewJson(head: string, over: any = {}) {
-    const base = this.git(this.repo, "rev-parse", "origin/main")
+    const base = this.git(this.repo, "rev-parse", `origin/${this.onto}`)
     return {
       status: "complete", verdict: "Ready to merge", findings: [], run_id: "r",
       scope: { base, head_sha: head, files_changed: 1 }, ...over,

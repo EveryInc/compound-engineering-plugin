@@ -1,5 +1,5 @@
 # Compound Engineering -- repo config
-# ce-config-template-version: 9
+# ce-config-template-version: 10
 # Copy to .compound-engineering/config.yaml in your project root (team defaults).
 # Optional override: .compound-engineering/config.local.yaml, same keys.
 # Ordinary keys: local wins when set, then this file, then the skill default.
@@ -236,6 +236,7 @@
 # autonomous_ci: required                     # required | if-running (skips CI GitHub refuses to start, hands-off default) | ignored (direct only)
 # autonomous_ignored_checks: [deploy/old-host]   # hosted checks that do not count, such as a retired service
 # autonomous_merge_method: squash             # squash | rebase | merge (default is the first the repository allows)
+# autonomous_target_branch: release           # pull-request only: PRs land on this one named branch instead of the default; only this file on the default branch can approve it
 # autonomous_checks:                          # must pass on this machine, paths limits one to the files changed
 #   - { run: bun run test }
 #   - { run: npm run types, paths: "*.ts *.tsx" }
