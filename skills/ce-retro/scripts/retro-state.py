@@ -41,6 +41,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -416,6 +417,15 @@ ANTIGRAVITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "antigrav
 HOME_VARS = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "pi": "PI_CODING_AGENT_DIR", "omp": "PI_CODING_AGENT_DIR"}
 HISTORY_EXTRACTORS = (([os.path.join(HISTORY, "extract-skeleton.py")], ".skeleton.txt"), ([os.path.join(HISTORY, "extract-errors.py")], ".errors.txt"))
 ANTIGRAVITY_EXTRACTORS = (([ANTIGRAVITY, "skeleton"], ".skeleton.txt"), ([ANTIGRAVITY, "errors"], ".errors.txt"))
+ORCA_HOMES = {
+    "codex": ("codex-accounts/*/home", "codex-accounts/*/home/.orca-set-aside-rollouts", "codex-runtime-home/home"),
+    "claude": ("claude-profiles/*/home",),
+}
+APP_DATA_DIRS = ("~/Library/Application Support", os.environ.get("XDG_CONFIG_HOME") or "~/.config", os.environ.get("APPDATA"))
+HOST_APPS = (
+    ("T3 Code", "~/.t3/userdata", {"antigravity": ("providers/antigravity/*/antigravity-acp",)}),
+    *(("Orca", f"{base}/orca", ORCA_HOMES) for base in APP_DATA_DIRS if base),
+)
 # Keeps each extract-metadata.py call well under the OS argument-length limit.
 METADATA_CHUNK = 400
 
@@ -442,6 +452,42 @@ def session_roots(rows):
     return roots_by_row
 
 
+def host_app_homes():
+    for app, folder, homes in HOST_APPS:
+        folder = os.path.expanduser(folder)
+        if os.path.isdir(folder):
+            for harness, patterns in homes.items():
+                found = {os.path.realpath(d) for p in patterns for d in glob.glob(os.path.join(glob.escape(folder), p)) if os.path.isdir(d)}
+                yield app, folder, harness, sorted(found)
+
+
+def modified_since(path, cutoff):
+    try:
+        return os.path.getmtime(path) >= cutoff
+    except OSError:
+        return False
+
+
+def count_unread_compressed_rollouts(homes, cutoff, readable):
+    names = set()
+    for sessions in {os.path.realpath(os.path.join(home, "sessions")) for home in homes}:
+        for folder, _, files in os.walk(sessions):
+            names.update(f for f in files if f.endswith(".jsonl.zst") and f[:-4] not in readable and modified_since(os.path.join(folder, f), cutoff))
+    return len(names)
+
+
+def keep_largest_codex_copies(rows):
+    def rollout(row):
+        return os.path.basename(row["file"]) if row.get("platform") == "codex" else None
+
+    best = {}
+    for row in rows:
+        name = rollout(row)
+        if name and (name not in best or row["size"] > best[name]["size"]):
+            best[name] = row
+    return [row for row in rows if not rollout(row) or best[rollout(row)] is row]
+
+
 def cmd_sessions(args):
     if args.days < 1:
         raise Failure(EXIT_INVALID, "invalid-input", "--days must be at least 1")
@@ -463,6 +509,15 @@ def cmd_sessions(args):
             antigravity.add(os.path.realpath(store))
         else:
             stores.append((harness, os.path.realpath(store)))
+    known = list(host_app_homes())
+    for _, _, harness, homes in known:
+        if harness == "antigravity":
+            antigravity.update(homes)
+        else:
+            stores += [(harness, home) for home in homes if (harness, home) not in stores]
+    cutoff = time.time() - args.days * 86400
+    active = {("antigravity", s) for s in antigravity
+              if any(modified_since(os.path.join(s, "conversation_summaries.db" + end), cutoff) for end in ("", "-wal"))}
     discover = ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
     files, seen, warnings = [], set(), []
     for harness, store in [(None, None), *stores]:
@@ -474,8 +529,21 @@ def cmd_sessions(args):
             if not harness and not got:
                 raise Failure(EXIT_INVALID, "invalid-input", f"session discovery failed: {found.stderr.strip()}")
             warnings.append(f"discovery{' in ' + store if store else ''} exited {found.returncode}, so some stores may be missing: {found.stderr.strip()[:300]}")
-        files += [f for f in got if f not in seen]
-        seen.update(got)
+        # Codex discovery also lists ~/.agents/sessions, which says nothing about this home.
+        if harness and any(f.startswith(os.path.join(store, "")) for f in got):
+            active.add((harness, store))
+        for f in got:
+            real = os.path.realpath(f)
+            if real not in seen:
+                seen.add(real)
+                files.append(f)
+    codex_homes = [os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), *(s for h, s in stores if h == "codex")]
+    compressed = count_unread_compressed_rollouts(codex_homes, cutoff, {os.path.basename(f) for f in files})
+    if compressed:
+        warnings.append(f"{compressed} recent Codex session files across all projects are compressed (.jsonl.zst) and were not read")
+    # An app that moves a home leaves the old one behind, so existing is not enough.
+    to_find = [{"app": app, "folder": folder, "harness": harness} for app, folder, harness, homes in known
+               if not any((harness, home) in active for home in homes)]
 
     rows, totals = [], {"files_processed": 0, "parse_errors": 0, "files_without_metadata": 0, "filtered_by_cwd": 0}
     filters = flags("--cwd-filter")
@@ -492,6 +560,8 @@ def cmd_sessions(args):
                     totals[k] += obj.get(k, 0)
             else:
                 rows.append(obj)
+
+    rows = keep_largest_codex_copies(rows)
 
     antigravity = sorted(antigravity)
     if antigravity:
@@ -530,7 +600,7 @@ def cmd_sessions(args):
     searched = {"antigravity": antigravity} if antigravity else {}
     for harness, store in stores:
         searched.setdefault(harness, []).append(store)
-    emit({"wrote": dest, "by_harness": counts, "stores_searched": searched, "files_searched": len(files), **totals, "warnings": warnings})
+    emit({"wrote": dest, "by_harness": counts, "stores_searched": searched, "stores_to_find": to_find, "files_searched": len(files), **totals, "warnings": warnings})
 
 
 def extract_one(job):

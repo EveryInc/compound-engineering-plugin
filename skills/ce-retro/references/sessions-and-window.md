@@ -50,15 +50,19 @@ A single session is not filtered by the ledger's run cutoffs. Earlier decisions 
 
 A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
 
-The search looks in each harness's usual store, including every Antigravity store under `~/.gemini/`. An app that runs agents for the user can keep a harness's sessions in its own data folder instead. T3 Code does this for Antigravity: it starts it with `--gemini-dir <a folder under ~/.t3/userdata/providers/antigravity/>` and `--app-data-dir antigravity-acp`, so the store is the `antigravity-acp` folder inside the gemini dir. T3 Code's settings can also give Claude Code or Codex a home of their own. Check the data folders of agent apps installed on the machine, such as T3 Code's `~/.t3/userdata/`, for such stores. You may also read the path flags of running harness processes; do not copy their other arguments, which can hold tokens.
+The search already looks in each harness's usual store, including every Antigravity store under `~/.gemini/`, and in the folders where T3 Code and Orca are known to keep stores of their own. It does not read app settings: when T3 Code is installed, check `~/.t3/userdata/settings.json` for a non-empty `homePath` on a Claude or Codex provider, which names a home of its own for that harness.
 
-Pass each store found this way to the command below as `--store <harness>=<dir>`, repeating the flag for each one and leaving it out when you found none. The harness is `claude`, `codex`, `pi`, `omp`, or `antigravity`. The directory is the folder that directly holds Claude's `projects/`, Codex's `sessions/`, Pi's or oh-my-pi's `sessions/`, or Antigravity's `conversation_summaries.db`. The output's `stores_searched` lists every Antigravity store it read and every directory passed with `--store`.
+Any other app that runs agents for the user can also start a harness with a data folder of the app's own, and the sessions it started are then missing from the usual store. Apps keep their data in two places, so list both: the hidden folders in the home directory, and the system's application-data directory. Search the folder of every other agent app you find in either place for `projects/`, `sessions/`, and `conversation_summaries.db`, which can be several levels down. You may also read the path flags of running harness processes; do not copy their other arguments, which can hold tokens.
+
+Pass each store found this way to the command below as `--store <harness>=<dir>`, repeating the flag for each one and leaving it out when you found none. The harness is `claude`, `codex`, `pi`, `omp`, or `antigravity`. The directory is the folder that directly holds Claude's `projects/`, Codex's `sessions/`, Pi's or oh-my-pi's `sessions/`, or Antigravity's `conversation_summaries.db`.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
 "$PY" "$SKILL_DIR/scripts/retro-state.py" sessions --days "<days>" --out "<this run's scratch directory>" --store "<harness>=<dir>"
 ```
+
+The output's `stores_searched` lists the stores it read beyond the usual ones, and every Antigravity store. `stores_to_find` names T3 Code or Orca when the app is installed but the folders the script knows for one harness are missing or have no session within the days searched. The app may have moved that store. Search each listed `folder` for that harness's layout. When you find a store that `stores_searched` does not list, run the command again with every `--store` from the first run plus the new one, because each run replaces `sessions.jsonl`. Finding none is normal when the user does not run that harness in that app, and the entry can stay listed after the second run.
 
 For the last session, search about 30 days back and take the newest finished one. For a time span the user named, pass that span as the days.
 

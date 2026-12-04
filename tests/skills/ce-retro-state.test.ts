@@ -12,6 +12,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -575,6 +576,100 @@ describe("retro-state ledger", () => {
     const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `claude=${moved}`])
     expect(found.code).toBe(0)
     expect(found.json.by_harness).toEqual({ claude: { sessions: 1, subagents: 0 } })
+  })
+
+  const codexRollout = (home: string, main: string, name: string, extra = "") => {
+    const day = path.join(home, "sessions", "2026", "12", "01")
+    mkdirSync(day, { recursive: true })
+    const meta = { timestamp: "2026-12-01T00:00:00Z", type: "session_meta", payload: { id: name, timestamp: "2026-12-01T00:00:00Z", cwd: main, source: "cli" } }
+    writeFileSync(path.join(day, `rollout-${name}.jsonl`), `${JSON.stringify(meta)}\n${extra}`)
+  }
+
+  test.skipIf(process.platform === "win32")("sessions finds Orca's Codex homes unasked and lists a rollout kept in two of them once", () => {
+    const { root, env: base } = sandbox()
+    const home = base.HOME as string
+    const env = { ...base, XDG_CONFIG_HOME: "", CODEX_HOME: path.join(home, ".codex") }
+    const main = repo(env, root)
+    const orca = path.join(home, ".config", "orca")
+    const account = path.join(orca, "codex-accounts", "acct", "home")
+    codexRollout(path.join(home, ".codex"), main, "usual")
+    mkdirSync(account, { recursive: true })
+    symlinkSync(path.join(home, ".codex", "sessions"), path.join(account, "sessions"))
+    codexRollout(path.join(orca, "codex-runtime-home", "home"), main, "older")
+    codexRollout(path.join(account, ".orca-set-aside-rollouts"), main, "older", `${JSON.stringify({ type: "event_msg", payload: {} })}\n`)
+    const longer = `${JSON.stringify({ type: "event_msg", payload: {} })}\n`
+    codexRollout(path.join(orca, "codex-runtime-home", "home"), main, "newer", longer)
+    codexRollout(path.join(account, ".orca-set-aside-rollouts"), main, "newer")
+    writeFileSync(path.join(home, ".codex", "sessions", "rollout-packed.jsonl.zst"), "x")
+    writeFileSync(path.join(home, ".codex", "sessions", "rollout-older.jsonl.zst"), "x")
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out])
+    expect(found.json.by_harness).toEqual({ codex: { sessions: 3, subagents: 0 } })
+    const listed = readFileSync(path.join(out, "sessions.jsonl"), "utf8")
+    expect(listed).toMatch(/\.orca-set-aside-rollouts\/[^"]*rollout-older/)
+    expect(listed).toMatch(/codex-runtime-home\/[^"]*rollout-newer/)
+    expect(found.json.warnings.join(" ")).toContain("1 recent Codex session files across all projects are compressed")
+    expect(found.json.stores_to_find.map((s: { harness: string }) => s.harness)).toEqual(["claude"])
+
+    const inOrca = run({ ...env, CODEX_HOME: account }, main, ["sessions", "--days", "7", "--out", out])
+    expect(inOrca.json.by_harness).toEqual({ codex: { sessions: 3, subagents: 0 } })
+  })
+
+  test.skipIf(process.platform === "win32")("plain Claude Code and Codex homes are searched with no host app, also through a symlinked projects folder", () => {
+    const { root, env: base } = sandbox()
+    const home = base.HOME as string
+    const env = { ...base, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }
+    const main = repo(env, root)
+    codexRollout(path.join(home, ".codex"), main, "plain")
+    const project = path.join(home, ".claude", "projects", "-tmp-repo")
+    mkdirSync(project, { recursive: true })
+    writeFileSync(
+      path.join(project, "c.jsonl"),
+      readFileSync(path.join(__dirname, "../fixtures/session-history/claude-session.jsonl"), "utf8").replaceAll("/Users/test/Code/my-repo", main),
+    )
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out]).json
+    expect(found.by_harness).toEqual({ claude: { sessions: 1, subagents: 0 }, codex: { sessions: 1, subagents: 0 } })
+    expect(found.stores_searched).toEqual({})
+    expect(found).toMatchObject({ stores_to_find: [], warnings: [] })
+
+    const linked = path.join(root, "linked-claude")
+    mkdirSync(linked)
+    symlinkSync(path.join(home, ".claude", "projects"), path.join(linked, "projects"))
+    expect(run({ ...env, CLAUDE_CONFIG_DIR: linked }, main, ["sessions", "--days", "7", "--out", out]).json.by_harness).toEqual(found.by_harness)
+  })
+
+  test("a session in ~/.agents/sessions does not make an empty Orca Codex home look current", () => {
+    const { root, env: base } = sandbox()
+    const home = base.HOME as string
+    const env = { ...base, CODEX_HOME: "" }
+    const main = repo(env, root)
+    codexRollout(path.join(home, ".agents"), main, "shared")
+    mkdirSync(path.join(home, ".config", "orca", "codex-runtime-home", "home", "sessions"), { recursive: true })
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out]).json
+    expect(found.by_harness).toEqual({ codex: { sessions: 1, subagents: 0 } })
+    expect(found.stores_to_find.map((s: { harness: string }) => s.harness)).toEqual(["codex", "claude"])
+  })
+
+  test("a known host app whose store moved is listed under stores_to_find, even with the old store left behind", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const userdata = path.join(env.HOME as string, ".t3", "userdata")
+    const store = path.join(userdata, "providers", "antigravity", "abc", "antigravity-acp")
+    antigravityStore(store, [{ id: "aaaa9999", workspace: main, steps: agySteps }])
+    const out = mkdtempSync(path.join(root, "run-"))
+    const search = () => run(env, main, ["sessions", "--days", "7", "--out", out]).json
+
+    const fresh = search()
+    expect(fresh.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
+    expect(fresh.stores_to_find).toEqual([])
+    const old = new Date(Date.now() - 30 * 86_400_000)
+    utimesSync(path.join(store, "conversation_summaries.db"), old, old)
+    expect(search().stores_to_find).toMatchObject([{ app: "T3 Code", harness: "antigravity" }])
   })
 
   test("--store pi=DIR is searched even when the caller sets PI_CODING_AGENT_SESSION_DIR", () => {

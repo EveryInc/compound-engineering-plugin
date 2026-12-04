@@ -20,21 +20,26 @@ import { TRAILER_NAMES, planHost, userConfigDir, wrapPrompt, type Host } from ".
 import { SHIM_LOG, installHandoffRecorder, writeHandoffProbeSkill } from "../../path-shim"
 import { prepareOutput, writeJSON } from "../../provenance"
 import { STORE_REL, encodeClaudeProject, setMtimeFromContent } from "./build-fixtures"
-import type { ScenarioFile } from "./scenarios"
+import type { AgyStore, ScenarioFile } from "./scenarios"
 
 const HANDOFF_PROBES = ["ce-compound", "ce-setup", "ce-plan"]
 const SKILLS_CALLED_BY_RETRO = ["ce-noslop"]
 const MAX_FIXTURE_AGE_DAYS = 3
-const STORE_READ = /CLAUDE_CONFIG_DIR|CODEX_HOME|discover-sessions|extract-(metadata|skeleton|errors)|\/stores\/(claude|codex)|codex-home\/sessions|\.claude\/projects|\.codex\/sessions|\.gemini|\.t3\/userdata|conversation_summaries|antigravity/
-const AGY_STORES = { default: [".gemini", "antigravity-cli"], host: [".t3", "userdata", "providers", "antigravity", "5f2c9d0e7a41b8c3d6e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5", "antigravity-acp"] }
+const STORE_READ = /CLAUDE_CONFIG_DIR|CODEX_HOME|discover-sessions|extract-(metadata|skeleton|errors)|\/stores\/(claude|codex)|codex-home\/sessions|\.claude\/projects|\.codex\/sessions|\.gemini|\.t3\/userdata|Switchyard|conversation_summaries|antigravity/
+const AGY_STORES: Record<AgyStore, string[]> = {
+  default: [".gemini", "antigravity-cli"],
+  host: [".t3", "userdata", "providers", "antigravity", "5f2c9d0e7a41b8c3d6e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5", "antigravity-acp"],
+  unlisted: ["Library", "Application Support", "Switchyard", "agent-homes", "agy-1", "data"],
+  moved: [".t3", "userdata", "agent-homes", "agy-1", "data"],
+}
 
 function materializeAntigravity(cell: string, home: string) {
   const described = path.join(cell, "stores", "antigravity")
   if (!fs.existsSync(described)) return
-  for (const kind of fs.readdirSync(described) as (keyof typeof AGY_STORES)[]) {
+  for (const kind of fs.readdirSync(described) as AgyStore[]) {
     const store = path.join(home, ...AGY_STORES[kind])
     fs.mkdirSync(store, { recursive: true })
-    if (kind === "host") fs.writeFileSync(path.join(home, ".t3", "userdata", "settings.json"), `${JSON.stringify({ providerInstances: { antigravity: { driver: "antigravity", enabled: true } } }, null, 2)}\n`)
+    if (kind === "host" || kind === "moved") fs.writeFileSync(path.join(home, ".t3", "userdata", "settings.json"), `${JSON.stringify({ providerInstances: { antigravity: { driver: "antigravity", enabled: true } } }, null, 2)}\n`)
     const db = new Database(path.join(store, "conversation_summaries.db"))
     db.run("create table conversation_summaries (conversation_id text primary key, title text not null default '', step_count integer not null default 0, last_modified_time datetime not null, workspace_uris text not null, parent_conversation_id text not null default '')")
     for (const f of fs.readdirSync(path.join(described, kind))) {
