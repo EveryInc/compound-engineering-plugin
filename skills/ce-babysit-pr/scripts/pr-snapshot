@@ -2534,7 +2534,8 @@ def _apply_invocation(box, args, now):
         return
 
     if not invocation_id:
-        raise SystemExit("pass --start-invocation on the first snapshot or --invocation-id to resume it")
+        raise SystemExit("pass --start-invocation on the first snapshot, or --invocation-id, "
+                         "--session-started-at, and --invocation-budget-seconds to resume it")
 
     if continue_requested:
         if not requested_started_at or not requested_budget:
@@ -3575,9 +3576,9 @@ def main():
     s.add_argument("--invocation-id", default=None,
                    help="token emitted by the first snapshot; required on every resume")
     s.add_argument("--session-started-at", type=_session_started_at,
-                   help="fixed anchor emitted by the first snapshot; required for a new state dir")
+                   help="fixed anchor emitted by the first snapshot; required on every resume")
     s.add_argument("--invocation-budget-seconds", type=float,
-                   help=f"fixed total budget; first snapshot default {DEFAULT_INVOCATION_BUDGET_SECONDS}")
+                   help=f"fixed total budget; required on every resume; first snapshot defaults to {DEFAULT_INVOCATION_BUDGET_SECONDS}")
     s.add_argument("--continue-dead-time-seconds", type=float, default=None,
                    help="carry the prior layer's accumulated dead time into a managed-stack layer "
                         "(with --continue-invocation), so the shared active-time budget stays correct")
@@ -3667,7 +3668,8 @@ def main():
             p.error("--continue-invocation requires --invocation-id, --session-started-at, and --invocation-budget-seconds")
         if not starting and not continuing and not (args.invocation_id and args.session_started_at
                                                      and args.invocation_budget_seconds):
-            p.error("snapshot requires --start-invocation or --invocation-id")
+            p.error("Use --start-invocation for the first snapshot. To resume, supply "
+                    "--invocation-id, --session-started-at, and --invocation-budget-seconds.")
     args.func(args)
 
 
