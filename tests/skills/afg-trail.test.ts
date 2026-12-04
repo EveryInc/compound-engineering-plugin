@@ -182,6 +182,39 @@ describe("the audit", () => {
     expect(report.test).toEqual({ base: before })
   })
 
+  test.each([true, false])("audits a carried review on the recorded landing base (review before landing: %s)", (before) => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const files = { "lib/example.rb": "two\n" }
+    const reviewed = w.pr(7, files, { login: ME })
+    t(w, "adopt", "--job", id, "--pr", "7", "--head", reviewed)
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], w.reviewJson(reviewed)).json.ok).toBe(true)
+    const review = rows(w, "receipt")[0]
+
+    w.write("docs/other.md", "x\n")
+    const base = w.commit("unrelated change")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    w.git(w.repo, "rebase", "main", "pr7")
+    const head = w.head()
+    w.git(w.repo, "push", "-q", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+    w.git(w.repo, "checkout", "-q", "main")
+    w.w.prs[7].headRefOid = head
+    w.w.prs[7].api_commits[0].sha = head
+    w.save()
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", head).json.job).toBe(id)
+    if (!before) add(w, { ...review, ok: false })
+    const landing = { at: ago(0), pr: 7, head, motion: "stack" }
+    add(w, { ...landing, event: "land-intent", base })
+    w.git(w.repo, "merge", "--ff-only", head)
+    w.git(w.repo, "push", "-q", "origin", "main")
+    add(w, { ...landing, event: "land", by: "script", merge_sha: head })
+    if (!before) add(w, review)
+
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(head)
+    expect(report.review).toEqual(before ? { base: review.base, carried_from: reviewed } : null)
+  })
+
   test("a job that was started and neither adopted nor ended is listed as still going", () => {
     const w = new World().begin()
     const [going, ended] = [job(w), job(w)]

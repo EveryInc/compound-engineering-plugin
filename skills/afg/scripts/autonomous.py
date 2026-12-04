@@ -3336,13 +3336,31 @@ def job_report(repo, rows, job_id, head):
     subject = f"pr:{adopts[-1]['pr']}" if adopts[-1].get("pr") else f"direct:{adopts[-1]['sha']}"
     job = job_of(rows, job_id) or {}
 
+    # Replay a landed head with the evidence its gate could see. Settlement can happen later.
+    key = "pr" if adopts[-1].get("pr") else "sha"
+    proof = rows
+    review_base = None
+    intent = None
+    for i, row in enumerate(rows):
+        if row.get(key) != adopts[-1][key] or row.get("head") != head:
+            continue
+        if row["event"] == "land-intent":
+            intent = i
+        elif row["event"] == "land":
+            proof = rows[:i]
+            if row.get("by") == "script" and intent is not None:
+                proof = rows[:intent]
+                review_base = rows[intent].get("base")
+            break
+
     def passed(kind):
         # On whatever base it was made: a base that has since moved does not unmake a check of this head.
-        r = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == kind and r.get("subject") == subject
+        r = next((r for r in reversed(proof) if r["event"] == "receipt" and r.get("kind") == kind and r.get("subject") == subject
                   and r.get("head") == head and r.get("ok")), None)
         if not r and kind == "review":
             try:
-                r = carried_review(rows, subject, head, repo.tip())
+                base = repo.tip() if proof is rows else review_base
+                r = carried_review(proof, subject, head, base) if base else None
             except UNREADABLE:
                 r = None
             return {"base": r["base"], "carried_from": r["head"]} if r else None
