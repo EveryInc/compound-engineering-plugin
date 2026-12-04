@@ -752,9 +752,11 @@ def write_state(repo, state):
 
 
 def append(repo, event, **fields):
-    if ONTO and event in ("receipt", "land-intent", "land", "rejected"):
-        # Evidence and landings say which branch they were for.
-        fields.setdefault("onto", ONTO)
+    if event in ("receipt", "adopt", "land-intent", "land", "rejected"):
+        # Evidence, work and landings say which branch they were for; none means the default branch.
+        onto = fields.pop("onto", ONTO)
+        if onto:
+            fields["onto"] = onto
     path = os.path.join(store_dir(repo), "ledger.jsonl")
     line = (json.dumps({"event": event, "at": iso(now()), **fields}, sort_keys=True) + "\n").encode()
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -1097,14 +1099,19 @@ def counted_landings(rows, selected, cwd=None):
 
 
 def landed_count(repo, rows, motion):
-    """Clean landings in this motion since its last revert or rejected PR."""
-    lands = [r for r in rows if r["event"] == "land" and r.get("motion") == motion]
+    """Clean landings in this motion onto the current landing branch since its last revert or rejected PR.
+
+    Trust earned on one branch never counts on another. A rejection on any branch still resets it, and a revert counts
+    whether it sits on the landing branch or the default branch, where policy is read.
+    """
+    lands = [r for r in rows if r["event"] == "land" and r.get("motion") == motion and r.get("onto") == ONTO]
     resets = [parse_iso(r["at"]) for r in rows if r["event"] == "rejected" and r.get("motion") == motion]
     last = max(resets, default=None)
     ours = {r.get("merge_sha") for r in lands}
     numbers = {r["pr"] for r in lands if r.get("pr")}
     merges = {r["sha"] for r in lands if r.get("sha") and r.get("by") == "script"}
-    log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01", repo.tip()).stdout
+    log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01",
+              *dict.fromkeys((repo.tip(), repo.policy_tip()))).stdout
     possible = []
     for entry in filter(None, (e.strip("\n") for e in log.split("\x01"))):
         when, _, body = entry.partition("\x00")
@@ -1703,13 +1710,17 @@ def gate(repo, policy, rows, number):
         reasons.append("draft")
     if pr["baseRefName"] != repo.onto:
         reasons.append("not-target-base" if ONTO else "not-default-base")
+    if ONTO:
+        # GitHub's merge and update-branch calls pin the head, never the base: a retarget just before either sends it to
+        # a branch nobody approved. No later check undoes that, so the script never makes either write for a target.
+        reasons.append("target-merge-unpinned")
     if gh_json("pr", "list", "-R", repo.name, "--base", pr["headRefName"], "--state", "open", "--json", "number"):
         reasons.append("stack-member")
     if pr["reviewDecision"] in ("CHANGES_REQUESTED", "REVIEW_REQUIRED"):
         reasons.append("review-required")
     if pr["mergeable"] != "MERGEABLE":
         reasons.append("not-mergeable")
-    state, _, passed = checks_at(repo, head, pr["baseRefName"] if ONTO else None)
+    state, _, passed = checks_at(repo, head, ONTO)
     # Unstable means a check nothing requires failed, and which ones count is judged by name below.
     steady = ("CLEAN", "HAS_HOOKS", "BEHIND") + (("UNSTABLE",) if state in ("green", "not-run") else ())
     if pr["mergeStateStatus"] not in steady:
@@ -1739,7 +1750,8 @@ def gate(repo, policy, rows, number):
     reasons += said
     return reasons, {**({"promised": promised} if promised else {}),
                      "kind": (job or {}).get("kind"), "pr": number, "url": pr["url"], "head": head, "base": base, "level": level, "motion": motion,
-                     "author": author, "trust": trust, "hard_limits": stopped, "guards": guards_of(facts), "branch": pr["headRefName"]}
+                     "author": author, "trust": trust, "hard_limits": stopped, "guards": guards_of(facts), "branch": pr["headRefName"],
+                     **({"landing_branch": ONTO} if ONTO else {})}
 
 
 # --- commands ----------------------------------------------------------------
@@ -1759,23 +1771,48 @@ def cmd_policy(a, repo):
     return emit(p)
 
 
+def branch_tip(repo, branch, tips):
+    """The fresh tip of a branch a ledger row names (None: the default branch), or None when it cannot be read."""
+    if branch not in tips:
+        if branch is None:
+            tips[branch] = repo.policy_tip(fresh=True)
+        elif branch == ONTO:
+            tips[branch] = repo.tip(fresh=True)
+        elif TARGET.fullmatch(branch):
+            ref = f"refs/afg/onto/{branch}"
+            got = git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}", check=False).returncode == 0
+            tips[branch] = git("rev-parse", ref).stdout.strip() if got else None
+        else:
+            tips[branch] = None
+    return tips[branch]
+
+
 def settle(repo, rows):
-    """Record how PRs ended: a merge this script asked for, or a person's verdict on an own PR."""
+    """Record how PRs ended: a merge this script asked for, or a person's verdict on an own PR.
+
+    Each is judged against the branch recorded with it, never the one a later policy names.
+    """
     ended = {(r.get("pr"), r.get("head")) for r in rows if r["event"] in ("land", "rejected") and r.get("pr")}
     heads = {}
     for r in rows:
         if r["event"] in ("land-intent", "adopt") and r.get("pr"):
             motion = r.get("motion") or (job_of(rows, r["job"]) or {}).get("motion")
-            heads[r["pr"]] = {"head": r["head"], "motion": motion, "by": r["event"]}
+            heads[r["pr"]] = {"head": r["head"], "motion": motion, "by": r["event"], "onto": r.get("onto")}
     closed = {r["item"] for r in rows if r["event"] == "close"}
     recorded = {r["pr"] for r in rows if r["event"] == "adopt" and r.get("pr") and f"pr:{r['pr']}" not in closed}
-    tip = repo.tip(fresh=True)
+    tips = {}
+    tip = branch_tip(repo, ONTO, tips)
     intents = {r["sha"]: r for r in rows if r["event"] == "land-intent" and r.get("sha")}
     landed = {r.get("merge_sha") for r in rows if r["event"] == "land"}
     confirmed = {r["sha"] for r in rows if r["event"] == "land" and r.get("sha") and r.get("by") == "script"}
     adoptions = {r["sha"]: r for r in rows if r["event"] == "adopt" and r.get("sha")}
-    reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed
-               if git("merge-base", "--is-ancestor", sha, tip, check=False).returncode == 0}
+    rows_of = {**adoptions, **intents}
+
+    def on_branch(sha, branch):
+        at = branch_tip(repo, branch, tips)
+        return bool(at) and git("merge-base", "--is-ancestor", sha, at, check=False).returncode == 0
+
+    reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed if on_branch(sha, rows_of[sha].get("onto"))}
     included = joined_work(rows, confirmed | (reached & intents.keys()), reached)
     for sha in reached - included:
         if sha in intents:
@@ -1783,30 +1820,32 @@ def settle(repo, rows):
         else:
             job = job_of(rows, adoptions[sha]["job"]) or {}
             motion, by = job.get("motion"), "person"
-        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha)
+        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha, onto=rows_of[sha].get("onto"))
     for number, h in heads.items():
         if (number, h["head"]) in ended:
             continue
         try:
-            pr = gh_json("pr", "view", str(number), "-R", repo.name, "--json", "state,mergeCommit,headRefOid" + (",baseRefName" if ONTO else ""))
+            pr = gh_json("pr", "view", str(number), "-R", repo.name, "--json", "state,mergeCommit,headRefOid,baseRefName")
         except Failure:
             continue  # one unreadable PR never stops a run; asked again next time
-        if ONTO and pr["state"] == "MERGED" and pr.get("baseRefName") != ONTO:
-            # Retargeted before the merge went through: never a clean landing, and the owner hears of it.
-            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], why="landed-off-target", landed_on=pr.get("baseRefName"))
+        meant = h["onto"] or repo.default
+        if pr["state"] == "MERGED" and pr.get("baseRefName") != meant:
+            # Merged into a branch it was not recorded for: never a clean landing, and the owner hears of a merge the script asked for.
+            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], why="landed-off-target",
+                   landed_on=pr.get("baseRefName"), onto=h["onto"])
             if h["by"] == "land-intent":
                 append(repo, "park", item=f"pr:{number}", updated=None, main=None, tip=tip, why="landed-off-target",
                        recommend=f"check what merged into {pr.get('baseRefName')} and revert it if it should not be there",
-                       needs="authority", tried="the script merged it after reading its base as the approved target", instruction=None)
+                       needs="authority", tried=f"the script merged it after reading its base as {meant}", instruction=None)
         elif pr["state"] == "MERGED" and pr["headRefOid"] == h["head"]:
             sha = (pr.get("mergeCommit") or {}).get("oid") or ""
-            if not SHA.match(sha) or git("merge-base", "--is-ancestor", sha, tip, check=False).returncode != 0:
-                continue  # merged, but not visible on the default branch; asked again next run
+            if not SHA.match(sha) or not on_branch(sha, h["onto"]):
+                continue  # merged, but not visible on its branch yet; asked again next run
             append(repo, "land", pr=number, motion=h["motion"], head=h["head"],
-                   by="script" if h["by"] == "land-intent" else "person", merge_sha=sha)
+                   by="script" if h["by"] == "land-intent" else "person", merge_sha=sha, onto=h["onto"])
         elif pr["state"] in ("MERGED", "CLOSED") and number in recorded:
             # Closed, or merged only after a person changed it: not a clean landing.
-            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"])
+            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], onto=h["onto"])
 
 
 def not_the_maintainer(repo, policy):
@@ -2126,7 +2165,7 @@ def handling(repo, policy, rows, p):
     level = level_for(policy, motion, who, landed_count(repo, rows, motion))
     if LEVELS.index(level) < LEVELS.index("babysit"):
         return "diff-only"
-    return "land" if trust == "trusted" and level == "merge" else "babysit"
+    return "land" if trust == "trusted" and level == "merge" and not ONTO else "babysit"
 
 
 def unfinished(rows):
@@ -2930,6 +2969,8 @@ def cmd_update(a, repo):
     blocking = [r for r in reasons if r not in remade and not r.startswith(("test-", "review-missing", "review-failed", "rule-", "guard-"))]
     if blocking or "behind" not in reasons:
         return deny(*(blocking or ["not-behind"]), **facts)
+    if ONTO:
+        return deny("target-merge-unpinned", **facts)  # gate says so too; this is the write it protects
     if a.dry_run:
         return emit({"would_update": a.pr, **facts})
     with locked(repo):
@@ -2969,6 +3010,8 @@ def cmd_land(a, repo):
         reasons.append("head-moved")
     if reasons:
         return deny(*reasons, **facts)
+    if ONTO:
+        return deny("target-merge-unpinned", **facts)  # gate says so too; this is the write it protects
     if a.dry_run:
         return emit({"would_merge": a.pr, **facts})
     method = merge_method(repo, policy)
@@ -2976,21 +3019,10 @@ def cmd_land(a, repo):
         require_lease(repo, a.token)
         if repo.tip(fresh=True) != facts["base"]:
             return deny("base-moved", **facts)
-        if ONTO:
-            # GitHub pins a merge to its head only. Read the base again as late as possible, and check where it went after.
-            live = pr_view(repo, a.pr)
-            if live["state"] != "OPEN" or live["headRefOid"] != a.head:
-                return deny("head-moved", **facts)
-            if live["baseRefName"] != ONTO:
-                return deny("base-retargeted", **facts)
         append(repo, "land-intent", pr=a.pr, motion=facts["motion"], head=a.head, base=facts["base"])
         gh("pr", "merge", str(a.pr), "-R", repo.name, method, "--match-head-commit", a.head)
         settle(repo, ledger(repo))
-        rows = ledger(repo)
-        done = [r for r in rows if r["event"] == "land" and r.get("pr") == a.pr and r["head"] == a.head]
-        off = [r for r in rows if r["event"] == "rejected" and r.get("pr") == a.pr and r["head"] == a.head and r.get("why") == "landed-off-target"]
-    if off:
-        return deny("landed-off-target", **facts, landed_on=off[-1].get("landed_on"))
+        done = [r for r in ledger(repo) if r["event"] == "land" and r.get("pr") == a.pr and r["head"] == a.head]
     if not done:
         return deny("not-confirmed-merged", **facts)
     return emit({"landed": a.pr, "merge_sha": done[-1]["merge_sha"]})

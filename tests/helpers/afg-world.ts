@@ -33,8 +33,6 @@ if a[:2] == ["pr", "view"]:
     out(w["prs"][a[2]])
 if a[:2] == ["pr", "merge"]:
     head = a[a.index("--match-head-commit") + 1]
-    # Someone retargets the PR between the last read and the merge; GitHub merges into whatever the base is then.
-    if w.get("retarget_on_merge"): w["prs"][a[2]]["baseRefName"] = w["retarget_on_merge"]
     if not w.get("merge_invisible"):
         import subprocess
         subprocess.run(["git", "-C", os.path.join(d, "..", "origin.git"), "update-ref", "refs/heads/" + w["prs"][a[2]]["baseRefName"], head], check=True)
