@@ -545,6 +545,25 @@ describe("retro-state ledger", () => {
     expect(ex.json.no_transcript.sort()).toEqual(["aaaa7777", "bbbb8888"])
   })
 
+  test("an Antigravity conversation with an unreadable date is dated by its transcript, and skipped with a warning when it has none", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const store = path.join(root, "agy")
+    antigravityStore(store, ["recent", "stale", "undated"].map((id) => ({ id, workspace: main, steps: agySteps })))
+    const db = new Database(path.join(store, "conversation_summaries.db"))
+    db.run("update conversation_summaries set last_modified_time = 'not-a-date'")
+    db.close()
+    const old = new Date(Date.now() - 30 * 86_400_000)
+    utimesSync(path.join(store, "brain", "stale", ".system_generated", "logs", "transcript_full.jsonl"), old, old)
+    rmSync(path.join(store, "brain", "undated"), { recursive: true })
+    const out = mkdtempSync(path.join(root, "run-"))
+
+    const found = run(env, main, ["sessions", "--days", "7", "--out", out, "--store", `antigravity=${store}`]).json
+    const listed = readFileSync(path.join(out, "sessions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).session)
+    expect(listed).toEqual(["recent"])
+    expect(found.warnings.join(" ")).toContain("skipped conversation undated")
+  })
+
   test("an Antigravity store without workspace columns is a warning, not zero sessions", () => {
     const { root, env } = sandbox()
     const main = repo(env, root)

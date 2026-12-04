@@ -105,10 +105,15 @@ def cmd_sessions(args):
                 continue
             logs = os.path.join(store, "brain", cid, ".system_generated", "logs")
             file = next((os.path.join(logs, n) for n in TRANSCRIPTS if os.path.isfile(os.path.join(logs, n))), None)
+            if not last:
+                if not file:
+                    meta["warnings"].append(f"{store}: skipped conversation {cid}: no readable date and no transcript file")
+                    continue
+                last = datetime.fromtimestamp(os.path.getmtime(file), timezone.utc)
+                if last < since:
+                    continue
             out = {"platform": "antigravity", "session": cid, "cwd": paths[0], "store": store,
-                   "steps": row.get("step_count"), "title": row.get("title") or None}
-            if last:
-                out["last_ts"] = last.isoformat()
+                   "steps": row.get("step_count"), "title": row.get("title") or None, "last_ts": last.isoformat()}
             if file:
                 out["file"], out["size"] = file, os.path.getsize(file)
             else:
