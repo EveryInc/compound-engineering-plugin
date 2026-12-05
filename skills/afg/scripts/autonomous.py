@@ -701,11 +701,15 @@ def read_state(repo):
 def write_state(repo, state):
     d = store_dir(repo)
     fd, tmp = tempfile.mkstemp(dir=d)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(state, f)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, os.path.join(d, "state.json"))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(state, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, os.path.join(d, "state.json"))
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def append(repo, event, **fields):
@@ -720,8 +724,19 @@ def append(repo, event, **fields):
             os.lseek(fd, size - 1, os.SEEK_SET)
             if os.read(fd, 1) != b"\n":
                 line = b"\n" + line
-        while line:
-            line = line[os.write(fd, line):]
+        # Callers hold the repository lock. A short write followed by ENOSPC
+        # must not leave half an event for the next ledger reader.
+        written = 0
+        try:
+            while written < len(line):
+                count = os.write(fd, line[written:])
+                if count == 0:
+                    raise OSError("ledger write made no progress")
+                written += count
+        except OSError:
+            if written:
+                os.ftruncate(fd, size)
+            raise
     finally:
         os.close(fd)
 
@@ -1813,9 +1828,15 @@ def cmd_begin(a, repo):
                 append(repo, "blocked", item=held["item"], parked_at=held["at"])
             write_state(repo, {})
             return emit({"token": None, "mode": "blocked", "item": held["item"], "why": held["why"], "recommend": held["recommend"], "tell_owner": first})
-        append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
+        under_allowance = allowance(repo) is not None
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
                            "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
+        try:
+            append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=under_allowance)
+        except (Failure, OSError):
+            # Still under the lock: only this unissued lease can be here.
+            os.unlink(os.path.join(store_dir(repo), "state.json"))
+            raise
     for block in git("worktree", "list", "--porcelain").stdout.split("\n\n"):
         tree = block.split("\n")[0][len("worktree "):]
         if os.path.basename(os.path.dirname(tree)).startswith("afg-test-"):
