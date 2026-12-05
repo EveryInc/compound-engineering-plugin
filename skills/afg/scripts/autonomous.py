@@ -724,8 +724,19 @@ def append(repo, event, **fields):
             os.lseek(fd, size - 1, os.SEEK_SET)
             if os.read(fd, 1) != b"\n":
                 line = b"\n" + line
-        while line:
-            line = line[os.write(fd, line):]
+        # Callers hold the repository lock. A short write followed by ENOSPC
+        # must not leave half an event for the next ledger reader.
+        written = 0
+        try:
+            while written < len(line):
+                count = os.write(fd, line[written:])
+                if count == 0:
+                    raise OSError("ledger write made no progress")
+                written += count
+        except OSError:
+            if written:
+                os.ftruncate(fd, size)
+            raise
     finally:
         os.close(fd)
 
