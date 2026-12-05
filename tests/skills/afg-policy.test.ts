@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -69,6 +69,28 @@ describe("policy", () => {
 })
 
 describe("lease and caps", () => {
+  test.each(["lease", "ledger"])("a failed %s write records no start and permits a retry", (failedWrite) => {
+    const w = new World()
+    const probe = `
+import errno, os, sys
+from unittest.mock import patch
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import autonomous
+operation = "os.fsync" if sys.argv[2] == "lease" else "autonomous.append"
+sys.argv = [sys.argv[1], "begin"]
+with patch(operation, side_effect=OSError(errno.ENOSPC, "simulated full disk")):
+    autonomous.main()
+`
+    const result = spawnSync("python3", ["-B", "-c", probe, SCRIPT, failedWrite], { cwd: w.repo, env: w.env, encoding: "utf8" })
+    expect(result.stderr + result.stdout).toContain("simulated full disk")
+    const dir = path.join(w.repo, ".context/compound-engineering/afg")
+    const ledger = path.join(dir, "ledger.jsonl")
+    const events = existsSync(ledger) ? readFileSync(ledger, "utf8") : ""
+    expect(events).not.toContain('"event": "run"')
+    expect(readdirSync(dir).filter((name) => name.startsWith("tmp"))).toEqual([])
+    expect(w.run(["begin"]).json.mode).toBe("act")
+  })
+
   test("a second run is locked out and an old token is refused after takeover", () => {
     const w = new World().begin()
     const refused = w.run(["begin"])
