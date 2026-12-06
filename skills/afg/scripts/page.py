@@ -11,7 +11,7 @@ import re
 WHY = {"contract-human": "The contract says a person looks at this kind of work.", "hard-limit": "It touches something only a person may land.",
        "major-update": "It is a major update.", "not-listed": "The contract does not list this work.",
        "not-open-to-author": "The contract does not open this work to its author.", "author-not-trusted": "Its author is not on the trusted list.",
-       "origin-not-trusted": "Someone not on the trusted list asked for it or spoke on it.", "draft": "It is still a draft.",
+       "origin-not-trusted": "AFG could not verify that all input to this work came from trusted sources.", "draft": "It is still a draft.",
        "guard-failed": "It loosens a check."}
 
 
