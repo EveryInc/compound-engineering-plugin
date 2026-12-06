@@ -275,6 +275,9 @@ test("clean removes what landed work left, and nothing else", () => {
     w.git(tree, "add", "-A")
     w.git(tree, "commit", "-q", "-m", name)
     const sha = w.git(tree, "rev-parse", "HEAD")
+    if (name === "landed") {
+      w.git(w.repo, "worktree", "add", "-q", "-b", "checking", path.join(w.root, "afg-check-fixture", "tree"), sha)
+    }
     w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha])
     return { job, sha, tree }
   }
@@ -290,10 +293,13 @@ test("clean removes what landed work left, and nothing else", () => {
   writeFileSync(path.join(dirty.tree, "notes.txt"), "mine")
   const open = make("open", "c.rb")
   w.git(w.repo, "worktree", "add", "-q", "-b", "theirs", path.join(w.root, "theirs"), "origin/main~1")
+  const checking = path.join(w.root, "afg-check-fixture", "tree")
+  const preview = w.run(["clean", "--token", w.token, "--dry-run"]).json
+  expect(preview.removed).not.toContain(checking)
   const r = w.run(["clean", "--token", w.token]).json
   expect(r.removed).toEqual([landed.tree, "refs/heads/landed"])
   expect(r.left).toEqual([{ worktree: dirty.tree, head: dirty.sha }])
-  expect(w.git(w.repo, "branch", "--format=%(refname:short)").split("\n").sort()).toEqual(["dirty", "main", "open", "theirs"])
+  expect(w.git(w.repo, "branch", "--format=%(refname:short)").split("\n").sort()).toEqual(["checking", "dirty", "main", "open", "theirs"])
   expect(readFileSync(path.join(open.tree, "c.rb"), "utf8")).toBe("two\n")
 })
 

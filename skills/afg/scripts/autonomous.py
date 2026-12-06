@@ -1853,6 +1853,10 @@ def cmd_clean(a, repo):
     in_use = set()
     for lines in list(worktrees()):
         tree, head = lines["worktree"], lines.get("HEAD", "")
+        # An active check can hold the adopted SHA. Only its creator cleans up its checkout.
+        if re.match(r"afg-(test|check|guard)-", os.path.basename(os.path.dirname(tree))):
+            in_use.add(lines.get("branch"))
+            continue
         if (tree, head) in ours and "locked" not in lines and not (here + os.sep).startswith(os.path.realpath(tree) + os.sep):
             # Without --force, git itself refuses a tree with changed or untracked files.
             if not a.dry_run and git("worktree", "remove", tree, check=False).returncode != 0:
