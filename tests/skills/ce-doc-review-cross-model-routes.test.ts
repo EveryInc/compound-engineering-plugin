@@ -1100,7 +1100,33 @@ describe("cross-model-doc-review antigravity route", () => {
     expect(resolvePeers("gemini", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS)).not.toContain("antigravity")
     expect(resolvePeers("claude", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).not.toContain("antigravity")
   })
+
+  test("a backend error in the runtime's transcript ends the unanswered turn and names the error (#2115)", () => {
+    const base = acpStream({ stopReason: null, sleep: 60 })
+    writeFileSync(`${base}.transcript`, ANTIGRAVITY_502)
+    const sb = sandbox(ANTIGRAVITY_BINS, base)
+    const runDir = makeRunDir()
+    const r = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CROSS_MODEL_IDLE_SECS: "15" })
+    expect(r.stderr).toContain("peer run ended: Antigravity backend error 502: The model is currently unreachable.")
+    expect(r.stderr).not.toContain("peer output idle")
+    expect(r.files).toEqual([])
+  })
+
+  test("a turn that ends normally still publishes when the transcript holds an error", () => {
+    const base = acpStream({ text: review() })
+    writeFileSync(`${base}.transcript`, ANTIGRAVITY_502)
+    const sb = sandbox(ANTIGRAVITY_BINS, base)
+    const runDir = makeRunDir()
+    run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(published(runDir, "adversarial-antigravity.json").findings).toHaveLength(1)
+  })
 })
+
+// What agy_acp_server.par 1.5.2 writes when its backend call fails at ~300s.
+const ANTIGRAVITY_502 = [
+  JSON.stringify({ type: "USER_INPUT", content: "Review the document." }),
+  JSON.stringify({ type: "ERROR_MESSAGE", error: "The model is currently unreachable.", error_code: 502 }),
+].join("\n") + "\n"
 
 describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("forces reviewer to <lens>-<provider>, backfills soft arrays, and records route receipts", () => {

@@ -986,6 +986,17 @@ describe("ce-pov antigravity route", () => {
     expect(result.files).toEqual([])
   })
 
+  test("a backend error in the runtime's transcript ends the unanswered turn and names the error (#2115)", () => {
+    const base = acpStream({ stopReason: null, sleep: 60 })
+    writeFileSync(`${base}.transcript`, `${JSON.stringify({ type: "ERROR_MESSAGE", error: "The model is currently unreachable.", error_code: 502 })}\n`)
+    const sb = sandbox(ANTIGRAVITY_BINS, base)
+    const dir = runDir()
+    const result = run(["claude", "antigravity", payload(), dir], dir, { ...sb.env, CROSS_MODEL_IDLE_SECS: "15" })
+    expect(result.stderr).toContain("peer run ended: Antigravity backend error 502: The model is currently unreachable.")
+    expect(result.stderr).not.toContain("peer output idle")
+    expect(result.files).toEqual([])
+  })
+
   test("a pinned non-Gemini model skips before acpx", () => {
     const sb = sandbox(ANTIGRAVITY_BINS)
     const dir = runDir()

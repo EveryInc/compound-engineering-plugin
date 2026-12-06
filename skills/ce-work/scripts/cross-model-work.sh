@@ -350,6 +350,17 @@ acpx_node_startup_line() {   # <stderr-log>
   [ -n "$line" ] || line="$(grep -m1 -E '^node:' "$1" 2>/dev/null)"
   printf '%s' "$line"
 }
+
+# Antigravity's runtime writes a backend failure, such as a 502 when the model is
+# unreachable, to its own transcript and never answers session/prompt, so the
+# turn would otherwise sit out the whole idle cap.
+acpx_antigravity_error() {   # <gemini-home> -> "Antigravity backend error <code>: <message>", or nothing
+  local logs=("$1"/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl)
+  [ -f "${logs[0]}" ] || return 0
+  grep -hF ERROR_MESSAGE "${logs[@]}" 2>/dev/null |
+    jq -nrR 'first(inputs | fromjson? | select(.type? == "ERROR_MESSAGE"))
+      | "Antigravity backend error \(.error_code // "unknown"): \(.error // "no message")" | .[:200]' 2>/dev/null
+}
 # --- end acpx transport -----------------------------------------------------
 
 # Cursor routes take Cursor's ACP model ids, which may carry a bracketed preset
@@ -581,6 +592,7 @@ CLAUDE_WRAPPER=""
 GEMINI_HOME_DIR=""
 PI_WRAPPER=""
 SESSION_STALL_MARKER="$SCRATCH/session-stalled"
+RUNTIME_ERROR_MARKER="$SCRATCH/runtime-error"
 RAW_LIMIT_MARKER="$SCRATCH/raw-output-limit"
 PACKET_SNAPSHOT="$SCRATCH/unit-packet"
 AUTH_VALUES="$SCRATCH/authorization-values"
@@ -1219,6 +1231,14 @@ launch_route() {
           break
         fi
       fi
+      if [ "$ROUTE" = antigravity ]; then
+        runtime_error="$(acpx_antigravity_error "$GEMINI_HOME_DIR")"
+        if [ -n "$runtime_error" ]; then
+          printf '%s' "$runtime_error" > "$RUNTIME_ERROR_MARKER"
+          stop_route "$ACTIVE_ROUTE_PID"
+          break
+        fi
+      fi
       if [ "$current" != "$previous" ]; then
         log "activity route=$ROUTE output-updated"
         previous="$current"
@@ -1295,6 +1315,7 @@ case "$OUTCOME" in
     ;;
   *)
     REASON="$(acpx_permission_cancel_reason "$RAW_STDOUT" "$ROUTE_EXIT")"
+    [ -n "$REASON" ] || [ ! -f "$RUNTIME_ERROR_MARKER" ] || REASON="$(redact_stream < "$RUNTIME_ERROR_MARKER")"
     [ -n "$REASON" ] || REASON="$(acpx_failure_evidence "$STREAM")"
     publish_unavailable "fixed route ended with $OUTCOME (acpx exit $ROUTE_EXIT)${REASON:+: $REASON}" failed "$ROUTE" || exit 2
     exit 1

@@ -448,6 +448,17 @@ acpx_node_startup_line() {   # <stderr-log>
   [ -n "$line" ] || line="$(grep -m1 -E '^node:' "$1" 2>/dev/null)"
   printf '%s' "$line"
 }
+
+# Antigravity's runtime writes a backend failure, such as a 502 when the model is
+# unreachable, to its own transcript and never answers session/prompt, so the
+# turn would otherwise sit out the whole idle cap.
+acpx_antigravity_error() {   # <gemini-home> -> "Antigravity backend error <code>: <message>", or nothing
+  local logs=("$1"/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl)
+  [ -f "${logs[0]}" ] || return 0
+  grep -hF ERROR_MESSAGE "${logs[@]}" 2>/dev/null |
+    jq -nrR 'first(inputs | fromjson? | select(.type? == "ERROR_MESSAGE"))
+      | "Antigravity backend error \(.error_code // "unknown"): \(.error // "no message")" | .[:200]' 2>/dev/null
+}
 # --- end acpx transport -----------------------------------------------------
 
 # --- model-identity receipt ---------------------------------------------------
@@ -973,6 +984,7 @@ stop_heartbeat() {
 run_peer_cmd() {   # CMD already built for PEER_ROUTE; streams to PEERLOG, diagnostics to PEERERR
   local prev; case "$-" in *m*) prev=1;; *) prev=0;; esac
   SESSION_STALLED=false
+  RUNTIME_ERROR=""
   set -m
   # Start npx from private scratch: npx resolves packages from its working
   # directory's node_modules and .npmrc first, and acpx gets the agent's cwd from --cwd.
@@ -999,6 +1011,10 @@ run_peer_cmd() {   # CMD already built for PEER_ROUTE; streams to PEERLOG, diagn
         SESSION_STALLED=true
         log "Antigravity opened no session within ${ACPX_SESSION_START_SECS}s; reaping peer process group"; reap "$pid"; break
       fi
+    fi
+    if [ "$PEER_ROUTE" = antigravity ]; then
+      RUNTIME_ERROR="$(acpx_antigravity_error "$GEMINI_HOME_DIR")"
+      [ -z "$RUNTIME_ERROR" ] || { reap "$pid"; break; }
     fi
     sleep 1
   done
@@ -1176,6 +1192,7 @@ attempt_route() {   # <provider> <route>
         PROVIDER_OUTCOME="overloaded"
       fi
       cancel_reason="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
+      [ -n "$cancel_reason" ] || cancel_reason="$RUNTIME_ERROR"
       if [ -n "$cancel_reason" ]; then
         log "peer run ended: $cancel_reason (acpx exit $PEER_EXIT)"
       else

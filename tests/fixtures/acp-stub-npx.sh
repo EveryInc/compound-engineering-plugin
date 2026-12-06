@@ -5,6 +5,8 @@
 #                          prints <base>.stdout and <base>.stderr when present, sleeps
 #                          for the seconds in <base>.sleep when present, and exits
 #                          with the code in <base>.exit (default 0)
+#                          copies <base>.transcript, when present, to where the
+#                          Antigravity runtime writes its transcript under GEMINI_HOME
 #   ACP_STUB_NPX_ARGV_LOG  if set, receives one argv entry per line
 #   ACP_STUB_NPX_ENV_LOG   if set, receives the npm_config_* settings acpx runs under,
 #                          the adapter launch variables, and the contents of the
@@ -63,7 +65,7 @@ if [ -n "${ACP_STUB_NPX_CALLS:-}" ]; then
   n=$(cat "$ACP_STUB_NPX_CALLS" 2>/dev/null || echo 0)
   n=$((n + 1))
   echo "$n" > "$ACP_STUB_NPX_CALLS"
-  for ext in stdout stderr exit sleep; do
+  for ext in stdout stderr exit sleep transcript; do
     if [ -f "$base.$n.$ext" ]; then base="$base.$n"; break; fi
   done
 fi
@@ -76,6 +78,10 @@ if [ -n "${ACP_STUB_NPX_PROMPT_LOG:-}" ]; then
 fi
 [ -f "$base.stdout" ] && cat "$base.stdout"
 [ -f "$base.stderr" ] && cat "$base.stderr" >&2
+if [ -f "$base.transcript" ] && [ -n "${GEMINI_HOME:-}" ]; then
+  logs="$GEMINI_HOME/antigravity-acp/brain/stub-brain/.system_generated/logs"
+  mkdir -p "$logs" && cp "$base.transcript" "$logs/transcript.jsonl"
+fi
 if [ -f "$base.sleep" ]; then
   sleep "$(cat "$base.sleep")" &
   [ -n "${ACP_STUB_NPX_PID_FILE:-}" ] && printf '%s\n%s\n' "$$" "$!" > "$ACP_STUB_NPX_PID_FILE"

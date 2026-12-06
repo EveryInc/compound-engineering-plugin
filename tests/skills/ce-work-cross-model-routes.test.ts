@@ -987,6 +987,17 @@ describe("ce-work antigravity route", () => {
     expect(Date.now() - started).toBeLessThan(25_000)
   }, 60_000)
 
+  test("a backend error in the runtime's transcript stops the unanswered turn and names the error (#2115)", () => {
+    const f = fixture()
+    const base = stream((b) => acpStreamAt(b, { text: [], stopReason: null, sleep: 30 }))
+    writeFileSync(`${base}.transcript`, `${JSON.stringify({ type: "ERROR_MESSAGE", error: "The model is currently unreachable.", error_code: 502 })}\n`)
+    const started = Date.now()
+    const result = run("antigravity", f, withBin(stubBin(f, base), { CE_WORK_ACTIVITY_POLL_SECS: "1" }))
+    expect(result.result.terminal_status).toBe("failed")
+    expect(result.result.failure_reason).toContain("Antigravity backend error 502: The model is currently unreachable.")
+    expect(Date.now() - started).toBeLessThan(25_000)
+  }, 60_000)
+
   test("the model check reports a session still waiting for sign-in as not offered", () => {
     const f = fixture()
     const bin = stubBin(f, stream(signInWaitStream))

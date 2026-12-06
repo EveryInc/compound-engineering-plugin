@@ -1589,6 +1589,17 @@ describe("cross-model-adversarial-review antigravity route", () => {
     expect(peerOutputs(r.files)).toEqual([])
   })
 
+  test("a backend error in the runtime's transcript ends the unanswered turn and names the error (#2115)", () => {
+    const base = acpStream({ stopReason: null, sleep: 60 })
+    writeFileSync(`${base}.transcript`, `${JSON.stringify({ type: "ERROR_MESSAGE", error: "The model is currently unreachable.", error_code: 502 })}\n`)
+    const sb = sandbox(ANTIGRAVITY_BINS, base)
+    const runDir = makeRunDir()
+    const r = run(["claude", "antigravity", "HEAD", runDir], runDir, { ...sb.env, CROSS_MODEL_IDLE_SECS: "15" })
+    expect(r.stderr).toContain("peer run ended: Antigravity backend error 502: The model is currently unreachable.")
+    expect(r.stderr).not.toContain("peer output idle")
+    expect(peerOutputs(r.files)).toEqual([])
+  })
+
   test("the peer gets a private oauth-personal GEMINI_HOME and the helper beside the runtime, never ambient Google keys", () => {
     const sb = sandbox(ANTIGRAVITY_BINS)
     const runDir = makeRunDir()
