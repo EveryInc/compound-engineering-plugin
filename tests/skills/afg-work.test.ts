@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -243,6 +243,25 @@ test("the line is first come first served, and a place left by a dead process is
   waiting.kill()
   // An unawaited child stays a zombie, which the test runner reads as a lost exit.
   await waiting.exited
+})
+
+test("cleanup and startup preserve an unowned checkout with a temporary directory name", () => {
+  const w = new World().begin()
+  const parent = path.join(w.root, "afg-test-fixture")
+  const tree = path.join(parent, "tree")
+  w.git(w.repo, "worktree", "add", "-q", "--detach", tree, "origin/main")
+  const note = path.join(tree, "notes.txt")
+  writeFileSync(note, "unfinished")
+  utimesSync(parent, 1, 1)
+
+  const preview = w.run(["clean", "--token", w.token, "--dry-run"])
+  expect(preview.code).toBe(0)
+  expect(preview.json.removed).not.toContain(tree)
+  expect(w.run(["clean", "--token", w.token]).code).toBe(0)
+  expect(w.run(["end", "--token", w.token]).code).toBe(0)
+  w.begin()
+  expect(readFileSync(note, "utf8")).toBe("unfinished")
+  expect(w.git(w.repo, "worktree", "list", "--porcelain")).toContain(`worktree ${tree}\n`)
 })
 
 test("clean removes what landed work left, and nothing else", () => {

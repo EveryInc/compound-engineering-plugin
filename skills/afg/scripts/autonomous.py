@@ -1816,10 +1816,6 @@ def cmd_begin(a, repo):
         append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
                            "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
-    for block in git("worktree", "list", "--porcelain").stdout.split("\n\n"):
-        tree = block.split("\n")[0][len("worktree "):]
-        if os.path.basename(os.path.dirname(tree)).startswith("afg-test-"):
-            git("worktree", "remove", "--force", tree, check=False)
     return emit({"token": token, "mode": "act", "reclaimed": reclaimed, "jobs_left": jobs_left(policy, ledger(repo))})
 
 
@@ -1857,15 +1853,6 @@ def cmd_clean(a, repo):
     in_use = set()
     for lines in list(worktrees()):
         tree, head = lines["worktree"], lines.get("HEAD", "")
-        stray = re.match(r"afg-(test|check|guard)-", os.path.basename(os.path.dirname(tree)))
-        if stray:
-            # One may be running now. A run ends well within this.
-            if os.path.isdir(tree) and now().timestamp() - os.path.getmtime(os.path.dirname(tree)) < 6 * 3600:
-                continue
-            if not a.dry_run:
-                git("worktree", "remove", "--force", tree, check=False)
-            removed.append(tree)
-            continue
         if (tree, head) in ours and "locked" not in lines and not (here + os.sep).startswith(os.path.realpath(tree) + os.sep):
             # Without --force, git itself refuses a tree with changed or untracked files.
             if not a.dry_run and git("worktree", "remove", tree, check=False).returncode != 0:
