@@ -5,6 +5,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
+import { compareVersions } from "../scripts/test-acpx-contract"
 import { ACPX_PIN } from "./helpers/acpx-pin"
 
 setDefaultTimeout(60_000)
@@ -238,7 +239,8 @@ describe.skipIf(process.env.ACPX_CONTRACT !== "1" || process.platform === "win32
     expect(signalled).toBe(true)
     expect(run.lines.some((line) => line.method === "session/cancel")).toBe(true)
     expect(promptResponse(run)?.result?.stopReason).toBe("cancelled")
-    expect(run.code).toBe(0)
+    // acpx 0.23.0 preserves the interrupted exit status after cancellation completes.
+    expect(run.code).toBe(compareVersions(VERSION, "0.23.0") >= 0 ? 130 : 0)
   })
 
   test("an unknown --model exits 1 before any session/prompt and names the available models", async () => {
