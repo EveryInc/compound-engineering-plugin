@@ -274,6 +274,12 @@ test("clean removes what landed work left, and nothing else", () => {
   }
   const landed = make("landed", "a.rb")
   land(landed)
+  const preview = w.run(["clean", "--token", w.token, "--dry-run"]).json
+  expect(preview.removed).toEqual([])
+  expect(preview.candidates).toEqual([landed.tree, "refs/heads/landed"])
+  expect(existsSync(landed.tree)).toBe(true)
+  expect(w.git(w.repo, "rev-parse", "refs/heads/landed")).toBe(landed.sha)
+
   const dirty = make("dirty", "b.rb")
   land(dirty)
   writeFileSync(path.join(dirty.tree, "notes.txt"), "mine")
