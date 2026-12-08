@@ -17,7 +17,7 @@ Subcommands:
            observed state atomically, emit the actionable set as JSON.
   mark     --state-dir DIR --invocation-id ID --session-started-at TIME
            --invocation-budget-seconds N (--thread ID --disposition open|dispatched
-           | --comment ID --disposition open|dispatched | --check KEY
+           | --comment ID --disposition open|dispatched | --check KEY [--disposition open|dispatched|advisory]
            | --disposition needs-human --residual-file FILE
            | --answer-decision ID --answer-file FILE)
            A residual-only needs-human mark atomically freezes every source observation
@@ -66,6 +66,8 @@ TERMINAL_CHECK_CONCLUSIONS = {
 DISPOSITION_OPEN = "open"
 DISPOSITION_NEEDS_HUMAN = "needs-human"
 DISPOSITION_DISPATCHED = "dispatched"
+DISPOSITION_ADVISORY = "advisory"
+NON_GATING_MERGE_STATES = {"CLEAN", "UNSTABLE"}
 NEEDS_HUMAN_SOURCE_KINDS = {"thread", "comment", "review", "check", "currency"}
 CURRENCY_CLAIMED = "claimed"
 CURRENCY_CONFIRMED = "confirmed"
@@ -1073,7 +1075,7 @@ def _empty_state(pr, repo, url, now):
         "started_at": created_at, "invocation_id": None, "invocation_budget_seconds": None,
         "last_activity_at": created_at, "dead_time_seconds": 0.0,
         "invocation_backstop_seconds": DEFAULT_INVOCATION_BACKSTOP_SECONDS,
-        "checks": {}, "threads": {}, "ci_dispatched": {},
+        "checks": {}, "threads": {}, "ci_dispatched": {}, "ci_advisory": {},
         "human_decisions": [], "answered_human_decisions": [],
         "review_decision": None, "mergeable": None, "merge_state_status": None,
         "blocked_external_head_sha": None,
@@ -1488,7 +1490,7 @@ def _record_check_history(state, head, new_checks):
 
 
 def _update_trajectory(state, head, new_checks, new_threads, new_feedback, actionable,
-                       decision_coverage=None):
+                       decision_coverage=None, advisory_keys=None):
     """Maintain and emit the deterministic trajectory. Coarse by design: check-name-level
     recurrence, backlog trend, cross-stream alternation, no-progress heads. Fine, invariant-
     level judgment (log signatures, nit root-clustering) is the leaf's job, not this script's.
@@ -1496,14 +1498,16 @@ def _update_trajectory(state, head, new_checks, new_threads, new_feedback, actio
     (top-level comments + review bodies) counts as review-stream activity and as an open problem
     for the stall signal, but the thread-named backlog fields stay scoped to inline threads."""
     tj = _load_trajectory(state)
+    advisory_keys = advisory_keys or set()
 
     # --- CI recurrence (fail->clear->fail on a *different* head): recorded on EVERY observation
     # (agent ticks AND watch polls, via _record_check_history in diff) so a clear seen only between
     # agent ticks is not lost. Here we just READ the accumulated history for the trigger. recur_max
     # reflects only checks present this tick, so a stale key can't keep it elevated. ---
     hist = tj["check_history"]
-    recur_max = max((hist[k]["recur"] for k in new_checks if k in hist), default=0)
-    recurring = [{"key": k, "recur": hist[k]["recur"]} for k in new_checks if k in hist and hist[k]["recur"] > 0]
+    recur_max = max((hist[k]["recur"] for k in new_checks if k in hist and k not in advisory_keys), default=0)
+    recurring = [{"key": k, "recur": hist[k]["recur"]} for k in new_checks
+                 if k in hist and k not in advisory_keys and hist[k]["recur"] > 0]
 
     # --- Review-thread backlog: trend of unresolved-thread count + genuinely new threads this
     # tick. Scoped to inline threads (non-thread feedback is captured in the total-problem stall
@@ -1536,7 +1540,9 @@ def _update_trajectory(state, head, new_checks, new_threads, new_feedback, actio
     # forever and falsely trip non-convergence on unrelated later work), and `needs-human` is parked.
     decision_coverage = decision_coverage or set()
     problem_keys = {f"c:{k}" for k, c in new_checks.items()
-                    if c["conclusion"] in FAILING and ("check", k) not in decision_coverage}
+                    if c["conclusion"] in FAILING
+                    and ("check", k) not in decision_coverage
+                    and k not in advisory_keys}
     problem_keys |= {f"t:{tid}" for tid, t in new_threads.items()
                      if t.get("disposition") == DISPOSITION_OPEN
                      and ("thread", tid) not in decision_coverage}
@@ -1787,6 +1793,20 @@ def _currency_mutation_requires_answer(state, source_id, item):
                 state, "currency", source_id, observation))
 
 
+def _advisory_merge_state_allowed(mergeable, merge_state_status):
+    """Advisory check clearance only applies when GitHub positively proves the PR is not gated."""
+    return mergeable == "MERGEABLE" and merge_state_status in NON_GATING_MERGE_STATES
+
+
+def _check_is_advisory_cleared(state, head, source_id, record):
+    if not _advisory_merge_state_allowed(state.get("mergeable"), state.get("merge_state_status")):
+        return False
+    advisory_map = state.get("ci_advisory", {}).get(head)
+    if not isinstance(advisory_map, dict) or source_id not in advisory_map:
+        return False
+    return advisory_map[source_id] == _check_observation_identity(record)
+
+
 def _source_is_actionable(state, kind, source_id, threads, feedback, checks):
     if kind == "thread":
         record = threads.get(source_id)
@@ -1799,7 +1819,8 @@ def _source_is_actionable(state, kind, source_id, threads, feedback, checks):
         record = checks.get(source_id)
         head = state.get("head_sha")
         return (isinstance(record, dict) and record.get("conclusion") in FAILING
-                and source_id not in state.get("ci_dispatched", {}).get(head, []))
+                and source_id not in state.get("ci_dispatched", {}).get(head, [])
+                and not _check_is_advisory_cleared(state, head, source_id, record))
     if kind == "currency":
         currency = _load_branch_currency_state(state)
         record = currency.get("items", {}).get(source_id)
@@ -1831,9 +1852,13 @@ def _release_ordinary_suppression_for_decision(state, sources, threads, feedback
         if isinstance(record, dict):
             record["disposition"] = DISPOSITION_OPEN
             record.pop("acted_identity", None)
-        elif kind == "check" and isinstance(dispatched_checks, list):
-            state["ci_dispatched"][head] = [
-                key for key in state["ci_dispatched"][head] if key != source_id]
+        elif kind == "check":
+            if isinstance(dispatched_checks, list):
+                state["ci_dispatched"][head] = [
+                    key for key in state["ci_dispatched"][head] if key != source_id]
+            advisory_checks = state.get("ci_advisory", {}).get(head)
+            if isinstance(advisory_checks, dict):
+                advisory_checks.pop(source_id, None)
 
 
 def _migrate_legacy_check_observation(state, source_id, legacy_observations, checks):
@@ -2086,15 +2111,16 @@ def diff(state, cur, now=None, advance_trajectory=True, defer_behind=False):
     if head_changed:
         # SHA-scoped state is meaningless on a new head.
         state["ci_dispatched"] = {}
+        state["ci_advisory"] = {}
 
     # --- CI: a failing check on the current head is actionable until the agent
-    # marks it dispatched (recorded in ci_dispatched[head]) or the head moves.
+    # marks it dispatched (recorded in ci_dispatched[head]), clears a non-gating
+    # advisory review check (recorded in ci_advisory[head]), or the head moves.
     # `checks_terminal` = every check has finished (none IN_PROGRESS/QUEUED).
     # Duplicate check keys (same workflow/name) are disambiguated with a #n suffix
     # so one never shadows another and silently drops a failing check. ---
     new_checks = {}
     failing_check_items = {}
-    has_failing = False
     checks_terminal = True
     seen_keys = {}
     # The rollup keeps a failed run next to its rerun; the failure is not final until the rerun settles.
@@ -2117,7 +2143,6 @@ def diff(state, cur, now=None, advance_trajectory=True, defer_behind=False):
         if c["status"] != "COMPLETED":
             checks_terminal = False
         if c["conclusion"] in FAILING and c["key"] not in rerunning_keys:
-            has_failing = True
             failing_check_items[key] = {
                 "key": key, "name": c["name"], "conclusion": c["conclusion"],
                 "details_url": c["details_url"],
@@ -2137,6 +2162,31 @@ def diff(state, cur, now=None, advance_trajectory=True, defer_behind=False):
     needs_human_residuals, decision_coverage = _reconcile_human_decisions(
         state, new_threads, new_feedback, new_checks, now)
     dispatched = set(state.get("ci_dispatched", {}).get(head, []))
+    advisory_allowed = _advisory_merge_state_allowed(
+        cur.get("mergeable"), cur.get("merge_state_status"))
+    raw_advisory = state.get("ci_advisory", {}).get(head)
+    advisory_map = raw_advisory if isinstance(raw_advisory, dict) else {}
+    # Prune advisory records whose check disappeared, cleared, or produced a new observation.
+    pruned_advisory = {
+        key: obs for key, obs in advisory_map.items()
+        if key in failing_check_items
+        and obs == _check_observation_identity(new_checks[key])
+    }
+    if head and pruned_advisory:
+        state.setdefault("ci_advisory", {})[head] = pruned_advisory
+    elif isinstance(state.get("ci_advisory"), dict):
+        state["ci_advisory"].pop(head, None)
+    advisory_keys = {
+        key for key in pruned_advisory
+        if advisory_allowed and ("check", key) not in decision_coverage
+    }
+    advisory_failing_checks = [
+        failing_check_items[key] for key in failing_check_items if key in advisory_keys
+    ]
+    blocking_failing_items = {
+        key: item for key, item in failing_check_items.items() if key not in advisory_keys
+    }
+    has_failing = bool(blocking_failing_items)
     # Every attention stream is derived from ordinary state minus current decision coverage.
     actionable_threads = [
         record for source_id, record in new_threads.items()
@@ -2147,7 +2197,7 @@ def diff(state, cur, now=None, advance_trajectory=True, defer_behind=False):
         if record.get("disposition") == DISPOSITION_OPEN
         and (record.get("kind", "comment"), source_id) not in decision_coverage]
     actionable_ci = [
-        item for key, item in failing_check_items.items()
+        item for key, item in blocking_failing_items.items()
         if key not in dispatched and ("check", key) not in decision_coverage]
     current_thread_activity = {
         item.get("thread_id"): _thread_identity(item)
@@ -2241,7 +2291,8 @@ def diff(state, cur, now=None, advance_trajectory=True, defer_behind=False):
     _record_check_history(state, head, new_checks)
     if advance_trajectory:
         trajectory = _update_trajectory(
-            state, head, new_checks, new_threads, new_feedback, actionable, decision_coverage)
+            state, head, new_checks, new_threads, new_feedback, actionable,
+            decision_coverage, advisory_keys=advisory_keys)
     else:
         # A watch poll detects change and advances the settle clock, but must NOT roll the rest of the
         # trajectory (tick counter, seen_threads, unresolved_series, heads_since_progress). Advancing
@@ -2302,6 +2353,7 @@ def diff(state, cur, now=None, advance_trajectory=True, defer_behind=False):
             and cur.get("review_decision") not in ("CHANGES_REQUESTED", "REVIEW_REQUIRED")),
         "url": cur["url"],
         "has_failing_checks": has_failing,
+        "advisory_failing_checks": advisory_failing_checks,
         "checks_terminal": checks_terminal,
         "checks_present": bool(cur["checks"]),
         "all_checks_ok": all_checks_ok,
@@ -2695,8 +2747,15 @@ def _wake_reason(a, settle_seconds, feedback_coalesce_seconds=FEEDBACK_COALESCE_
     if mergeability_certain is None:
         mergeability_certain = _mergeability_certain(
             a.get("mergeable"), a.get("merge_state_status"), a.get("base"))
+    advisory_only_unstable = (
+        a.get("merge_state_status") == "UNSTABLE"
+        and bool(a.get("advisory_failing_checks"))
+        and not a.get("has_failing_checks")
+    )
     if (mergeability_certain and a.get("mergeable") == "MERGEABLE"
-            and (a.get("merge_state_status") == "CLEAN" or a.get("update_branch_at_merge"))
+            and (a.get("merge_state_status") == "CLEAN"
+                 or a.get("update_branch_at_merge")
+                 or advisory_only_unstable)
             and a.get("checks_terminal") and not a.get("has_failing_checks")
             and a.get("checks_awaiting_approval", 0) == 0
             and a.get("branch_currency_blocker") is None
@@ -3427,6 +3486,8 @@ def cmd_mark(args):
         if (args.disposition == DISPOSITION_NEEDS_HUMAN and not args.residual_file
                 and not (args.check or args.thread or args.comment)):
             raise SystemExit("needs-human marks require --residual-file")
+        if args.disposition == DISPOSITION_ADVISORY and not args.check:
+            raise SystemExit("--disposition advisory is valid only with --check")
         state = box["state"]
         # An agent-driven mark is activity: bump the heartbeat (no accumulation) so a long tick
         # that only marks — never snapshots — still never has its active time refunded as dead time.
@@ -3480,18 +3541,42 @@ def cmd_mark(args):
             if not head:
                 raise SystemExit("mark --check requires a prior snapshot (state has no head_sha)")
             state.setdefault("ci_dispatched", {}).setdefault(head, [])
+            if not isinstance(state.get("ci_advisory"), dict):
+                state["ci_advisory"] = {}
+            advisory_for_head = state["ci_advisory"].get(head)
+            if not isinstance(advisory_for_head, dict):
+                advisory_for_head = {}
+                state["ci_advisory"][head] = advisory_for_head
             if args.disposition == DISPOSITION_OPEN:
                 _invalidate_human_source(state, args.check, "check")
                 state["ci_dispatched"][head] = [
                     key for key in state["ci_dispatched"][head] if key != args.check]
+                advisory_for_head.pop(args.check, None)
             elif args.disposition == DISPOSITION_NEEDS_HUMAN:
                 residual = _load_needs_human_residual(
                     args.residual_file, args.check, "check")
                 marked = _park_human_decision(state, residual, args, now)
+            elif args.disposition == DISPOSITION_ADVISORY:
+                if _needs_human_source_is_covered(state, args.check, "check"):
+                    raise SystemExit(
+                        "cannot mark a check covered by a current human decision as advisory")
+                obs = _current_source_observation(
+                    state, "check", args.check, {}, {}, state.get("checks", {}))
+                if obs is None:
+                    raise SystemExit(
+                        f"advisory check mark requires a current failing check: {args.check}")
+                if not _advisory_merge_state_allowed(
+                        state.get("mergeable"), state.get("merge_state_status")):
+                    raise SystemExit(
+                        "cannot mark a check advisory unless GitHub reports MERGEABLE with UNSTABLE or CLEAN merge_state_status")
+                advisory_for_head[args.check] = obs
+                state["ci_dispatched"][head] = [
+                    key for key in state["ci_dispatched"][head] if key != args.check]
             else:
                 if _needs_human_source_is_covered(state, args.check, "check"):
                     raise SystemExit(
                         "cannot dispatch a source covered by a current human decision")
+                advisory_for_head.pop(args.check, None)
                 if args.check not in state["ci_dispatched"][head]:
                     state["ci_dispatched"][head].append(args.check)
             state["last_action"] = f"{args.disposition} check {args.check}"
@@ -3598,7 +3683,11 @@ def main():
                    help="fixed budget emitted by the invocation's first snapshot")
     m.add_argument("--thread", default=None)
     # `open` cancels a covering decision and returns the source to ordinary actionable state.
-    m.add_argument("--disposition", choices=[DISPOSITION_NEEDS_HUMAN, DISPOSITION_DISPATCHED, DISPOSITION_OPEN], default=DISPOSITION_DISPATCHED)
+    m.add_argument(
+        "--disposition",
+        choices=[DISPOSITION_NEEDS_HUMAN, DISPOSITION_DISPATCHED, DISPOSITION_ADVISORY, DISPOSITION_OPEN],
+        default=DISPOSITION_DISPATCHED,
+    )
     m.add_argument("--check", default=None)
     m.add_argument("--comment", default=None)
     m.add_argument("--fetch-file", default=None)  # reuse the tick's fetch for the at-mark baseline
