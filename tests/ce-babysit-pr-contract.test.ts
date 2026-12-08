@@ -344,6 +344,26 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(babysit).toMatch(/your call to merge/i)
   })
 
+  test("advisory review-bot check failures route away from ce-debug and defer gating to GitHub (#1617)", async () => {
+    const [tick, settle, watchLoop, pipeline, report, script] = await Promise.all([
+      readRepoFile("skills/ce-babysit-pr/references/tick.md"),
+      readRepoFile("skills/ce-babysit-pr/references/settle.md"),
+      readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
+      readRepoFile("skills/ce-babysit-pr/references/pipeline.md"),
+      readRepoFile("skills/ce-babysit-pr/references/report.md"),
+      readRepoFile("skills/ce-babysit-pr/scripts/pr-snapshot"),
+    ])
+    expect(tick).toMatch(/Advisory review(?:-bot)? check/i)
+    expect(tick).toMatch(/--disposition advisory/)
+    expect(tick).toMatch(/ce-resolve-pr-feedback/)
+    expect(settle).toMatch(/advisory_failing_checks/)
+    expect(watchLoop).toMatch(/ci_advisory/)
+    expect(pipeline).toMatch(/advisory_failing_checks/)
+    expect(report).toMatch(/advisory/i)
+    expect(script).toMatch(/DISPOSITION_ADVISORY\s*=\s*"advisory"/)
+    expect(script).toMatch(/advisory_failing_checks/)
+  })
+
   test("the boundary summary and the settle reference state the review gate identically", async () => {
     // envelope.md and settle.md carry this paragraph in parity; fixing one and not the other is how
     // a stale claim about a removed mechanism survived a repo-wide edit (#1611).
