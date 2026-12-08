@@ -67,6 +67,8 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 
 **The repository's own landing rules.** Setup reads how the project lands work and saves it as settings: the route (pull request or straight to main), whether hosted CI gates it, the merge method, which checks run for which files, and steps in your own words. The script enforces them. A landing step in your words must be confirmed at the exact commit.
 
+**The first local run.** During welcome, AFG checks access to the repository and exercises the proposed checks on a clean copy of the default branch on the scheduling machine. It fixes local setup problems it has permission to fix and routes eligible repository repairs through the existing main-repair workflow. The setup report identifies any check that still needs a working dependency, a repair or owner action.
+
 **The exact commit.** A landing needs a passing local test and a clean review of the PR's current head on the current base. Either moving voids both.
 
 **Some changes always wait for you.** Permissions, data deletion and migrations, secrets, billing, releases, major updates, fewer tests, and the CI, scripts and instructions that judge a change. Linter settings and guard tests wait too, except in hands-off. There, its own change to one lands when an independent reviewer finds it narrow and the script sees the check still catch a planted violation; the digest tells you afterward. A file listed in `autonomous_judges` always waits.
