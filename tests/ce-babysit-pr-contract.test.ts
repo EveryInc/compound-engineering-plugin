@@ -344,24 +344,15 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(babysit).toMatch(/your call to merge/i)
   })
 
-  test("advisory review-bot check failures route away from ce-debug and defer gating to GitHub (#1617)", async () => {
-    const [tick, settle, watchLoop, pipeline, report, script] = await Promise.all([
-      readRepoFile("skills/ce-babysit-pr/references/tick.md"),
-      readRepoFile("skills/ce-babysit-pr/references/settle.md"),
-      readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
-      readRepoFile("skills/ce-babysit-pr/references/pipeline.md"),
-      readRepoFile("skills/ce-babysit-pr/references/report.md"),
-      readRepoFile("skills/ce-babysit-pr/scripts/pr-snapshot"),
-    ])
-    expect(tick).toMatch(/Advisory review(?:-bot)? check/i)
-    expect(tick).toMatch(/--disposition advisory/)
-    expect(tick).toMatch(/ce-resolve-pr-feedback/)
-    expect(settle).toMatch(/advisory_failing_checks/)
-    expect(watchLoop).toMatch(/ci_advisory/)
-    expect(pipeline).toMatch(/advisory_failing_checks/)
-    expect(report).toMatch(/advisory/i)
-    expect(script).toMatch(/DISPOSITION_ADVISORY\s*=\s*"advisory"/)
-    expect(script).toMatch(/advisory_failing_checks/)
+  test("failing or timed-out review-bot checks route away from ce-debug and stay blocked-failing residuals (#1617)", async () => {
+    const tick = await readRepoFile("skills/ce-babysit-pr/references/tick.md")
+    const bullet = tick.match(/-\s+\*\*Review-bot check\*\*[^\n]+/)?.[0]
+    expect(bullet).toBeDefined()
+    expect(bullet).toMatch(/do not invoke `ce-debug`/i)
+    expect(bullet).toMatch(/ce-resolve-pr-feedback/)
+    expect(bullet).toMatch(/mark --check/)
+    expect(bullet).toMatch(/blocked-failing/)
+    expect(tick).not.toMatch(/--disposition advisory|advisory_failing_checks|ci_advisory/)
   })
 
   test("the boundary summary and the settle reference state the review gate identically", async () => {
