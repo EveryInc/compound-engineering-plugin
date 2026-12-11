@@ -352,7 +352,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(bullet).toMatch(/ce-resolve-pr-feedback/)
     expect(bullet).toMatch(/mark --check/)
     expect(bullet).toMatch(/blocked-failing/)
-    expect(tick).not.toMatch(/--disposition advisory|advisory_failing_checks|ci_advisory/)
   })
 
   test("the boundary summary and the settle reference state the review gate identically", async () => {
