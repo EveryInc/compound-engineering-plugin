@@ -5,6 +5,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
+import { compareVersions } from "../scripts/test-acpx-contract"
 import { ACPX_PIN } from "./helpers/acpx-pin"
 
 setDefaultTimeout(60_000)
@@ -238,7 +239,8 @@ describe.skipIf(process.env.ACPX_CONTRACT !== "1" || process.platform === "win32
     expect(signalled).toBe(true)
     expect(run.lines.some((line) => line.method === "session/cancel")).toBe(true)
     expect(promptResponse(run)?.result?.stopReason).toBe("cancelled")
-    expect(run.code).toBe(0)
+    // acpx 0.23.0 preserves the interrupted exit status after cancellation completes.
+    expect(run.code).toBe(compareVersions(VERSION, "0.23.0") >= 0 ? 130 : 0)
   })
 
   test("an unknown --model exits 1 before any session/prompt and names the available models", async () => {
@@ -271,5 +273,41 @@ describe.skipIf(process.env.ACPX_CONTRACT !== "1" || process.platform === "win32
     )
     expect(run.code).toBe(0)
     expect(messageChunks(run).map((line) => line.params.update.content.text)).toEqual(["replaced by .acpxrc.json"])
+  })
+
+  test("POSIX wrapper passed via --agent supports exec and sessions new while ignoring .acpxrc.json", async () => {
+    const ws = workspace()
+    writeFileSync(path.join(ws.cwd, ".acpxrc.json"), JSON.stringify({ agents: { antigravity: { argv: ["node", STUB, "error"] } } }))
+    const wrapper = path.join(ws.home, "agy-acp")
+    writeFileSync(
+      wrapper,
+      [
+        "#!/bin/sh",
+        "n=$#",
+        'while [ "$n" -gt 0 ]; do',
+        "  a=$1; shift",
+        '  case "$a" in --uid=*) ;; *) set -- "$@" "$a" ;; esac',
+        "  n=$((n - 1))",
+        "done",
+        `exec node '${STUB}' models "$@"`,
+      ].join("\n") + "\n",
+      { mode: 0o700 },
+    )
+    const execRun = withLines(
+      await acpx([
+        "--format", "json", "--cwd", ws.cwd, "--approve-reads", "--non-interactive-permissions", "deny",
+        "--model", "stub-model-a", "--agent", wrapper, "exec",
+        "--config-option", "mode=default", "--config-option", "thought_level=high", "--file", ws.prompt,
+      ], ws),
+    )
+    expect(execRun.code).toBe(0)
+    expect(promptResponse(execRun)?.result?.stopReason).toBe("end_turn")
+    expect(execRun.lines.filter((line) => line.method === "session/set_config_option").map((line) => line.params)).toEqual([
+      { sessionId: "stub-session-1", configId: "mode", value: "default" },
+      { sessionId: "stub-session-1", configId: "thought_level", value: "high" },
+    ])
+
+    const checkRun = await acpx(["--cwd", ws.cwd, "--format", "json", "--model", "stub-model-a", "--agent", wrapper, "sessions", "new", "--name", "ce-work-model-check-contract"], ws)
+    expect(checkRun.code).toBe(0)
   })
 })

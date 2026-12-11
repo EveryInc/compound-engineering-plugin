@@ -696,14 +696,22 @@ fi
 # antigravity route. Reported only when the user configured it or installed it.
 antigravity_row="skip"
 antigravity_problem=""
+antigravity_note=""
+antigravity_cli="$(command -v agy 2>/dev/null)"
 antigravity_runtime="$(command -v agy_acp_server.par 2>/dev/null)"
-if [ "$antigravity_configured" = "yes" ] || [ -n "$antigravity_runtime" ]; then
+if [ "$antigravity_configured" = "yes" ] || [ -n "$antigravity_cli" ] || [ -n "$antigravity_runtime" ]; then
   capability_total=$((capability_total + 1))
-  antigravity_helper="${ANTIGRAVITY_HARNESS_PATH:-$(dirname "${antigravity_runtime:-.}")/localharness_external}"
-  if [ -z "$antigravity_runtime" ]; then
-    antigravity_problem="agy_acp_server.par not found on PATH; install Antigravity's ACP runtime"
-  elif [ ! -x "$antigravity_helper" ]; then
-    antigravity_problem="localharness_external not found at ${antigravity_helper}; install it from the same release as the runtime"
+  if [ -n "$antigravity_cli" ]; then
+    antigravity_note="agy acp found"
+  elif [ -z "$antigravity_runtime" ]; then
+    antigravity_problem="agy or agy_acp_server.par not found on PATH; install the agy CLI or Antigravity's ACP runtime"
+  else
+    antigravity_helper="${ANTIGRAVITY_HARNESS_PATH:-$(dirname "${antigravity_runtime:-.}")/localharness_external}"
+    if [ ! -x "$antigravity_helper" ]; then
+      antigravity_problem="localharness_external not found at ${antigravity_helper}; install it from the same release as the runtime"
+    else
+      antigravity_note="runtime and helper found"
+    fi
   fi
   if [ -z "$antigravity_problem" ]; then
     capability_ok=$((capability_ok + 1))
@@ -749,7 +757,7 @@ else
 fi
 
 if [ "$antigravity_row" = "ok" ]; then
-  ok "antigravity -- Gemini cross-model peer (runtime and helper found)"
+  ok "antigravity -- Gemini cross-model peer (${antigravity_note})"
 elif [ "$antigravity_row" = "missing" ]; then
   warn "antigravity -- unavailable: Gemini cross-model peer"
   detail "$antigravity_problem"

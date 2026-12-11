@@ -1849,7 +1849,7 @@ def cmd_clean(a, repo):
     mine = [r for r in rows if r["event"] == "adopt" and r.get("sha") and r["job"] in done and r["sha"] not in kept]
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
-    removed, left, here = [], [], os.path.realpath(os.getcwd())
+    paths, left, here = [], [], os.path.realpath(os.getcwd())
     in_use = set()
     for lines in list(worktrees()):
         tree, head = lines["worktree"], lines.get("HEAD", "")
@@ -1863,7 +1863,7 @@ def cmd_clean(a, repo):
                 left.append({"worktree": tree, "head": head})
                 in_use.add(lines.get("branch"))
                 continue
-            removed.append(tree)
+            paths.append(tree)
         else:
             in_use.add(lines.get("branch"))
     for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
@@ -1873,17 +1873,18 @@ def cmd_clean(a, repo):
         if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
             left.append({"branch": ref, "head": sha})
             continue
-        removed.append(ref)
+        paths.append(ref)
     store = store_dir(repo)
     for name in os.listdir(store):
         path = os.path.join(store, name)
         if re.fullmatch(r"test-[0-9a-f]{12}\.log", name) and now().timestamp() - os.path.getmtime(path) > 7 * 86400:
             if not a.dry_run:
                 os.unlink(path)
-            removed.append(path)
-    if not a.dry_run:
-        git("worktree", "prune", check=False)
-    return emit({"removed": removed, "left": left, "tip": tip})
+            paths.append(path)
+    if a.dry_run:
+        return emit({"candidates": paths, "removed": [], "left": left, "tip": tip})
+    git("worktree", "prune", check=False)
+    return emit({"removed": paths, "left": left, "tip": tip})
 
 
 def cmd_end(a, repo):
