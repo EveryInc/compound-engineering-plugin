@@ -16,10 +16,13 @@ PRs pass `--changed-since=<base SHA>` to the same test runner. `scripts/test-sco
 | Setup health | `skills/ce-setup/`, `skills/ce-polish/`, `docs/guides/`, root `README.md`, or `.compound-engineering/config.example.yaml` |
 | Prototype server | Any file under `skills/ce-prototype/` |
 | Polish live sessions | Any file under `skills/ce-polish/` |
+| Autonomous mode (`afg`) | Any file under `skills/afg/` |
 
 Changing a grouped test selects its entire group. Shared helpers and fixtures, runner/CI/dependency/configuration changes, unknown paths, and unavailable or empty comparisons run full coverage. Inputs inside an owning directory include prose and resources: the subprocess tests read these files as well as executing scripts. Outside those owners, converter source, ordinary documentation, ungrouped tests, and skill Markdown need only baseline coverage. Unrecognized skill executables run the full suite.
 
 The polish live-session group covers the endpoint, smoke, loop, and recovery suites. Its fake-agent/page helpers and recorded fixtures remain shared inputs that force full coverage. Other polish tests remain in baseline; a new test does not become skippable merely because its name starts with `ce-polish`.
+
+The `afg` group covers the script and reference suites it lists, which read only `skills/afg/`. Their shared helper `tests/helpers/afg-world.ts` remains a shared input that forces full coverage. A new test does not become skippable merely because its name starts with `afg-`.
 
 For local pre-push validation, use the intended PR base SHA on a clean, committed candidate:
 
