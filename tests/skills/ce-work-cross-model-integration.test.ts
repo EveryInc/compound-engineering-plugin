@@ -223,9 +223,12 @@ describe("ce-work serial cross-model transaction", () => {
   }, 30_000)
 
   test.each([
-    ["grok-cursor", "grok", "grok-4.7[context=256k,reasoning_effort=high,fast=true]", "asserted", "INTEGRATION_PENDING"],
-    ["composer", "composer", "composer-2.5[fast=true]", "mismatch", "BLOCKED"],
-  ] as const)("%s at its Cursor preset served as grok-4.7 records %s and terminalizes %s", (route, target, preset, receipt, word) => {
+    ["grok-cursor", "grok", "grok-4.7[context=256k,reasoning_effort=high,fast=true]", "grok-4.7", "asserted", "INTEGRATION_PENDING"],
+    ["composer", "composer", "composer-2.5[fast=true]", "grok-4.7", "mismatch", "BLOCKED"],
+    ["cursor-model", "cursor-gemini-4-neon", "gemini-4-neon", null, "unverified", "INTEGRATION_PENDING"],
+    ["cursor-model", "cursor-gemini-4-neon", "gemini-4-neon", "gemini-4-neon[context=300k]", "asserted", "INTEGRATION_PENDING"],
+    ["cursor-model", "cursor-gemini-4-neon", "gemini-4-neon", "gemini-4-neon-alt", "mismatch", "BLOCKED"],
+  ] as const)("%s target %s requesting %s served as %j records %s and terminalizes %s", (route, target, preset, served, receipt, word) => {
     const root = temp("ce-work-cursor-preset-")
     const repo = path.join(root, "repo")
     const peerRoot = path.join(root, "jobs")
@@ -255,7 +258,7 @@ describe("ce-work serial cross-model transaction", () => {
     const fakeBin = acpBin(
       root,
       '{"terminal_status":"completed","summary":"done","changed_files":[],"evidence":[],"scope_expansion":null}',
-      { meta: { modelId: "grok-4.7" } },
+      { meta: served === null ? undefined : { modelId: served } },
     )
     const runnerEnv = {
       ...process.env,
@@ -280,7 +283,10 @@ describe("ce-work serial cross-model transaction", () => {
 
     expect(JSON.parse(readFileSync(resultPath, "utf8"))).toMatchObject({
       model_requested: preset,
-      model_actual: "grok-4.7",
+      model_actual: served ?? "unverified",
+      requested_route: route,
+      target,
+      intermediaries: ["cursor"],
       model_receipt_status: receipt,
     })
     const terminal = word === "BLOCKED"

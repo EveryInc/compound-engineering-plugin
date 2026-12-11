@@ -36,14 +36,17 @@ const SCHEMA = path.join(process.cwd(), "skills/ce-work/references/implementatio
 const STREAMS = path.join(process.cwd(), "tests/fixtures/acpx-streams")
 type PreparedUnit = { authorization_path: string; workspace: string; packet_path: string; result_dir: string }
 const ROUTES = ["codex", "claude", "grok-cli", "cursor", "composer", "grok-cursor", "opencode", "antigravity", "pi"] as const
-type Route = typeof ROUTES[number]
+type Route = typeof ROUTES[number] | "cursor-model"
 const GROK_CURSOR_PRESET = "grok-4.7[context=256k,reasoning_effort=high,fast=true]"
 const COMPOSER_PRESET = "composer-2.5[fast=true]"
+const CURSOR_MODEL = "gemini-4-neon"
+const CURSOR_TARGET = "cursor-gemini-4-neon"
 const ROUTE_CONTRACTS = {
   codex: { target: "codex", intermediaries: [] },
   claude: { target: "claude", intermediaries: [] },
   "grok-cli": { target: "grok", intermediaries: [] },
   cursor: { target: "cursor", intermediaries: [] },
+  "cursor-model": { target: CURSOR_TARGET, intermediaries: ["cursor"] },
   composer: { target: "composer", intermediaries: ["cursor"] },
   "grok-cursor": { target: "grok", intermediaries: ["cursor"] },
   opencode: { target: "opencode", intermediaries: [] },
@@ -183,7 +186,11 @@ function run(
     }
     invoke(
       "init", "--run-id", runId, "--repo", f.canonical, "--plan", plan, "--plan-digest", planDigest,
-      "--binding-json", JSON.stringify({ mode: "prefer", target: contract.target, model: forgedAuthorization ? null : authorizationOverrides.model_requested ?? null, source: "test" }),
+      "--binding-json", JSON.stringify({
+        mode: "prefer", source: "test",
+        target: forgedAuthorization ? contract.target : authorizationOverrides.target ?? contract.target,
+        model: forgedAuthorization ? (route === "cursor-model" ? CURSOR_MODEL : null) : authorizationOverrides.model_requested ?? null,
+      }),
       "--egress-json", JSON.stringify({
         sanction_source: "test", route, intermediaries: [...contract.intermediaries], exposed_material: [unitId], restrictions: [],
         ...(!forgedAuthorization && authorizationOverrides.effort_requested ? { effort: authorizationOverrides.effort_requested } : {}),
@@ -357,13 +364,17 @@ describe("ce-work fixed write routes", () => {
     expect(result.result.model_receipt_status).toBe("unverified")
   })
 
-  test("Cursor accepts a controller-bounded explicit model while Composer and Grok stay family-locked", () => {
+  test("cursor-model accepts a pin while cursor keeps Auto and Composer and Grok stay family-locked", () => {
     const override = (target: string, model: string, route = target) => emit(route, {
       ...cleanEnv(), CE_WORK_MODEL_OVERRIDE_TARGET: target, CE_WORK_MODEL_OVERRIDE: model,
     })
-    const cursor = override("cursor", "claude-sonnet-5-low")
-    expect(cursor.status).toBe(0)
-    expect(cursor.stdout).toContain("--model claude-sonnet-5-low")
+    const pinned = emit("cursor-model", {
+      ...cleanEnv(), CROSS_MODEL_MODEL_OVERRIDE_TARGET: "cursor-model", CROSS_MODEL_MODEL_OVERRIDE: CURSOR_MODEL,
+    })
+    expect(pinned.status).toBe(0)
+    expect(pinned.stdout).toContain(`--model ${CURSOR_MODEL} cursor exec`)
+    expect(override("cursor", CURSOR_MODEL).status).toBe(2)
+    expect(override("cursor", "auto").stdout).not.toContain("--model")
 
     for (const reserved of ["composer", COMPOSER_PRESET, "grok-4.6", "cursor-grok-4.6-high", GROK_CURSOR_PRESET]) {
       const rejected = override("cursor", reserved)
@@ -475,7 +486,7 @@ describe("ce-work fixed write routes", () => {
   })
 
   test.each([
-    ["cursor", "claude-sonnet-5-5[context=300k,reasoning_effort=high]"],
+    ["cursor-model", CURSOR_MODEL],
     ["claude", "sonnet"],
     ["grok-cli", "grok-4.6"],
     ["grok-cursor", GROK_CURSOR_PRESET],
@@ -497,6 +508,79 @@ describe("ce-work fixed write routes", () => {
       expect(flagValue(argv(f), "--model")).toBe(preset)
       expect(result.result.model_requested).toBe(preset)
     }
+  })
+
+  test.each([
+    [CURSOR_MODEL, CURSOR_TARGET],
+    ["Gemini-4-Neon[context=300k,reasoning_effort=high]", CURSOR_TARGET],
+    ["claude-opus-5-5", "cursor-claude-opus-5-5"],
+    ["muse-spark-1.3", "cursor-muse-spark-1.3"],
+  ])("shell, controller and worker authorization agree on the target for %s", (model, target) => {
+    const emitted = spawnSync("bash", [SCRIPT, "--emit-target", "cursor-model", model], { encoding: "utf8" })
+    expect(emitted.status).toBe(0)
+    expect(emitted.stdout.trim()).toBe(target)
+
+    const f = fixture()
+    const result = run("cursor-model", f, withBin(stubBin(f)), undefined, { target, model_requested: model })
+    const base = model.split("[")[0]
+    expect(result.code, result.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(f.prepared!.authorization_path, "utf8"))).toMatchObject({
+      route: "cursor-model", target, model_requested: base,
+    })
+    expect(result.result).toMatchObject({ target, model_requested: base, intermediaries: ["cursor"] })
+    expect(flagValue(argv(f), "--model")).toBe(base)
+  })
+
+  test.each(["Bad/Id", "COMPOSER-2.5", "cursor-grok-4.7", "auto-smart", "composer", "grok", "auto", "AUTO"])(
+    "shell, controller and worker authorization refuse target derivation for %s", (model) => {
+      const f = fixture()
+      const emitted = spawnSync("bash", [SCRIPT, "--emit-target", "cursor-model", model], { encoding: "utf8" })
+      expect(emitted.status).toBe(2)
+      const plan = path.join(f.canonical, "docs", "plans", "plan.md")
+      const init = spawnSync("python3", [
+        CONTROLLER, "init", "--run-id", "invalid-cursor", "--repo", f.canonical, "--plan", plan,
+        "--plan-digest", createHash("sha256").update(readFileSync(plan)).digest("hex"),
+        "--binding-json", JSON.stringify({ mode: "prefer", target: CURSOR_TARGET, model, source: "test" }),
+        "--egress-json", JSON.stringify({ route: "cursor-model", intermediaries: ["cursor"] }),
+      ], { encoding: "utf8", env: { ...process.env, CE_WORK_RUNS_ROOT: f.runs } })
+      expect(init.status).not.toBe(0)
+      expect(`${init.stdout}${init.stderr}`).toContain("binding model is not compatible with the sanctioned fixed route")
+
+      const forged = run("cursor-model", f, withBin(stubBin(f)), undefined, { model_requested: model }, true)
+      expect(forged.code).toBe(2)
+      expect(forged.stderr).toContain("authorization model is incompatible with the fixed route")
+      expect(existsSync(path.join(f.capture, "argv"))).toBe(false)
+    },
+  )
+
+  test("a recorded Cursor workspace with an explicit legacy pin requires a re-run", () => {
+    const f = fixture()
+    const bin = stubBin(f)
+    const dispatch = run("cursor", f, withBin(bin), undefined, { model_requested: CURSOR_MODEL }, true)
+    expect(dispatch.code).toBe(2)
+    expect(dispatch.stderr).toContain("re-run")
+    expect(existsSync(path.join(f.capture, "argv"))).toBe(false)
+
+    const manifestPath = path.join(f.runs, "route-run", "manifest.json")
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+    manifest.binding.model = CURSOR_MODEL
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    const base = spawnSync("git", ["-C", f.canonical, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
+    const unitId = JSON.parse(readFileSync(f.prepared!.authorization_path, "utf8")).unit_id
+    const prepared = spawnSync("python3", [
+      CONTROLLER, "prepare", "--run-id", "route-run", "--unit-id", unitId, "--attempt-id", "attempt-1",
+      "--base", base, "--packet", f.packetSource, "--activity-posture", "incremental",
+    ], { encoding: "utf8", env: { ...process.env, CE_WORK_RUNS_ROOT: f.runs } })
+    expect(prepared.status).not.toBe(0)
+    expect(`${prepared.stdout}${prepared.stderr}`).toContain("re-run")
+  })
+
+  test("a pinned Cursor authorization cannot claim another model's target", () => {
+    const f = fixture()
+    const forged = run("cursor-model", f, withBin(stubBin(f)), undefined, { target: "cursor-claude-opus-5-5" }, true)
+    expect(forged.code).toBe(2)
+    expect(forged.stderr).toContain("authorization route identity or restriction posture is inconsistent")
+    expect(existsSync(path.join(f.capture, "argv"))).toBe(false)
   })
 
   // bun 1.4's spawnSync waits for every holder of the child's output pipe. The
@@ -609,6 +693,7 @@ describe("ce-work fixed write routes", () => {
     ["Cursor Composer model", "cursor", { model_requested: COMPOSER_PRESET }],
     ["Cursor unqualified Grok model", "cursor", { model_requested: "grok-4.6" }],
     ["Cursor Grok route model", "cursor", { model_requested: "cursor-grok-4.6-high" }],
+    ["legacy explicit Cursor model", "cursor", { model_requested: CURSOR_MODEL }],
     ["adapter-unsafe model token", "cursor", { model_requested: "model@beta" }],
     ["unsafe preset token", "grok-cursor", { model_requested: "grok-4.7[a b]" }],
     ["unknown extra key", "codex", { effort: "xhigh" }],
@@ -878,6 +963,43 @@ describe("ce-work acpx outcomes", () => {
     const result = run("grok-cli", f, { ...cleanEnv(), PATH: isolatedPath(bin) })
     expect(result.code).toBe(2)
     expect(result.result.failure_reason).toBe("transport unavailable (pre-egress, route): the agent CLI for route 'grok-cli' is not installed")
+  })
+})
+
+describe("ce-work cursor-model preflight", () => {
+  test("an unadvertised pin is skipped before init and the next preference can run", () => {
+    const f = fixture()
+    const home = temp("ce-work-cursor-home-")
+    const rejectedBin = stubBin(f, path.join(STREAMS, "cursor-model-advertised"))
+    const rejected = spawnSync("bash", [SCRIPT, "--check-model", "cursor-model", "not-a-model"], {
+      encoding: "utf8", env: withBin(rejectedBin, { HOME: home }),
+    })
+    expect(rejected.status).toBe(2)
+    expect(rejected.stderr).toContain('Cannot apply --model "not-a-model"')
+    expect(rejected.stderr).toMatch(/Advertised models: [^\n]*gemini-4-neon/)
+    expect(argv(f).join(" ")).toContain("--model not-a-model cursor sessions new --name ")
+    expect(argv(f)).not.toContain("--file")
+    expect(existsSync(path.join(f.capture, "prompt"))).toBe(false)
+    expect(existsSync(path.join(f.runs, "route-run"))).toBe(false)
+
+    const offered = path.join(temp("ce-work-cursor-check-"), "s")
+    writeFileSync(`${offered}.stdout`, `${JSON.stringify({ action: "session_ensured", created: true, acpxRecordId: "rec-check" })}\n`)
+    writeFileSync(`${offered}.exit`, "0\n")
+    const acceptedBin = stubBin(f, offered)
+    const cursorConfig = path.join(home, "cursor-config")
+    const cursorEnv = { HOME: home, CURSOR_CONFIG_DIR: cursorConfig, CURSOR_API_KEY: "fake-api-key" }
+    const accepted = spawnSync("bash", [SCRIPT, "--check-model", "cursor-model", `${CURSOR_MODEL}[context=300k]`], {
+      encoding: "utf8", env: withBin(acceptedBin, cursorEnv),
+    })
+    expect(accepted.status, accepted.stderr).toBe(0)
+    expect(argv(f).join(" ")).toContain(`--model ${CURSOR_MODEL} cursor sessions new --name `)
+    expect(argv(f)).not.toContain("--file")
+    expect(captured(f, "env")).toContain(`CURSOR_CONFIG_DIR=${cursorConfig}`)
+    expect(captured(f, "env")).not.toContain("CURSOR_API_KEY=")
+
+    const result = run("cursor-model", f, withBin(stubBin(f), cursorEnv), undefined, { model_requested: CURSOR_MODEL })
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.result).toMatchObject({ requested_route: "cursor-model", model_requested: CURSOR_MODEL, model_actual: "unverified" })
   })
 })
 
