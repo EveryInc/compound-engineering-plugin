@@ -116,6 +116,8 @@ describe("ce-work review contract", () => {
     expect(handoff).toContain("re-check the declared artifact")
     expect(shipping).toContain("Code review: project gate receipt (<path>)")
     expect(shipping).toContain("this run did not write or edit")
+    // A reused project receipt's findings still go through fixes and the residual gate.
+    expect(shipping).toContain("reconcile any unresolved findings the receipt records through 3b and the Residual Work Gate")
     expect(shipping).toContain("applying external or prior review findings")
     expect(shipping).toContain("status: complete")
     expect(shipping).toContain("Code review: skipped (mechanical diff)")
