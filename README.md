@@ -162,7 +162,7 @@ After installing, run `/ce-setup` in any project. It reports optional tool capab
 /ce-compound
 ```
 
-`/ce-work` simplifies and reviews its own diff before opening the PR, so there is no separate simplify or review step. Run `/ce-simplify-code` or `/ce-code-review` on their own for code that did not come through `/ce-work`.
+`/ce-work` handles simplification and the review gate before opening the PR. Projects with an independent review can [declare its artifact as the receipt](docs/guides/ce-work.md#building-what-was-asked). Run `/ce-simplify-code` or `/ce-code-review` on their own for code outside `/ce-work`.
 
 **Autonomous** -- hand off a feature and let the agent run the whole pipeline:
 

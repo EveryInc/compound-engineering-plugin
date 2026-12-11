@@ -28,10 +28,12 @@ Each group is built and verified with the normal implementation loop and executi
 
 ## Publishing in merge order
 
-- **The project allows stacked PRs:** open the built groups as one stack, bottom to top in merge order, through `ce-commit-push-pr` with explicit stack intent and one layer per group, each with its units, its marker line, and any deploy dependency.
-- **It does not** (for example squash merges with a fresh branch from the default branch per PR, or no force-push): publish a group once every group it waits on has merged, on a fresh branch from the updated default branch that carries only that group's changes. Later groups stay built until then. Before publishing, rerun the group's final validation and code review on that branch. When the merged predecessor changed in a way that breaks the group, rebuild it rather than publish it, and say so in the report.
+Before handing off any group for shipping, verify its own review evidence and final validation under `references/shipping-workflow.md`. When `ce-code-review` runs, scope it with `plan:<path>` and `plan_group:<label>`.
 
-Each group's PR gets its own code review with `plan:<path>` and `plan_group:<label>`, its own final validation, and a description naming any deployment that must be live before it merges. Never merge past a deploy dependency on the user's behalf.
+- **The project allows stacked PRs:** open the built groups as one stack, bottom to top in merge order, through `ce-commit-push-pr` with explicit stack intent and one layer per group, each with its units, its marker line, and any deploy dependency.
+- **It does not** (for example squash merges with a fresh branch from the default branch per PR, or no force-push): publish a group once every group it waits on has merged, on a fresh branch from the updated default branch that carries only that group's changes. Later groups stay built until then. Run the review gate and final validation on the fresh branch. When the merged predecessor changed in a way that breaks the group, rebuild it rather than publish it, and say so in the report.
+
+Each group's PR description names any deployment that must be live before it merges. Never merge past a deploy dependency on the user's behalf.
 
 ## Waiting and resuming
 

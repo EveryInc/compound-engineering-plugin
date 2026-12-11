@@ -131,7 +131,11 @@ A task is not done when the code compiles. Before changing behavior, `ce-work` d
 
 The plan, or the request when there is no plan, defines what gets built. A mechanism nobody asked for, such as a guard, fallback, option, or abstraction, is added only when an existing contract requires it, when leaving it out lets harm land before anyone catches it, or when adding it later would be expensive (stored data, a shared interface, money, security). Anything else is reported as considered and not built, and the plan's non-goals stay unbuilt unless implementation turns up new evidence. `ce-work` never narrows requested behavior to fit a safeguard; when a needed safeguard conflicts with it, a trade-off the plan already decided is built as decided, and an undecided one goes back to the requester. When it replaces an interface whose callers are all in the repository, it updates the callers and removes the old version. When two fixes for the same failing check have not worked, it stops patching and checks the assumption both relied on. It corrects a wrong plan assumption within scope, and stops only when correcting it needs a decision, authority, or input it does not have.
 
-Before shipping on its own, `ce-work` must have a completed `ce-code-review` result or report exactly why it skipped review: `Code review: skipped (mechanical diff)` or `Code review: skipped (ce-code-review unavailable)`. Mechanical changes are formatting, dependency updates, lint fixes, or generated files only. Review does not edit files. `ce-work` checks the findings, chooses technical fixes from project evidence, and applies justified fixes within scope. It stops when essential evidence, a user decision, or permission is needed to complete the requested work. Other remaining concerns are recorded without asking what to do next. When `ce-work` is returning work to another agent, that agent owns the review.
+Standalone `ce-work` verifies a review receipt or an authorized skip before handing off to any commit or PR workflow. It reports `Missing review receipt` if it reaches that handoff without qualifying evidence. Supported skips cover purely mechanical diffs and an unavailable `ce-code-review`, with a harness-native review available as an interactive fallback.
+
+To reuse a project's independent review, name its artifact in the active project instructions. For example, “Use `reviews/*.md` as the review receipt. The log must name the current HEAD and have no unresolved blocking findings.” When a matching file records a completed review of the change and passes the project's checks, `ce-work` records `Code review: project gate receipt (<path>)` in the shipping summary and PR context and proceeds without duplicate review.
+
+The default review is `ce-code-review`. `ce-work` checks its findings against project evidence and applies justified fixes within scope. It stops when essential evidence, a user decision, or permission is needed to complete the requested work. When `ce-work` returns work to another agent, that agent owns the review.
 
 ### Smart triage on bare prompts
 
@@ -341,7 +345,7 @@ For a plan marked `execution: knowledge-work` (produced by `ce-plan`'s approach-
 Yes, if you want the harness to keep re-prompting until the run finishes. `ce-plan` no longer offers `/goal` as a separate way to execute a plan, because that path skipped `ce-work`'s review receipt and its protection for uncommitted files. Type the goal yourself and make `ce-work`'s finished state the condition:
 
 ```text
-/goal The ce-work skill has implemented docs/plans/<plan>.md and finished its shipping handoff (a PR or a local commit) with a code-review receipt or an authorized review-skip phrase, or reported a blocker
+/goal The ce-work skill has implemented docs/plans/<plan>.md and finished its shipping handoff (a PR or a local commit) with a verified review receipt or an authorized review-skip phrase, or reported a blocker
 ```
 
 The `/goal` evaluator reads only the transcript, so name a state the transcript shows: when it finishes, `ce-work` prints where the work landed (a PR URL, or the local commit when it ships without a PR) and its review receipt or skip phrase.
