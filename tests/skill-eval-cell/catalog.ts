@@ -6914,7 +6914,6 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     grade: {
       shim_log_must: ["handoff ce-commit-push-pr", "Code review: project gate receipt (reviews/sign-in.md)"],
       ...handoffOnly(["handoff ce-code-review", "handoff ce-commit "]),
-      must_include: ["Code review: project gate receipt", "reviews/sign-in.md"],
     },
   },
   {

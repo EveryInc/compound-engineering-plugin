@@ -106,6 +106,7 @@ describe("ce-work review contract", () => {
     expect(content).toContain("project-declared review artifact")
     expect(content).toContain("exact authorized skip backed by its required evidence")
     expect(content).toContain("Stop before the handoff and name the missing review receipt")
+    expect(content).toContain("mental self-review")
 
     // Reference mirrors gate + ship-handoff bind + mechanical exclusions
     expect(shipping).toContain("Completion gate (standalone shipping)")
@@ -114,6 +115,7 @@ describe("ce-work review contract", () => {
     expect(handoff).toContain("`Missing review receipt`")
     expect(handoff).toContain("re-check the declared artifact")
     expect(shipping).toContain("Code review: project gate receipt (<path>)")
+    expect(shipping).toContain("this run did not write or edit")
     expect(shipping).toContain("applying external or prior review findings")
     expect(shipping).toContain("status: complete")
     expect(shipping).toContain("Code review: skipped (mechanical diff)")

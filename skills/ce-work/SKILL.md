@@ -53,7 +53,7 @@ Keep going until every in-scope unit is done. A progress update does not end the
 
 After the tasks and local verification are complete, standalone mode reads `references/shipping-workflow.md` before any quality check or delivery. It decides simplification, code review, final validation, and delivery.
 
-**Code-review completion gate (standalone only).** Before loading a commit or shipping skill, starting a project shipping process, or reporting shipment, verify and record a completed `ce-code-review` receipt, a project-declared review artifact, or an exact authorized skip backed by its required evidence. The shipping reference defines what qualifies. Stop before the handoff and name the missing review receipt if none qualifies.
+**Code-review completion gate (standalone only).** Before loading a commit or shipping skill, starting a project shipping process, or reporting shipment, verify and record a completed `ce-code-review` receipt, a project-declared review artifact, or an exact authorized skip backed by its required evidence. The shipping reference defines what qualifies. Stop before the handoff and name the missing review receipt if none qualifies. A mental self-review or findings applied earlier never qualify.
 
 ## Return-to-Caller Mode
 
