@@ -40,6 +40,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 try:
     import fcntl
@@ -1655,7 +1656,15 @@ def job_of(rows, job_id):
     return next((r for r in rows if r["event"] == "job" and r.get("job") == job_id), None)
 
 
-def outcome_of(rows, job_id):
+def park_lookup(rows):
+    """Compute park state once, only if an unfinished adoption needs it."""
+    @lru_cache(maxsize=1)
+    def current():
+        return parked(rows)
+    return current
+
+
+def outcome_of(rows, job_id, current_parks):
     """What became of a job, for a reader who sets it beside the decision it was to change."""
     if job_landed(rows, job_id):
         return {"outcome": "landed"}
@@ -1664,7 +1673,11 @@ def outcome_of(rows, job_id):
     end = next((r for r in reversed(rows) if r["event"] == "job-end" and r["job"] == job_id), None)
     if end:
         return {"outcome": "ended", "why": end["why"]}
-    return {"outcome": "in flight" if any(r["event"] == "adopt" and r["job"] == job_id for r in rows) else "started"}
+    latest = next((r for r in reversed(rows) if r["event"] == "adopt" and r["job"] == job_id), None)
+    if not latest:
+        return {"outcome": "started"}
+    item = f"pr:{latest['pr']}" if latest.get("pr") else f"commit:{latest.get('sha')}"
+    return {"outcome": "parked" if item in current_parks() else "in flight"}
 
 
 def motion_of(job, facts):
@@ -2203,8 +2216,9 @@ def park_followed(repo, rows, main, target, jobs, untried):
     """Inside locked(): the refused idea is parked again with what its jobs learned, once for each account of them."""
     began = next(n for n, r in enumerate(rows) if r["event"] == "job" and r["job"] == jobs[0])
     learned = []
+    current_parks = park_lookup(rows)
     for j in jobs:
-        became = outcome_of(rows, j)
+        became = outcome_of(rows, j, current_parks)
         learned.append(f"{job_of(rows, j)['what']}: {became['outcome']}" + (f" ({became['why']})" if became.get("why") else ""))
     # What the run wrote down when it parked the idea between those jobs, and not an earlier refusal's account of them.
     learned += [r["tried"] for r in rows[began:] if r["event"] == "park" and r["item"] == target and r.get("tried") and "jobs" not in r]
@@ -3292,7 +3306,8 @@ def cmd_digest(a, repo):
     # Ledgers from before the hash hold a run's token, which lets whoever reads it act as that run.
     out["run"] = [brief(r, "at", "reclaimed", "under_allowance") for r in of("run")]
     out["job"] = [brief(r, "at", "job", "motion", "what", "origin") for r in of("job")]
-    out["decided"] = [{**brief(r, "at", "job", "motion", "what", "origin", "decision"), **outcome_of(history, r["job"])} for r in of("job") if r.get("decision")]
+    current_parks = park_lookup(history)
+    out["decided"] = [{**brief(r, "at", "job", "motion", "what", "origin", "decision"), **outcome_of(history, r["job"], current_parks)} for r in of("job") if r.get("decision")]
     skills = {r["job"]: r["via"] for r in of("adopt") if r.get("via")}
     # What the owner must decide or be told is never left out or cut.
     left_out, told = {}, ("land", "close", "rejected", "answer", "drop", "decided")
