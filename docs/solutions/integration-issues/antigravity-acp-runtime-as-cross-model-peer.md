@@ -1,6 +1,6 @@
 ---
 title: "Running Google Antigravity's ACP runtime as a cross-model peer: isolation, sign-in, and model selection"
-date: 2026-10-15
+date: 2026-12-07
 category: integration-issues
 module: "cross-model peer workers (skills/*/scripts/cross-model-*.sh)"
 problem_type: integration_issue
@@ -14,7 +14,7 @@ symptoms:
 root_cause: wrong_api
 resolution_type: code_fix
 severity: medium
-retire_when: "Antigravity's ACP runtime (agy_acp_server.par, 1.4.0 at writing) or the pinned acpx changes how it resolves settings, sign-in, or advertised models; re-run the live probes in the body against the new version."
+retire_when: "Antigravity CLI (`agy acp`, 1.5.23 at writing), legacy `agy_acp_server.par`, or the pinned acpx changes how it resolves settings, sign-in, config options, or advertised models; re-run the live probes in the body against the new version."
 tags:
   - "antigravity"
   - "acpx"
@@ -28,7 +28,7 @@ tags:
 
 ## Problem
 
-The `antigravity` peer route runs Google's Antigravity ACP runtime (`agy_acp_server.par`, launched by acpx's built-in `antigravity` agent) as a Gemini peer. Its isolation, sign-in, and model behavior differ from the other peer CLIs in ways that are invisible until a live run fails: a misconfigured launch either leaks the user's own Gemini setup into the peer, hangs on a sign-in it can never complete, or stalls in a mode that never writes.
+The `antigravity` peer route prefers the `agy` CLI's built-in `agy acp` server (`acpx --agent <wrapper> exec`) and falls back to the standalone `agy_acp_server.par` archive (`acpx antigravity exec`) only when `agy` is absent. Both backends differ from each other and from the other peer CLIs: a misconfigured launch either rejects `--uid=` / `--config-option` flags, leaks the user's own Gemini setup into the peer, hangs on a sign-in it can never complete, omits served-model receipts, or stalls in a mode that never writes.
 
 ## Symptoms
 
@@ -39,7 +39,9 @@ The `antigravity` peer route runs Google's Antigravity ACP runtime (`agy_acp_ser
 
 ## What Didn't Work
 
-- **Driving the `agy` CLI directly.** `agy -p` takes the prompt as its own value (so `-p --output-format …` swallows the next flag and stdin is rejected), argv caps the prompt at 128 KiB on Linux, `--mode plan` is silently disabled by `--disable-slash-commands`, and the CLI's JSON output carries no model field. acpx's ACP agent replaced all of this.
+- **`agy` CLI `-p` mode directly.** `agy -p` takes the prompt as its own value (so `-p --output-format …` swallows the next flag and stdin is rejected), argv caps the prompt at 128 KiB on Linux, `--mode plan` is silently disabled by `--disable-slash-commands`, and the CLI's JSON output carries no model field. Driving `agy acp` over ACP through `acpx` keeps protocol parity while avoiding those `-p` limitations.
+- **Standalone `agy_acp_server.par` alone.** Modern `agy` 1.5.x installs embed `agy acp` directly without installing `agy_acp_server.par` or `localharness_external`, and standalone `agy_acp_server.par` emits no `agent_thought_chunk` liveness updates and hits a ~300s proxy read timeout (502) on slow `gemini-4-neon` turns (#2115).
+- **Sharing `agy_acp_server.par` flags with `agy acp`.** Live probing against `agy 1.5.23` showed `agy acp` takes `--gemini-dir <dir>` rather than `GEMINI_HOME` alone, rejects Linux `acpx` `--uid=...` flags, silently ignores `thinking_level` (expects `thought_level`), and rejects `mode=auto_edit` with `-32602 Unknown mode: auto_edit` (expects `mode=accept-edits`).
 - **Gemini CLI as the Gemini peer.** Its personal Google sign-in is refused server-side with `UNSUPPORTED_CLIENT` ("migrate to the Antigravity suite", google-gemini/gemini-cli#28846), so most users could not use it.
 - **A scratch `HOME` for full isolation.** It isolated the peer for `exec` once, but it also moves npm's cache (npx re-fetches acpx every run), and `acpx antigravity sessions new` never opened a session under it. Isolation turned out to need only `GEMINI_HOME`.
 - **Relying on the shared idle cap for sign-in failures.** An unauthenticated runtime with `oauth-personal` selected waits for a browser OAuth callback indefinitely, so the run burned the full 480s idle cap (8 minutes) and the skip reason named idleness, not sign-in.
@@ -49,11 +51,13 @@ The `antigravity` peer route runs Google's Antigravity ACP runtime (`agy_acp_ser
 
 All in the byte-identical acpx transport block shared by the four worker scripts, plus per-worker route cases:
 
-- **Private `GEMINI_HOME` per run** that selects the personal login: `acpx_antigravity_home` writes the runtime's settings file (the `antigravity-acp` folder inside that home) with `{"auth":{"type":"oauth-personal"}}` inside the run's private scratch, and copies the user's file login (`acp_token.json` from `${GEMINI_HOME:-~/.gemini}/antigravity-acp/`) in at mode 0600 when it exists (`skills/ce-code-review/scripts/cross-model-adversarial-review.sh`, `acpx_antigravity_home`). The real `HOME` stays, so npm's cache and the macOS keychain login keep working.
+- **Native `agy acp` primary wrapper (`acpx_agy_wrapper`) with `agy_acp_server.par` fallback (`acpx_antigravity_legacy`)**: when `agy` is on `PATH`, the transport writes a mode `0700` POSIX shell wrapper in private scratch that strips `--uid=*` arguments and runs `exec <agy> acp --gemini-dir <private-home> "$@"`, invoked via `acpx --agent <wrapper> exec`. When `agy` is absent and `agy_acp_server.par` is installed, it keeps `acpx antigravity exec`, `ANTIGRAVITY_HARNESS_PATH`, `thinking_level`, and `mode=auto_edit`.
+- **Private `GEMINI_HOME` per run** that selects the personal login: `acpx_antigravity_home` creates `$home/antigravity-acp/settings.json` (`oauth-personal`), copies `antigravity-acp/acp_token.json` for legacy fallback, and copies `antigravity-cli/antigravity-oauth-token` (note: extensionless filename) and `antigravity-cli/cache/acp-auth-state.json` at mode `0600` (never symlinked, so concurrent token refreshes cannot clobber the user's home). Real `HOME` stays intact so npm's cache and the macOS keychain login keep working.
 - **Strip Google credential variables** with `env -u` before the first assignment, so an ambient API key or cloud project never bills instead of the subscription (the `antigravity)` case of the transport's `env -u` list in `cross-model-adversarial-review.sh`).
 - **Session-start check**: `acpx_session_state` reports `starting | pending | open`; a session still `pending` after `ACPX_SESSION_START_SECS` (default 60s, overridable with `CROSS_MODEL_SESSION_START_SECS`) is reaped and reported as a pre-egress sign-in skip, since nothing has been sent.
-- **Model choice before egress**: request `M_ANTIGRAVITY` (`gemini-4-argon`); when acpx ends before the prompt with "did not advertise that model. Available models: …", run once more with `M_ANTIGRAVITY_FALLBACK` (`gemini-3.8-flash`) inside the original deadline (the `*"did not advertise"*` case after the first `attempt_route`). A configured model is exact.
-- **ce-work**: `--config-option mode=auto_edit` for writes (the `antigravity)` arm of the adapter options in `skills/ce-work/scripts/cross-model-work.sh`), and a `--check-model` preflight that opens a session with `acpx … --model <m> antigravity sessions new` (no prompt) under the real `HOME`, then deletes the session record it created under `~/.acpx` (the `--check-model` block in `cross-model-work.sh`).
+- **Model choice before egress (`acpx_antigravity_fallback_model`)**: request `M_ANTIGRAVITY` (`gemini-4-argon`); when acpx ends before the prompt with "did not advertise that model. Available models: …", fall back once inside the original deadline to `M_ANTIGRAVITY_FALLBACK` (`gemini-3.8-flash`) if advertised, or otherwise to the account's highest-tier advertised non-orchestrator `gemini-*` model (`gemini-4-neon` -> `gemini-4-carbon` -> `gemini-4-hydrogen`). A configured model is exact.
+- **Served-model receipt (`acpx_served_models`)**: native `agy acp` emits no `_meta`, so when `_meta` is empty on `antigravity`, read the last `configOptions[id=model].currentValue` and `result.usage.totalTokens` on the `stopReason` prompt result.
+- **ce-work & effort**: pass `mode=accept-edits` and `thought_level=<effort>` on native `agy acp` (keeping `mode=auto_edit` and `thinking_level=<effort>` on legacy `agy_acp_server.par`), and run `--check-model` through `--agent "$AGY_WRAPPER" sessions new` when using native `agy`.
 
 ## Why This Works
 

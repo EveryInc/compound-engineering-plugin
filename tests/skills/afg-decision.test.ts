@@ -77,6 +77,9 @@ describe("a digest shows the decision beside what became of the job", () => {
   test.each<[string, any[]]>([
     ["landed", [{ event: "adopt", job: "j", sha: sha("a"), head: sha("a") }, { event: "land", sha: sha("a"), head: sha("a"), merge_sha: sha("a"), motion: "climb", by: "script" }]],
     ["rejected", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }, { event: "rejected", pr: 9, head: sha("b"), motion: "climb" }]],
+    ["parked", [{ event: "adopt", job: "j", sha: sha("a"), head: sha("a") }, { event: "park", item: `commit:${sha("a")}`, needs: "access" }]],
+    ["parked", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }, { event: "park", item: "pr:9", needs: "authority" }]],
+    ["in flight", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }, { event: "park", item: "pr:9" }, { event: "answer", item: "pr:9" }]],
     ["in flight", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }]],
     ["started", []],
   ])("a job shows as %s", (outcome, after) => {

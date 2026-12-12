@@ -65,26 +65,29 @@ describe("ce-work workspace harness: process-group timeout", () => {
   })
 
   // The same signals scripts/run-tests.ts forwards to the pass this helper runs inside.
-  test.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const)("%s to the helper kills the command's whole group too", async (signal) => {
-    const dir = tmp("ce-work-group-int-")
-    const helper = spawn("python3", [RUN_IN_GROUP, "60", "bash", "-c", "sleep 300 & echo $! > grandchild.pid; echo $$ > child.pid; sleep 300"], {
-      cwd: dir,
-      stdio: "ignore",
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const) {
+    // macOS reports a Python crash when the helper re-raises SIGQUIT after cleanup.
+    test.skipIf(process.platform === "darwin" && signal === "SIGQUIT")(`${signal} to the helper kills the command's whole group too`, async () => {
+      const dir = tmp("ce-work-group-int-")
+      const helper = spawn("python3", [RUN_IN_GROUP, "60", "bash", "-c", "sleep 300 & echo $! > grandchild.pid; echo $$ > child.pid; sleep 300"], {
+        cwd: dir,
+        stdio: "ignore",
+      })
+      const exited = new Promise<void>((resolve) => helper.on("exit", () => resolve()))
+      const deadline = Date.now() + 15_000
+      while (!(existsSync(path.join(dir, "grandchild.pid")) && existsSync(path.join(dir, "child.pid"))) && Date.now() < deadline) {
+        await Bun.sleep(50)
+      }
+      const pids = ["child.pid", "grandchild.pid"].map((name) => Number(readFileSync(path.join(dir, name), "utf8")))
+      try {
+        helper.kill(signal)
+        await exited
+        expect(await survivors(pids)).toEqual([])
+      } finally {
+        for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL")
+      }
     })
-    const exited = new Promise<void>((resolve) => helper.on("exit", () => resolve()))
-    const deadline = Date.now() + 15_000
-    while (!(existsSync(path.join(dir, "grandchild.pid")) && existsSync(path.join(dir, "child.pid"))) && Date.now() < deadline) {
-      await Bun.sleep(50)
-    }
-    const pids = ["child.pid", "grandchild.pid"].map((name) => Number(readFileSync(path.join(dir, name), "utf8")))
-    try {
-      helper.kill(signal)
-      await exited
-      expect(await survivors(pids)).toEqual([])
-    } finally {
-      for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL")
-    }
-  })
+  }
 
   test("a command that exits normally takes its leftover background processes with it", async () => {
     const dir = tmp("ce-work-group-exit-")

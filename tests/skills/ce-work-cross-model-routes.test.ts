@@ -244,6 +244,12 @@ function cleanEnv(): NodeJS.ProcessEnv {
   return env
 }
 
+let defaultEmitPath: string | undefined
+function hermeticEmitEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  defaultEmitPath ??= isolatedPath(stubBin(fixture()))
+  return { ...cleanEnv(), PATH: defaultEmitPath, ...extra }
+}
+
 function captured(f: Fixture, name: string) {
   return readFileSync(path.join(f.capture, name), "utf8")
 }
@@ -273,14 +279,14 @@ describe("ce-work fixed write routes", () => {
     "grok-cursor": { contains: ["cursor exec --config-option mode=agent"], model: GROK_CURSOR_PRESET },
     opencode: { contains: [" acp exec --config-option mode=build"] },
     antigravity: {
-      contains: ["GEMINI_HOME=<gemini-home>", "antigravity exec --config-option mode=auto_edit --config-option thinking_level=high"],
+      contains: ["GEMINI_HOME=<gemini-home>", "--agent <agy-acp-wrapper> exec --config-option mode=accept-edits --config-option thought_level=high"],
       model: "gemini-4-argon",
     },
     pi: { contains: ["PI_ACP_PI_COMMAND=<pi-wrapper>", "pi exec --file <prompt-file>"] },
   }
 
   test.each([...ROUTES])("%s uses its supported acpx range with every permission approved in the workspace", (route) => {
-    const out = emit(route, cleanEnv())
+    const out = emit(route, hermeticEmitEnv())
     expect(out.status).toBe(0)
     expect(out.stdout).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd <workspace> --format json --mcp-config <mcp-config>`)
     expect(out.stdout).toContain("--approve-all")
@@ -297,11 +303,11 @@ describe("ce-work fixed write routes", () => {
     ["claude", "low", "effort=low"],
     ["claude", "max", "effort=max"],
     ["grok-cli", "medium", "reasoning_effort=medium"],
-    ["antigravity", "low", "thinking_level=low"],
+    ["antigravity", "low", "thought_level=low"],
     ["opencode", "max", "mode=build --config-option effort=max"],
     ["opencode", "none", "mode=build --config-option effort=none"],
   ])("CROSS_MODEL_EFFORT_OVERRIDE retunes %s to %s", (route, value, option) => {
-    expect(emit(route, { ...cleanEnv(), CROSS_MODEL_EFFORT_OVERRIDE: value }).stdout).toContain(option)
+    expect(emit(route, hermeticEmitEnv({ CROSS_MODEL_EFFORT_OVERRIDE: value })).stdout).toContain(option)
   })
 
   // Cursor fixes effort in its model preset.
@@ -317,7 +323,7 @@ describe("ce-work fixed write routes", () => {
     ["antigravity", "xhigh"],
     ["pi", "high"],
   ])("CROSS_MODEL_EFFORT_OVERRIDE rejects %s at %s, failing closed before dispatch", (route, value) => {
-    const proc = emit(route, { ...cleanEnv(), CROSS_MODEL_EFFORT_OVERRIDE: value })
+    const proc = emit(route, hermeticEmitEnv({ CROSS_MODEL_EFFORT_OVERRIDE: value }))
     expect(proc.status).toBe(2)
     expect(proc.stderr).toContain(`effort override '${value}' not compatible with route '${route}'`)
   })
@@ -537,7 +543,7 @@ describe("ce-work fixed write routes", () => {
     ["composer", null],
     ["grok-cursor", null],
     ["opencode", null],
-    ["antigravity", "thinking_level=high"],
+    ["antigravity", "thought_level=high"],
     ["pi", null],
   ] as const)("%s without an authorized effort keeps the 13-key schema and its default effort argv", (route, effort) => {
     const f = fixture()
@@ -550,7 +556,7 @@ describe("ce-work fixed write routes", () => {
     ])
     const args = argv(f)
     if (effort) expect(args).toContain(effort)
-    else expect(args.filter((arg) => /^(reasoning_)?effort=|^thinking_level=/.test(arg))).toEqual([])
+    else expect(args.filter((arg) => /^(reasoning_)?effort=|^(thinking|thought)_level=/.test(arg))).toEqual([])
     expect(result.result.effort_requested).toBeNull()
   })
 
@@ -558,7 +564,7 @@ describe("ce-work fixed write routes", () => {
     ["codex", "xhigh", "reasoning_effort=xhigh"],
     ["claude", "max", "effort=max"],
     ["grok-cli", "low", "reasoning_effort=low"],
-    ["antigravity", "low", "thinking_level=low"],
+    ["antigravity", "low", "thought_level=low"],
     ["opencode", "high", "effort=high"],
   ] as const)("%s builds its effort option from the authorized effort %s", (route, effort, expected) => {
     const f = fixture()
@@ -916,11 +922,21 @@ describe("ce-work antigravity route", () => {
     expect(captured(f, "calls").trim()).toBe("2")
   })
 
-  test("--emit-adapter strips Google credentials and runs Argon in auto_edit mode with a private GEMINI_HOME", () => {
-    const out = emit("antigravity", cleanEnv()).stdout
+  test("--emit-adapter strips Google credentials and runs Argon in accept-edits mode on native agy (and auto_edit on legacy runtime)", () => {
+    const out = emit("antigravity", hermeticEmitEnv()).stdout
     expect(out).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
     expect(out).toStartWith("env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS -u GOOGLE_CLOUD_PROJECT -u GOOGLE_CLOUD_LOCATION -u GOOGLE_GENAI_USE_VERTEXAI -u AGY_LLM_GATEWAY_URL ")
-    expect(out).toContain(`--approve-all --model ${ARGON} antigravity exec --config-option mode=auto_edit --config-option thinking_level=high`)
+    expect(out).toContain(`--approve-all --model ${ARGON} --agent <agy-acp-wrapper> exec --config-option mode=accept-edits --config-option thought_level=high`)
+    expect(out).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    const emptyOut = emit("antigravity", { ...cleanEnv(), PATH: isolatedPath(temp("ce-work-empty-bin-")) }).stdout
+    expect(emptyOut).toContain(`--approve-all --model ${ARGON} --agent <agy-acp-wrapper> exec --config-option mode=accept-edits --config-option thought_level=high`)
+    expect(emptyOut).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    const f = fixture()
+    const legacyBin = stubBin(f)
+    rmSync(path.join(legacyBin, "agy"))
+    const legacyOut = emit("antigravity", { ...cleanEnv(), PATH: isolatedPath(legacyBin) }).stdout
+    expect(legacyOut).toContain(`ANTIGRAVITY_HARNESS_PATH=${path.join(legacyBin, "localharness_external")}`)
+    expect(legacyOut).toContain(`--approve-all --model ${ARGON} antigravity exec --config-option mode=auto_edit --config-option thinking_level=high`)
   })
 
   // Covers AE1: the preflight check disqualifies Argon before any prompt, and
@@ -934,7 +950,7 @@ describe("ce-work antigravity route", () => {
     expect(argon.status).toBe(2)
     expect(argon.stderr).toContain(`did not advertise that model. Available models: ${FLASH}`)
     const args = argv(f)
-    expect(args.join(" ")).toContain(`--model ${ARGON} antigravity sessions new --name `)
+    expect(args.join(" ")).toMatch(new RegExp(`--model ${ARGON} --agent \\S+/agy-acp sessions new --name `))
     expect(args).not.toContain("--file")
     expect(args).not.toContain("exec")
     // A refused model opens no session record, and the check leaves no ~/.acpx behind.
@@ -1055,20 +1071,67 @@ describe("ce-work antigravity route", () => {
     expect(existsSync(path.join(h.capture, "argv"))).toBe(false)
   })
 
-  test("the env -i child gets a private oauth-personal GEMINI_HOME and the helper, never an ambient Google key", () => {
+  test("the env -i child gets a private oauth-personal GEMINI_HOME, wrapper, and 0600 file tokens on native agy", () => {
     const f = fixture()
     const bin = stubBin(f)
-    const result = run("antigravity", f, withBin(bin, { GEMINI_API_KEY: "SENTINEL-gemini", GOOGLE_CLOUD_PROJECT: "SENTINEL-project" }), undefined, { model_requested: FLASH })
+    const userGemini = temp("ce-work-user-gemini-")
+    mkdirSync(path.join(userGemini, "antigravity-cli", "cache"), { recursive: true })
+    writeFileSync(path.join(userGemini, "antigravity-cli", "antigravity-oauth-token"), '{"access_token":"stub-agy"}\n')
+    writeFileSync(path.join(userGemini, "antigravity-cli", "cache", "acp-auth-state.json"), '{"selectedAuthType":"oauth-personal"}\n')
+    const result = run("antigravity", f, withBin(bin, {
+      GEMINI_API_KEY: "SENTINEL-gemini",
+      GOOGLE_CLOUD_PROJECT: "SENTINEL-project",
+      HOME: path.dirname(userGemini),
+      GEMINI_HOME: userGemini,
+    }), undefined, { model_requested: FLASH })
     expect(result.code).toBe(0)
     const launch = captured(f, "launch-env")
     expect(launch).toContain("GEMINI_API_KEY=<unset>")
     expect(launch).toContain("GOOGLE_CLOUD_PROJECT=<unset>")
-    expect(launch).toContain(`ANTIGRAVITY_HARNESS_PATH=${path.join(bin, "localharness_external")}`)
+    expect(launch).toContain("ANTIGRAVITY_HARNESS_PATH=<unset>")
     expect(launch).toContain('{"auth":{"type":"oauth-personal"}}')
+    expect(launch).toContain("--- AGENT_WRAPPER 0700 ---")
+    const tokenSha = createHash("sha256").update('{"access_token":"stub-agy"}\n').digest("hex")
+    const stateSha = createHash("sha256").update('{"selectedAuthType":"oauth-personal"}\n').digest("hex")
+    expect(launch).toContain(`--- GEMINI_HOME agy-cli-token 0600 sha256:${tokenSha} ---`)
+    expect(launch).toContain(`--- GEMINI_HOME agy-cli-auth-state 0600 sha256:${stateSha} ---`)
     const geminiHome = launch.match(/^GEMINI_HOME=(.*)$/m)?.[1] ?? ""
     expect(path.basename(path.dirname(geminiHome))).toStartWith("ce-work-adapter-")
     expect(existsSync(geminiHome)).toBe(false)
     expect(captured(f, "env")).not.toContain("SENTINEL-")
+  })
+
+  test("falls back to legacy agy_acp_server.par when agy is absent, and records native agy configOptions model_actual", () => {
+    const f = fixture()
+    const legacyBin = stubBin(f)
+    rmSync(path.join(legacyBin, "agy"))
+    const check = checkModel(FLASH, { ...cleanEnv(), PATH: isolatedPath(legacyBin), HOME: temp("ce-work-legacy-home-") })
+    expect(check.status).toBe(0)
+    expect(argv(f).join(" ")).toContain(`--model ${FLASH} antigravity sessions new --name `)
+    const legacyRes = run("antigravity", f, { ...cleanEnv(), PATH: isolatedPath(legacyBin) }, undefined, { model_requested: FLASH })
+    expect(legacyRes.code).toBe(0)
+    expect(argv(f)).toContain("mode=auto_edit")
+    expect(argv(f)).toContain("thinking_level=high")
+    expect(captured(f, "launch-env")).toContain(`ANTIGRAVITY_HARNESS_PATH=${path.join(legacyBin, "localharness_external")}`)
+
+    const g = fixture()
+    const rpc = (body: Record<string, unknown>) => JSON.stringify({ jsonrpc: "2.0", ...body })
+    const agyBase = path.join(temp("ce-work-agy-stream-"), "s")
+    writeFileSync(`${agyBase}.stdout`, [
+      rpc({ id: 0, method: "initialize", params: { protocolVersion: 1 } }),
+      rpc({ id: 0, result: { protocolVersion: 1, agentInfo: { name: "Antigravity ACP Server", version: "1.5.23" }, authMethods: [] } }),
+      rpc({ id: 1, method: "session/new", params: { cwd: "/tmp/cwd", mcpServers: [] } }),
+      rpc({ id: 1, result: { sessionId: "stub-agy-1", configOptions: [{ id: "model", type: "select", currentValue: "gemini-4-neon" }] } }),
+      rpc({ id: 2, method: "session/prompt", params: { sessionId: "stub-agy-1", prompt: [{ type: "text", text: "Implement." }] } }),
+      rpc({ method: "session/update", params: { sessionId: "stub-agy-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: COMPLETED } } } }),
+      rpc({ id: 2, result: { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } } }),
+    ].join("\n") + "\n")
+    writeFileSync(`${agyBase}.exit`, "0\n")
+    const nativeRes = run("antigravity", g, withBin(stubBin(g, agyBase)), undefined, { model_requested: "gemini-4-neon" })
+    expect(nativeRes.code).toBe(0)
+    expect(nativeRes.result.model_requested).toBe("gemini-4-neon")
+    expect(nativeRes.result.model_actual).toBe("gemini-4-neon")
+    expect(nativeRes.result.model_receipt_status).toBe("asserted")
   })
 })
 
