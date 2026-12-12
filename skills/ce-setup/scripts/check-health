@@ -702,7 +702,15 @@ antigravity_runtime="$(command -v agy_acp_server.par 2>/dev/null)"
 if [ "$antigravity_configured" = "yes" ] || [ -n "$antigravity_cli" ] || [ -n "$antigravity_runtime" ]; then
   capability_total=$((capability_total + 1))
   if [ -n "$antigravity_cli" ]; then
-    antigravity_note="agy acp found"
+    # A CLI without the isolation flags cannot launch the native peer. Do not
+    # report the standalone helper as a fallback when agy shadows it.
+    if antigravity_help="$("$antigravity_cli" acp --help </dev/null 2>&1)" &&
+       [[ "$antigravity_help" == *--gemini-dir* && "$antigravity_help" == *--process-per-session* &&
+          "$antigravity_help" == *--include-default-customizations* ]]; then
+      antigravity_note="agy acp found"
+    else
+      antigravity_problem="agy acp does not advertise the required session isolation flags; update agy and check agy acp --help"
+    fi
   elif [ -z "$antigravity_runtime" ]; then
     antigravity_problem="agy or agy_acp_server.par not found on PATH; install the agy CLI or Antigravity's ACP runtime"
   else

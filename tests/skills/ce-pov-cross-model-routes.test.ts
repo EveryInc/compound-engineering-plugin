@@ -100,7 +100,6 @@ function sandbox(providers: string[], stream = acpStream({ text: pov() })) {
     home,
     logs,
     env: {
-      ...process.env,
       PATH: bin,
       HOME: home,
       // Mask any real Codex.app bundle so discovery sees only what the test stages.
@@ -934,6 +933,24 @@ describe("ce-pov codex account catalog (#2074)", () => {
 })
 
 describe("ce-pov antigravity route", () => {
+  test.each([1, 2])("native agy diagnostics suppress non-final text across %i attempt(s)", (attempts) => {
+    const base = path.join(temp("pov-stream-"), "s")
+    agyAcpStream(pov({ position: "PRIVATE_MARKER", final: false }), "gemini-4-argon", `${base}.1`)
+    agyAcpStream(pov(), "gemini-4-argon", `${base}.2`)
+    const sb = sandbox(["agy"], base)
+    const dir = runDir()
+    const result = run(["claude", "antigravity", payload(), dir], dir, {
+      ...sb.env,
+      CROSS_MODEL_ACP_DIAGNOSTICS: "1",
+      CROSS_MODEL_HARD_SECS: "60",
+      CROSS_MODEL_RETRY_MIN_SECS: attempts === 1 ? "61" : "1",
+    })
+    expect(calls(sb)).toBe(attempts)
+    expect(result.files.includes("pov-antigravity.json")).toBe(attempts === 2)
+    expect(result.stderr).toContain("non-final position")
+    expect(result.stderr).not.toContain("PRIVATE_MARKER")
+  })
+
   test("--emit-adapter antigravity requests Argon read-only at thought_level=high with a private GEMINI_HOME (and thinking_level for legacy runtime)", () => {
     const command = emit("antigravity", sandbox(["agy"]).env)
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)

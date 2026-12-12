@@ -233,12 +233,17 @@ acpx_antigravity_home() {   # <private-dir> -> GEMINI_HOME path
 
 # Wrapper for acpx `--agent <path>` so native `agy acp` receives `--gemini-dir`
 # without whitespace-splitting hazards and strips `--uid=*` if passed.
-acpx_agy_wrapper() {   # <private-dir> <gemini-home> -> wrapper path
-  local real wrapper="$1/agy-acp"
+acpx_agy_wrapper() {   # <private-dir> <gemini-home> <review|work> -> wrapper path
+  local real wrapper="$1/agy-acp" customizations
+  case "$3" in
+    review) customizations=' --include-default-customizations=false' ;;
+    work) customizations='' ;;
+    *) return 1 ;;
+  esac
   real="$(command -v agy)" || return 1
   {
     printf '#!/bin/sh\nn=$#\nwhile [ "$n" -gt 0 ]; do\n  a=$1; shift\n  case "$a" in --uid=*) ;; *) set -- "$@" "$a" ;; esac\n  n=$((n - 1))\ndone\n'
-    printf 'exec %s acp --gemini-dir %s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")"
+    printf 'exec %s acp --gemini-dir %s --process-per-session%s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")" "$customizations"
   } > "$wrapper" && chmod 700 "$wrapper" || return 1
   printf '%s' "$wrapper"
 }
@@ -790,7 +795,7 @@ AGY_WRAPPER=""
 if [ "$FIXED_ROUTE" = antigravity ]; then
   GEMINI_HOME_DIR="$(acpx_antigravity_home "$PEER_WORKDIR")" || { cleanup_private_scratch; skip "transport unavailable (pre-egress, route): cannot prepare a private Antigravity home"; }
   if ! acpx_antigravity_legacy; then
-    AGY_WRAPPER="$(acpx_agy_wrapper "$PEER_WORKDIR" "$GEMINI_HOME_DIR")" || { cleanup_private_scratch; skip "transport unavailable (pre-egress, route): cannot prepare the agy ACP launcher"; }
+    AGY_WRAPPER="$(acpx_agy_wrapper "$PEER_WORKDIR" "$GEMINI_HOME_DIR" review)" || { cleanup_private_scratch; skip "transport unavailable (pre-egress, route): cannot prepare the agy ACP launcher"; }
   fi
 fi
 PI_WRAPPER=""
@@ -939,6 +944,10 @@ stop_heartbeat() {
     wait "$_HEARTBEAT_PID" 2>/dev/null || true
   fi
   _HEARTBEAT_PID=""
+}
+
+agy_diagnostics() {
+  [ "$PEER_ROUTE" = antigravity ] && [ "${CROSS_MODEL_ACP_DIAGNOSTICS:-0}" = 1 ]
 }
 
 run_peer_cmd() {   # CMD already built for PEER_ROUTE; streams to PEERLOG, diagnostics to PEERERR
@@ -1092,6 +1101,19 @@ attempt_route() {   # <provider> <route>
     fi
   fi
   outcome="$(acpx_outcome "$PEERLOG")"
+  if agy_diagnostics; then
+    local backend=agy stats
+    acpx_antigravity_legacy && backend=standalone
+    # Count only message frames. A model reply is not a trusted log message.
+    stats="$(jq -Rn -r '
+      reduce (inputs | fromjson? | select(.method == "session/update" and .params.update.sessionUpdate == "agent_message_chunk")) as $frame
+        ({chunks:0, backend_502:false}; .chunks += 1 |
+          .backend_502 = (.backend_502 or (($frame.params.update.content.text // "") | contains("Bad Gateway: Failed to connect to backend API")))) |
+      "chunks=\(.chunks) backend_502=\(.backend_502)"' < "$PEERLOG" 2>/dev/null)" || stats="counts=unavailable"
+    local stop="$outcome"
+    case "$stop" in end_turn|error|incomplete|not-sent|cancelled|max_tokens|refusal|max_turn_requests) ;; *) stop=other ;; esac
+    log "ACP backend=$backend outcome=$stop exit=$PEER_EXIT $stats"
+  fi
   case "$outcome" in
     end_turn)
       RUN_SUCCEEDED=true
@@ -1179,14 +1201,19 @@ run_fixed_route() {
   # voice with skip evidence -- no route hopping.
   nonfinal_position=""
   if [ "$RUN_SUCCEEDED" = true ] && ! out_missing_or_invalid && ! out_final; then
-    position="$(jq -r '.position' "$RAW_OUT" 2>/dev/null)"
+    position=""
+    position_excerpt=""
+    if ! agy_diagnostics; then
+      position="$(jq -r '.position' "$RAW_OUT" 2>/dev/null)"
+      position_excerpt=" (\"${position:0:120}\")"
+    fi
     remaining=$(( HARD_SECS - ( $(date +%s) - ROUTE_STARTED_AT ) ))
     if [ "$remaining" -lt "$RETRY_MIN_SECS" ]; then
-      log "peer returned a non-final position (\"${position:0:120}\") with ${remaining}s of the ${HARD_SECS}s window left; not retrying"
+      log "peer returned a non-final position${position_excerpt} with ${remaining}s of the ${HARD_SECS}s window left; not retrying"
       nonfinal_position="$position"
       rm -f "$RAW_OUT"
     else
-      log "peer returned a non-final position (\"${position:0:120}\"); retrying once on the same route with a final-answer requirement (${remaining}s left)"
+      log "peer returned a non-final position${position_excerpt}; retrying once on the same route with a final-answer requirement (${remaining}s left)"
       printf '\n\nYour previous response set final to false. This response is the final one: inspect the subject and shared working tree now, then return the settled position with its evidence and final set to true.\n' >> "$PROMPT_FILE"
       HARD_SECS="$remaining"
       attempt_route "$provider" "$FIXED_ROUTE"
@@ -1250,22 +1277,26 @@ run_fixed_route() {
     log "wrote peer POV to $OUT (voice peer-$provider)"
   else
     log "provider $provider produced no usable schema-shaped output; skipping fold-in"
-    [ -n "$nonfinal_position" ] && log "  peer skip evidence: non-final position: ${nonfinal_position:0:200}"
-    # Surface bounded, actionable peer evidence so the orchestrator can
-    # reason about WHY it was skipped (quota/usage-limit exhaustion vs an ordinary
-    # empty review) and, in a repeated-pass session, deprioritize an exhausted
-    # route. Provider errors arrive as ACP error messages or as reply text on
-    # stdout; npm and adapter diagnostics on stderr.
-    _pt="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
-    [ -n "$_pt" ] || _pt="$(acpx_failure_evidence "$PEERLOG")"
-    [ -n "$_pt" ] && log "  peer skip evidence: $_pt"
-    _pr="$(acpx_reply_evidence "$PEERLOG")"
-    [ -n "$_pr" ] && log "  peer skip evidence (reply): $_pr"
-    _pm="$(acpx_advertised_models "$PEERLOG")"
-    [ -n "$_pm" ] && log "  peer skip evidence (advertised models): $_pm"
-    if [ -s "$PEERERR" ]; then
-      _pe="$(bounded_failure_evidence "$PEERERR")"
-      log "  peer skip evidence (stderr): $_pe"
+    if agy_diagnostics; then
+      log "  peer skip evidence: see ACP summary; reply and stderr excerpts suppressed"
+    else
+      [ -n "$nonfinal_position" ] && log "  peer skip evidence: non-final position: ${nonfinal_position:0:200}"
+      # Surface bounded, actionable peer evidence so the orchestrator can
+      # reason about WHY it was skipped (quota/usage-limit exhaustion vs an ordinary
+      # empty review) and, in a repeated-pass session, deprioritize an exhausted
+      # route. Provider errors arrive as ACP error messages or as reply text on
+      # stdout; npm and adapter diagnostics on stderr.
+      _pt="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
+      [ -n "$_pt" ] || _pt="$(acpx_failure_evidence "$PEERLOG")"
+      [ -n "$_pt" ] && log "  peer skip evidence: $_pt"
+      _pr="$(acpx_reply_evidence "$PEERLOG")"
+      [ -n "$_pr" ] && log "  peer skip evidence (reply): $_pr"
+      _pm="$(acpx_advertised_models "$PEERLOG")"
+      [ -n "$_pm" ] && log "  peer skip evidence (advertised models): $_pm"
+      if [ -s "$PEERERR" ]; then
+        _pe="$(bounded_failure_evidence "$PEERERR")"
+        log "  peer skip evidence (stderr): $_pe"
+      fi
     fi
     rm -f "$OUT" "$RAW_OUT"
   fi

@@ -1074,7 +1074,12 @@ describe("ce-work antigravity route", () => {
 
   test("the env -i child gets a private oauth-personal GEMINI_HOME, wrapper, and 0600 file tokens on native agy", () => {
     const f = fixture()
-    const bin = stubBin(f)
+    const bin = stubBin(f, acpStream(), `
+      for arg in "$@"; do
+        if [ "$prev" = --agent ]; then "$arg" > '${f.capture}/agy-args'; break; fi
+        prev="$arg"
+      done`)
+    writeFileSync(path.join(bin, "agy"), `#!/bin/sh\nprintf '%s\\n' "$@"\n`)
     const userGemini = temp("ce-work-user-gemini-")
     mkdirSync(path.join(userGemini, "antigravity-cli", "cache"), { recursive: true })
     writeFileSync(path.join(userGemini, "antigravity-cli", "antigravity-oauth-token"), '{"access_token":"stub-agy"}\n')
@@ -1097,6 +1102,7 @@ describe("ce-work antigravity route", () => {
     expect(launch).toContain(`--- GEMINI_HOME agy-cli-token 0600 sha256:${tokenSha} ---`)
     expect(launch).toContain(`--- GEMINI_HOME agy-cli-auth-state 0600 sha256:${stateSha} ---`)
     const geminiHome = launch.match(/^GEMINI_HOME=(.*)$/m)?.[1] ?? ""
+    expect(captured(f, "agy-args").trim().split("\n")).toEqual(["acp", "--gemini-dir", geminiHome, "--process-per-session"])
     expect(path.basename(path.dirname(geminiHome))).toStartWith("ce-work-adapter-")
     expect(existsSync(geminiHome)).toBe(false)
     expect(captured(f, "env")).not.toContain("SENTINEL-")
