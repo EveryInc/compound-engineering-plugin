@@ -85,11 +85,17 @@ FOLLOW_UPS = 2
 DEFAULTS = {"autonomous_motions": DEFAULT_MOTIONS, "autonomous_jobs_per_hour": None, "autonomous_open_pr_cap": 5,
             "autonomous_overrides": [], "autonomous_trusted_authors": [], "autonomous_babysit_authors": [],
             "autonomous_rules": [], "autonomous_landing_steps": [], "autonomous_judges": [], "autonomous_ignored_checks": [], "autonomous_checks": [],
-            "autonomous_landing": "pull-request", "autonomous_ci": "required", "autonomous_merge_method": None}
+            "autonomous_landing": "pull-request", "autonomous_ci": "required", "autonomous_merge_method": None,
+            "autonomous_target_branch": None}
 CHOICES = {"autonomous_landing": ["pull-request", "direct", "upstream"], "autonomous_ci": ["required", "if-running", "ignored"],
            "autonomous_merge_method": ["squash", "rebase", "merge"]}
 # How work lands is the repository's own rule; a local file may repeat it, never replace it.
-FIXED = ["autonomous_landing", "autonomous_ci", "autonomous_merge_method", "autonomous_checks", "autonomous_ignored_checks"]
+FIXED = ["autonomous_landing", "autonomous_ci", "autonomous_merge_method", "autonomous_checks", "autonomous_ignored_checks",
+         "autonomous_target_branch"]
+# One branch, named exactly: no pattern, no ref syntax. Who approves it is the default branch's policy alone.
+TARGET = re.compile(r"(?!.*\.\.)(?!.*//)(?!.*@\{)(?!.*\.lock$)(?!.*/$)(?!.*\.$)[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
+# The approved landing branch of the policy read last, or None. Receipts and landings carry it, so one never counts for another.
+ONTO = None
 PARK_DAYS = 7
 # What parked work may wait for, and for how long at most.
 UNTIL = re.compile(r"date:([0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))|pr:([1-9][0-9]*)")
@@ -124,6 +130,7 @@ KEYS = {
     "autonomous_judges": "list",
     "autonomous_ignored_checks": "list",
     "autonomous_upstream_open": "int",
+    "autonomous_target_branch": "str",
 }
 OK_CONCLUSIONS = {"success", "neutral", "skipped"}
 NOT_CI = {"issues", "issue_comment", "schedule", "workflow_dispatch", "discussion", "discussion_comment", "label",
@@ -268,7 +275,7 @@ class Repo:
         self.common = os.path.realpath(common)
         first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
         self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
-        self._gh = self._tip = self._login = self._up = None
+        self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = None
         self.beginning = False
 
     @property
@@ -310,7 +317,28 @@ class Repo:
             self._login = gh_json("api", "user")["login"].lower()
         return self._login
 
+    @property
+    def onto(self):
+        """The branch pull requests land on: the default branch, or the one target the default branch's policy approves."""
+        if self._onto is None:
+            # Set before reading policy, so whatever that read touches sees the default branch.
+            self._onto = self.default
+            if not self.upstream:
+                load_policy(self)
+        return self._onto
+
     def tip(self, fresh=False):
+        """The tip of the landing branch. Everything about landing is judged on it; policy never is (policy_tip)."""
+        if self.onto == self.default:
+            return self.policy_tip(fresh)
+        if fresh or self._land_tip is None:
+            ref = f"refs/remotes/origin/{self.onto}"
+            git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{self.onto}:{ref}")
+            self._land_tip = git("rev-parse", ref).stdout.strip()
+        return self._land_tip
+
+    def policy_tip(self, fresh=False):
+        """The tip of the default branch, where policy, the contract and maps are read."""
         if fresh or self._tip is None:
             ref = f"refs/afg/parent/{self.default}" if self.upstream else f"refs/remotes/origin/{self.default}"
             kept = upstream.kept_tip(sys.modules[__name__], self) if self.upstream else None
@@ -443,6 +471,11 @@ def parse_policy(text, label):
             raise ValueError(f"{label}: {k} must be one of {', '.join(allowed)}")
     if values.get("autonomous_ci") == "ignored" and values.get("autonomous_landing") != "direct":
         raise ValueError(f"{label}: autonomous_ci: ignored needs autonomous_landing: direct")
+    if "autonomous_target_branch" in values:
+        if not TARGET.fullmatch(values["autonomous_target_branch"]) or values["autonomous_target_branch"] == "HEAD":
+            raise ValueError(f"{label}: autonomous_target_branch names one branch exactly, without patterns")
+        if values.get("autonomous_landing", "pull-request") != "pull-request":
+            raise ValueError(f"{label}: autonomous_target_branch needs autonomous_landing: pull-request")
     if values.get("autonomous_landing") == "direct" and values.get("autonomous_merge_method") == "rebase":
         raise ValueError(f"{label}: direct landing is one commit (squash), or the merge of one (merge)")
     for c in values.get("autonomous_checks", []):
@@ -490,7 +523,9 @@ def pair(text, where):
 def load_policy(repo):
     if repo.upstream:
         return load_upstream(repo)
-    tip = repo.tip()
+    global ONTO
+    ONTO, repo._onto = None, repo.default
+    tip = repo.policy_tip()
     path = ".compound-engineering/config.yaml"
     listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
     team_text = git("show", f"{tip}:{path}").stdout if listed else ""
@@ -530,6 +565,9 @@ def load_policy(repo):
     elif team:
         return {"active": False, "reason": "policy-malformed",
                 "detail": "config.yaml sets autonomous_* keys without autonomous_profile"}
+    elif "autonomous_target_branch" in mine:
+        return {"active": False, "reason": "policy-malformed",
+                "detail": "autonomous_target_branch is approved only by config.yaml on the default branch"}
     elif "autonomous_profile" in mine:
         p, source = {**DEFAULTS, **mine}, "config.local.yaml"
     else:
@@ -549,7 +587,12 @@ def load_policy(repo):
     except (contract.Unsound, UnicodeError) as e:
         # A contract that says something this cannot read permits nothing.
         return {"active": False, "reason": "contract-malformed", "detail": str(e)}
+    if p["autonomous_target_branch"] == repo.default:
+        return {"active": False, "reason": "policy-malformed",
+                "detail": "autonomous_target_branch names the default branch; leave it unset to land there"}
     repo.policy = p
+    ONTO = p["autonomous_target_branch"]
+    repo._onto = ONTO or repo.default
     return {"active": True, "source": source, **p}
 
 
@@ -618,10 +661,10 @@ def gap_denial(a, repo, policy):
     if not path:
         return (["gap-without-map"], {}) if a.gap else None
     try:
-        entry = git("ls-tree", "--full-tree", repo.tip(), "--", path).stdout.split()
+        entry = git("ls-tree", "--full-tree", repo.policy_tip(), "--", path).stdout.split()
         if not entry or entry[0] not in ("100644", "100755"):
             raise contract.Unsound("it is not a file on the default branch")
-        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(git("show", f"{repo.tip()}:{path}").stdout))]
+        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(git("show", f"{repo.policy_tip()}:{path}").stdout))]
     except (contract.Unsound, UnicodeError) as e:
         return ["map-unreadable"], {"map": path, "detail": str(e)}
     if a.gap in open_now:
@@ -709,6 +752,11 @@ def write_state(repo, state):
 
 
 def append(repo, event, **fields):
+    if event in ("receipt", "adopt", "land-intent", "land", "rejected"):
+        # Evidence, work and landings say which branch they were for; none means the default branch.
+        onto = fields.pop("onto") if "onto" in fields else repo.onto
+        if onto and onto != repo.default:
+            fields["onto"] = onto
     path = os.path.join(store_dir(repo), "ledger.jsonl")
     line = (json.dumps({"event": event, "at": iso(now()), **fields}, sort_keys=True) + "\n").encode()
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -1051,14 +1099,19 @@ def counted_landings(rows, selected, cwd=None):
 
 
 def landed_count(repo, rows, motion):
-    """Clean landings in this motion since its last revert or rejected PR."""
-    lands = [r for r in rows if r["event"] == "land" and r.get("motion") == motion]
+    """Clean landings in this motion onto the current landing branch since its last revert or rejected PR.
+
+    Trust earned on one branch never counts on another. A rejection on any branch still resets it, and a revert counts
+    whether it sits on the landing branch or the default branch, where policy is read.
+    """
+    lands = [r for r in rows if r["event"] == "land" and r.get("motion") == motion and r.get("onto") == ONTO]
     resets = [parse_iso(r["at"]) for r in rows if r["event"] == "rejected" and r.get("motion") == motion]
     last = max(resets, default=None)
     ours = {r.get("merge_sha") for r in lands}
     numbers = {r["pr"] for r in lands if r.get("pr")}
     merges = {r["sha"] for r in lands if r.get("sha") and r.get("by") == "script"}
-    log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01", repo.tip()).stdout
+    log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01",
+              *dict.fromkeys((repo.tip(), repo.policy_tip()))).stdout
     possible = []
     for entry in filter(None, (e.strip("\n") for e in log.split("\x01"))):
         when, _, body = entry.partition("\x00")
@@ -1102,8 +1155,11 @@ def never_started(repo, flow):
     return {j["id"] for j in bad} if bad else None
 
 
-def checks_at(repo, sha):
-    """(state, failing names, names that succeeded). state is green, red, unknown, or not-run when GitHub started nothing."""
+def checks_at(repo, sha, onto=None):
+    """(state, failing names, names that succeeded). state is green, red, unknown, or not-run when GitHub started nothing.
+
+    With onto, a pull-request run that GitHub ties only to pull requests into another branch says nothing about this one.
+    """
     policy = getattr(repo, "policy", None) or {}
     ignored = set(policy.get("autonomous_ignored_checks", []))
     runs = gh_json("api", f"repos/{repo.name}/commits/{sha}/check-runs?per_page=100")
@@ -1115,7 +1171,9 @@ def checks_at(repo, sha):
     # Comments, schedules, manual runs and Dependabot's own updater attach to the same commit without testing it.
     # Code scanning is dynamic too and does test it, so the event alone does not say; GitHub sets the path.
     apart = [f for f in flow_rows if f.get("event") in NOT_CI
-             or f.get("event") == "dynamic" and f.get("path") == "dynamic/dependabot/dependabot-updates"]
+             or f.get("event") == "dynamic" and f.get("path") == "dynamic/dependabot/dependabot-updates"
+             or onto and str(f.get("event", "")).startswith("pull_request") and f.get("pull_requests")
+             and all(((x.get("base") or {}).get("ref")) != onto for x in f["pull_requests"])]
     ci = [f for f in flow_rows if f not in apart]
     other = {f.get("check_suite_id") for f in apart}
     rows = [c for c in rows if (c.get("check_suite") or {}).get("id") not in other - {None}]
@@ -1160,8 +1218,8 @@ def checks_at(repo, sha):
 
 
 def rules_on_default(repo):
-    """Active rule types on the default branch, or None when they cannot be read."""
-    r = run(["gh", "api", f"repos/{repo.name}/rules/branches/{repo.default}?per_page=100"])
+    """Active rule types on the landing branch, or None when they cannot be read."""
+    r = run(["gh", "api", f"repos/{repo.name}/rules/branches/{repo.onto}?per_page=100"])
     if r.returncode != 0:
         text = r.stdout + r.stderr
         # GitHub answers this for a plan where no rules can exist.
@@ -1177,7 +1235,7 @@ def has_merge_queue(repo):
     """Classic branch protection can hold a queue that the rules listing never shows."""
     owner, name = repo.name.split("/")
     query = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}"
-    d = gh_json("api", "graphql", "-f", f"query={query}", "-f", f"o={owner}", "-f", f"n={name}", "-f", f"b={repo.default}")
+    d = gh_json("api", "graphql", "-f", f"query={query}", "-f", f"o={owner}", "-f", f"n={name}", "-f", f"b={repo.onto}")
     return d["data"]["repository"]["mergeQueue"] is not None
 
 
@@ -1516,7 +1574,7 @@ def work_trusted(repo, policy, rows, number):
 
 def receipt(rows, subject, head, base, kind, **match):
     for r in reversed(rows):
-        if (r["event"] == "receipt" and r.get("subject") == subject and r.get("kind") == kind
+        if (r["event"] == "receipt" and r.get("subject") == subject and r.get("kind") == kind and r.get("onto") == ONTO
                 and all(r.get(k) == v for k, v in match.items())):
             return r if r.get("head") == head and r.get("base") == base else None
     return None
@@ -1534,7 +1592,8 @@ def carried_review(rows, subject, head, base):
     jobs = {r["job"] for r in rows if r["event"] == "adopt" and (r.get("sha") == head or f"pr:{r.get('pr')}" == subject)}
     mine = {f"direct:{r['sha']}" if r.get("sha") else f"pr:{r.get('pr')}" for r in rows if r["event"] == "adopt" and r["job"] in jobs}
     # The latest word on this job's work, whatever it was about.
-    last = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == "review" and r.get("subject") in mine), None)
+    last = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == "review" and r.get("subject") in mine
+                 and r.get("onto") == ONTO), None)
     if not last or not last.get("ok") or not last.get("change") or last["change"] != change_of(base, head):
         return None
     if git("merge-base", "--is-ancestor", last["from"], base, check=False).returncode != 0:
@@ -1649,15 +1708,19 @@ def gate(repo, policy, rows, number):
         reasons.append(f"level-{level}")
     if pr["isDraft"]:
         reasons.append("draft")
-    if pr["baseRefName"] != repo.default:
-        reasons.append("not-default-base")
+    if pr["baseRefName"] != repo.onto:
+        reasons.append("not-target-base" if ONTO else "not-default-base")
+    if ONTO:
+        # GitHub's merge and update-branch calls pin the head, never the base: a retarget just before either sends it to
+        # a branch nobody approved. No later check undoes that, so the script never makes either write for a target.
+        reasons.append("target-merge-unpinned")
     if gh_json("pr", "list", "-R", repo.name, "--base", pr["headRefName"], "--state", "open", "--json", "number"):
         reasons.append("stack-member")
     if pr["reviewDecision"] in ("CHANGES_REQUESTED", "REVIEW_REQUIRED"):
         reasons.append("review-required")
     if pr["mergeable"] != "MERGEABLE":
         reasons.append("not-mergeable")
-    state, _, passed = checks_at(repo, head)
+    state, _, passed = checks_at(repo, head, ONTO)
     # Unstable means a check nothing requires failed, and which ones count is judged by name below.
     steady = ("CLEAN", "HAS_HOOKS", "BEHIND") + (("UNSTABLE",) if state in ("green", "not-run") else ())
     if pr["mergeStateStatus"] not in steady:
@@ -1687,7 +1750,8 @@ def gate(repo, policy, rows, number):
     reasons += said
     return reasons, {**({"promised": promised} if promised else {}),
                      "kind": (job or {}).get("kind"), "pr": number, "url": pr["url"], "head": head, "base": base, "level": level, "motion": motion,
-                     "author": author, "trust": trust, "hard_limits": stopped, "guards": guards_of(facts), "branch": pr["headRefName"]}
+                     "author": author, "trust": trust, "hard_limits": stopped, "guards": guards_of(facts), "branch": pr["headRefName"],
+                     **({"landing_branch": ONTO} if ONTO else {})}
 
 
 # --- commands ----------------------------------------------------------------
@@ -1707,23 +1771,48 @@ def cmd_policy(a, repo):
     return emit(p)
 
 
+def branch_tip(repo, branch, tips):
+    """The fresh tip of a branch a ledger row names (None: the default branch), or None when it cannot be read."""
+    if branch not in tips:
+        if branch is None:
+            tips[branch] = repo.policy_tip(fresh=True)
+        elif branch == ONTO:
+            tips[branch] = repo.tip(fresh=True)
+        elif TARGET.fullmatch(branch):
+            ref = f"refs/afg/onto/{branch}"
+            got = git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}", check=False).returncode == 0
+            tips[branch] = git("rev-parse", ref).stdout.strip() if got else None
+        else:
+            tips[branch] = None
+    return tips[branch]
+
+
 def settle(repo, rows):
-    """Record how PRs ended: a merge this script asked for, or a person's verdict on an own PR."""
+    """Record how PRs ended: a merge this script asked for, or a person's verdict on an own PR.
+
+    Each is judged against the branch recorded with it, never the one a later policy names.
+    """
     ended = {(r.get("pr"), r.get("head")) for r in rows if r["event"] in ("land", "rejected") and r.get("pr")}
     heads = {}
     for r in rows:
         if r["event"] in ("land-intent", "adopt") and r.get("pr"):
             motion = r.get("motion") or (job_of(rows, r["job"]) or {}).get("motion")
-            heads[r["pr"]] = {"head": r["head"], "motion": motion, "by": r["event"]}
+            heads[r["pr"]] = {"head": r["head"], "motion": motion, "by": r["event"], "onto": r.get("onto")}
     closed = {r["item"] for r in rows if r["event"] == "close"}
     recorded = {r["pr"] for r in rows if r["event"] == "adopt" and r.get("pr") and f"pr:{r['pr']}" not in closed}
-    tip = repo.tip(fresh=True)
+    tips = {}
+    tip = branch_tip(repo, ONTO, tips)
     intents = {r["sha"]: r for r in rows if r["event"] == "land-intent" and r.get("sha")}
     landed = {r.get("merge_sha") for r in rows if r["event"] == "land"}
     confirmed = {r["sha"] for r in rows if r["event"] == "land" and r.get("sha") and r.get("by") == "script"}
     adoptions = {r["sha"]: r for r in rows if r["event"] == "adopt" and r.get("sha")}
-    reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed
-               if git("merge-base", "--is-ancestor", sha, tip, check=False).returncode == 0}
+    rows_of = {**adoptions, **intents}
+
+    def on_branch(sha, branch):
+        at = branch_tip(repo, branch, tips)
+        return bool(at) and git("merge-base", "--is-ancestor", sha, at, check=False).returncode == 0
+
+    reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed if on_branch(sha, rows_of[sha].get("onto"))}
     included = joined_work(rows, confirmed | (reached & intents.keys()), reached)
     for sha in reached - included:
         if sha in intents:
@@ -1731,23 +1820,32 @@ def settle(repo, rows):
         else:
             job = job_of(rows, adoptions[sha]["job"]) or {}
             motion, by = job.get("motion"), "person"
-        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha)
+        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha, onto=rows_of[sha].get("onto"))
     for number, h in heads.items():
         if (number, h["head"]) in ended:
             continue
         try:
-            pr = gh_json("pr", "view", str(number), "-R", repo.name, "--json", "state,mergeCommit,headRefOid")
+            pr = gh_json("pr", "view", str(number), "-R", repo.name, "--json", "state,mergeCommit,headRefOid,baseRefName")
         except Failure:
             continue  # one unreadable PR never stops a run; asked again next time
-        if pr["state"] == "MERGED" and pr["headRefOid"] == h["head"]:
+        meant = h["onto"] or repo.default
+        if pr["state"] == "MERGED" and pr.get("baseRefName") != meant:
+            # Merged into a branch it was not recorded for: never a clean landing, and the owner hears of a merge the script asked for.
+            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], why="landed-off-target",
+                   landed_on=pr.get("baseRefName"), onto=h["onto"])
+            if h["by"] == "land-intent":
+                append(repo, "park", item=f"pr:{number}", updated=None, main=None, tip=tip, why="landed-off-target",
+                       recommend=f"check what merged into {pr.get('baseRefName')} and revert it if it should not be there",
+                       needs="authority", tried=f"the script merged it after reading its base as {meant}", instruction=None)
+        elif pr["state"] == "MERGED" and pr["headRefOid"] == h["head"]:
             sha = (pr.get("mergeCommit") or {}).get("oid") or ""
-            if not SHA.match(sha) or git("merge-base", "--is-ancestor", sha, tip, check=False).returncode != 0:
-                continue  # merged, but not visible on the default branch; asked again next run
+            if not SHA.match(sha) or not on_branch(sha, h["onto"]):
+                continue  # merged, but not visible on its branch yet; asked again next run
             append(repo, "land", pr=number, motion=h["motion"], head=h["head"],
-                   by="script" if h["by"] == "land-intent" else "person", merge_sha=sha)
+                   by="script" if h["by"] == "land-intent" else "person", merge_sha=sha, onto=h["onto"])
         elif pr["state"] in ("MERGED", "CLOSED") and number in recorded:
             # Closed, or merged only after a person changed it: not a clean landing.
-            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"])
+            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], onto=h["onto"])
 
 
 def not_the_maintainer(repo, policy):
@@ -1868,7 +1966,7 @@ def cmd_clean(a, repo):
             in_use.add(lines.get("branch"))
     for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
         ref, sha = row.split(" ")
-        if (ref, sha) not in ours or ref in in_use or ref == f"refs/heads/{repo.default}":
+        if (ref, sha) not in ours or ref in in_use or ref in (f"refs/heads/{repo.default}", f"refs/heads/{repo.onto}"):
             continue
         if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
             left.append({"branch": ref, "head": sha})
@@ -2040,7 +2138,7 @@ def cmd_observe(a, repo):
             p["error"] = error
     for i in issues:
         i["author"], i["parked"] = canonical(i["author"]), is_parked(f"issue:{i['number']}", i["updatedAt"])
-    return emit({"repo": repo.name, "default_branch": repo.default, "tip": repo.tip(), "main": state,
+    return emit({"repo": repo.name, "default_branch": repo.default, "landing_branch": repo.onto, "tip": repo.tip(), "main": state,
                  "main_failing": failing, "looked": looked_at(repo, rows), "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
                  "parked_other": [{**r, "waiting": True} if k in waits else r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
                  "truncated": len(prs) >= 200 or len(issues) >= 200})
@@ -2059,7 +2157,7 @@ def handling(repo, policy, rows, p):
     level = level_for(policy, motion, who, landed_count(repo, rows, motion))
     if LEVELS.index(level) < LEVELS.index("babysit"):
         return "diff-only"
-    return "land" if trust == "trusted" and level == "merge" else "babysit"
+    return "land" if trust == "trusted" and level == "merge" and not ONTO else "babysit"
 
 
 def unfinished(rows):
@@ -2863,6 +2961,8 @@ def cmd_update(a, repo):
     blocking = [r for r in reasons if r not in remade and not r.startswith(("test-", "review-missing", "review-failed", "rule-", "guard-"))]
     if blocking or "behind" not in reasons:
         return deny(*(blocking or ["not-behind"]), **facts)
+    if ONTO:
+        return deny("target-merge-unpinned", **facts)  # gate says so too; this is the write it protects
     if a.dry_run:
         return emit({"would_update": a.pr, **facts})
     with locked(repo):
@@ -2902,6 +3002,8 @@ def cmd_land(a, repo):
         reasons.append("head-moved")
     if reasons:
         return deny(*reasons, **facts)
+    if ONTO:
+        return deny("target-merge-unpinned", **facts)  # gate says so too; this is the write it protects
     if a.dry_run:
         return emit({"would_merge": a.pr, **facts})
     method = merge_method(repo, policy)
@@ -3004,7 +3106,8 @@ def evidence_reasons(repo, item, how, ref):
     kind, _, value = ref.partition(":")
     if how in ("fixed", "replaced") and kind == "commit" and SHA.match(value):
         known = git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0
-        if known and git("merge-base", "--is-ancestor", value, repo.tip(), check=False).returncode == 0:
+        # Closing says the default branch has it, wherever work lands.
+        if known and git("merge-base", "--is-ancestor", value, repo.policy_tip(), check=False).returncode == 0:
             return []
     elif how in ("fixed", "replaced") and kind == "pr" and value.isdigit() and int(value) != item["number"]:
         pr = gh_json("pr", "view", value, "-R", repo.name, "--json", "state,baseRefName")
