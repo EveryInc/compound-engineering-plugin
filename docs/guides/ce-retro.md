@@ -40,7 +40,7 @@ this session, the last one, or a scope you name
 /ce-retro audit the instruction file
 ```
 
-With no scope it reads the current session, or the last finished one when this session has no work yet. A named scope replaces that.
+With no scope it reads the current session, or the last finished one when this session has no work yet. A named scope replaces that. An instruction audit with no scope reads about the last month of sessions instead.
 
 ---
 

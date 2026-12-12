@@ -27,7 +27,7 @@ Check each fact a rule states against the current tree, such as a path, a comman
 Give each rule one verdict:
 
 - **Mattered:** a session followed it, needed it, or was corrected toward it. It stays in the file unless a check could hold it instead, as the last candidate below describes.
-- **Enforced by a check:** a check that fires before the work lands enforces the same condition. Name the check.
+- **Enforced by a check:** a check that fires before the work lands enforces the same condition. Name the check. This verdict holds even when a session was corrected toward the rule, because a correction the check made shows the check working, not the rule.
 - **Wrong on the current tree:** a path, command, or fact it states is not true now.
 - **No sign it mattered:** sessions in scope worked in the rule's area after it was added, and none followed, needed, or was corrected toward it.
 - **Not gradable:** no session in scope reached the rule's area after it was added.
