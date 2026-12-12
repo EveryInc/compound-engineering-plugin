@@ -1,7 +1,7 @@
 ---
 name: ce-retro
-description: "Look back over an agent session in this repo, the current one by default or any scope the user names across harnesses, and find what in the repo's environment keeps costing agents effort or leading them into mistakes, keeping only fixes the evidence shows are worth it. Lands the approved environment fixes and hands the rest to their owners. Use for a retro, postmortem, or papercut sweep of how agents worked in this repo. Use ce-compound to keep the lesson of one solved problem, and ce-debug for a bug in product code."
-argument-hint: "[scope: blank for this session, or e.g. last session, last two weeks, sessions where ce-plan ran]"
+description: "Look back over an agent session in this repo, the current one by default or any scope the user names across harnesses, and find what in the repo's environment keeps costing agents effort or leading them into mistakes, keeping only fixes the evidence shows are worth it. Lands the approved environment fixes and hands the rest to their owners. Use for a retro, postmortem, or papercut sweep of how agents worked in this repo, or to audit its instruction file for rules that do nothing. Use ce-compound to keep the lesson of one solved problem, and ce-debug for a bug in product code."
+argument-hint: "[scope: blank for this session, or e.g. last session, last two weeks, sessions where ce-plan ran, audit the instruction file]"
 ---
 
 # Session Retro
@@ -34,9 +34,9 @@ Invoke the `ce-noslop` skill before the approval account, and write the account 
 
 Each step names the reference that governs it. Read that reference when you reach the step. A read made earlier, such as at skill load, does not count for the step.
 
-1. **Notice.** Your next output after reading this file is a short message to the user, written before any other tool call, even when they already stated their decisions or cannot reply. Write it plainly yourself; it does not wait for `ce-noslop`. Say which sessions you will read and why (this session by default, or the scope they named), what you are looking for, and that nothing in the repo or their settings changes until they approve it. When the run has to search for sessions, say that it briefly opens recent session files from other projects on this machine only to find this repo's. This is a notice, not a question; invoking the skill already asked for the run.
+1. **Notice.** Your next output after reading this file is a short message to the user, written before any other tool call, even when they already stated their decisions or cannot reply. Write it plainly yourself; it does not wait for `ce-noslop`. Say which sessions you will read and why (this session by default, about the last month of sessions for an instruction audit, or the scope they named), what you are looking for, and that nothing in the repo or their settings changes until they approve it. When the run has to search for sessions, say that it briefly opens recent session files from other projects on this machine only to find this repo's. This is a notice, not a question; invoking the skill already asked for the run.
 2. **Sessions and window.** Read `references/sessions-and-window.md`. It resolves this repo's directories, the ledger, and which sessions to read: the scope the user named, or this session by default.
-3. **Candidates and proof.** Read `references/candidates-and-proof.md`. It mines the sessions, combines what repeats across them, grades earlier accepted changes, and holds each candidate to the bar above.
+3. **Candidates and proof.** Read `references/candidates-and-proof.md`. It mines the sessions, combines what repeats across them, grades earlier accepted changes, and holds each candidate to the bar above. When the user asked to audit an instruction file, also read `references/instruction-audit.md`; it changes what this step looks for.
 4. **Placement and routing.** Read `references/placement-and-routing.md`. It picks the cheapest fix for each candidate, where that fix lives, and who owns it.
 5. **Approval and apply.** Read `references/approval-and-apply.md`. It presents one account, takes the user's decisions, applies or routes each approved item, and verifies it.
 6. **Ledger and report.** Read `references/ledger.md` before writing any ledger record, and `references/report.md` before the final report.
@@ -45,4 +45,4 @@ When no user can answer, run steps 1 through 4, then follow the no-user branch i
 
 ## Pacing
 
-Before the first batch of tool calls in each step, list what that step needs and issue every call that does not depend on another's result in one response. Dispatch all session-mining batches together. While they run, say at most one line as each returns, with how many sessions are read so far; hold findings until all are back, because partial tallies change. After step 3, tell the user in one line how many sessions were read and how many problems are worth fixing. A step is done only after it ran. Do not end the turn with an approved item still described but not applied or routed.
+Before the first batch of tool calls in each step, list what that step needs and issue every call that does not depend on another's result in one response. A step is done only after it ran. Do not end the turn with an approved item still described but not applied or routed.
