@@ -485,7 +485,7 @@ validate_effort_override() {
   [ -n "$effort" ] || return 0
   case "$route:$effort" in
     claude:low|claude:medium|claude:high|claude:xhigh|claude:max) ;;
-    codex:low|codex:medium|codex:high|codex:xhigh|codex:max|codex:ultra) ;;
+    codex:low|codex:medium|codex:high|codex:xhigh|codex:max|codex:ultra|codex:persistent) ;;
     grok-cli:low|grok-cli:medium|grok-cli:high|grok-cli:xhigh) ;;
     antigravity:low|antigravity:medium|antigravity:high) ;;
     opencode:none|opencode:low|opencode:medium|opencode:high|opencode:xhigh|opencode:max) ;;
