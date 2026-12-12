@@ -344,6 +344,16 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(babysit).toMatch(/your call to merge/i)
   })
 
+  test("failing or timed-out review-bot checks route away from ce-debug and stay blocked-failing residuals (#1617)", async () => {
+    const tick = await readRepoFile("skills/ce-babysit-pr/references/tick.md")
+    const bullet = tick.match(/-\s+\*\*Review-bot check\*\*[^\n]+/)?.[0]
+    expect(bullet).toBeDefined()
+    expect(bullet).toMatch(/do not invoke `ce-debug`/i)
+    expect(bullet).toMatch(/ce-resolve-pr-feedback/)
+    expect(bullet).toMatch(/mark --check/)
+    expect(bullet).toMatch(/blocked-failing/)
+  })
+
   test("the boundary summary and the settle reference state the review gate identically", async () => {
     // envelope.md and settle.md carry this paragraph in parity; fixing one and not the other is how
     // a stale claim about a removed mechanism survived a repo-wide edit (#1611).

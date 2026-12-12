@@ -1914,10 +1914,6 @@ def cmd_begin(a, repo):
         append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=allowance(repo) is not None)
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
                            "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
-    for block in git("worktree", "list", "--porcelain").stdout.split("\n\n"):
-        tree = block.split("\n")[0][len("worktree "):]
-        if os.path.basename(os.path.dirname(tree)).startswith("afg-test-"):
-            git("worktree", "remove", "--force", tree, check=False)
     return emit({"token": token, "mode": "act", "reclaimed": reclaimed, "jobs_left": jobs_left(policy, ledger(repo))})
 
 
@@ -1951,18 +1947,13 @@ def cmd_clean(a, repo):
     mine = [r for r in rows if r["event"] == "adopt" and r.get("sha") and r["job"] in done and r["sha"] not in kept]
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
-    removed, left, here = [], [], os.path.realpath(os.getcwd())
+    paths, left, here = [], [], os.path.realpath(os.getcwd())
     in_use = set()
     for lines in list(worktrees()):
         tree, head = lines["worktree"], lines.get("HEAD", "")
-        stray = re.match(r"afg-(test|check|guard)-", os.path.basename(os.path.dirname(tree)))
-        if stray:
-            # One may be running now. A run ends well within this.
-            if os.path.isdir(tree) and now().timestamp() - os.path.getmtime(os.path.dirname(tree)) < 6 * 3600:
-                continue
-            if not a.dry_run:
-                git("worktree", "remove", "--force", tree, check=False)
-            removed.append(tree)
+        # An active check can hold the adopted SHA. Only its creator cleans up its checkout.
+        if re.match(r"afg-(test|check|guard)-", os.path.basename(os.path.dirname(tree))):
+            in_use.add(lines.get("branch"))
             continue
         if (tree, head) in ours and "locked" not in lines and not (here + os.sep).startswith(os.path.realpath(tree) + os.sep):
             # Without --force, git itself refuses a tree with changed or untracked files.
@@ -1970,7 +1961,7 @@ def cmd_clean(a, repo):
                 left.append({"worktree": tree, "head": head})
                 in_use.add(lines.get("branch"))
                 continue
-            removed.append(tree)
+            paths.append(tree)
         else:
             in_use.add(lines.get("branch"))
     for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
@@ -1980,17 +1971,18 @@ def cmd_clean(a, repo):
         if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
             left.append({"branch": ref, "head": sha})
             continue
-        removed.append(ref)
+        paths.append(ref)
     store = store_dir(repo)
     for name in os.listdir(store):
         path = os.path.join(store, name)
         if re.fullmatch(r"test-[0-9a-f]{12}\.log", name) and now().timestamp() - os.path.getmtime(path) > 7 * 86400:
             if not a.dry_run:
                 os.unlink(path)
-            removed.append(path)
-    if not a.dry_run:
-        git("worktree", "prune", check=False)
-    return emit({"removed": removed, "left": left, "tip": tip})
+            paths.append(path)
+    if a.dry_run:
+        return emit({"candidates": paths, "removed": [], "left": left, "tip": tip})
+    git("worktree", "prune", check=False)
+    return emit({"removed": paths, "left": left, "tip": tip})
 
 
 def cmd_end(a, repo):

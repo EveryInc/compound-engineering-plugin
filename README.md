@@ -105,7 +105,7 @@ CODEX_HOME="$HOME/.codex/profiles/work" codex plugin add compound-engineering@co
 
 The marketplace step only makes the plugin available; the plugin install is what activates the native CE skills for that profile.
 
-**Another editor or CLI?** Kimi Code CLI, Cline, Grok Build CLI, Devin CLI, GitHub Copilot, Factory Droid, Qwen Code, OpenCode, Pi, oh-my-pi (omp), and Antigravity CLI are all supported — see [More install options](#more-install-options).
+**Another editor or CLI?** Kimi Code CLI, MiniMax Code (`mcode`), Cline, Grok Build CLI, Devin CLI, GitHub Copilot, Factory Droid, Qwen Code, OpenCode, Pi, oh-my-pi (omp), and Antigravity CLI are all supported — see [More install options](#more-install-options).
 
 ---
 
@@ -162,7 +162,7 @@ After installing, run `/ce-setup` in any project. It reports optional tool capab
 /ce-compound
 ```
 
-`/ce-work` simplifies and reviews its own diff before opening the PR, so there is no separate simplify or review step. Run `/ce-simplify-code` or `/ce-code-review` on their own for code that did not come through `/ce-work`.
+`/ce-work` handles simplification and the review gate before opening the PR. Projects with an independent review can [declare its artifact as the receipt](docs/guides/ce-work.md#building-what-was-asked). Run `/ce-simplify-code` or `/ce-code-review` on their own for code outside `/ce-work`.
 
 **Autonomous** -- hand off a feature and let the agent run the whole pipeline:
 
@@ -217,6 +217,20 @@ You can also browse it through Kimi's custom marketplace flow:
 ```
 
 After installing or updating, run `/reload` or start a new Kimi session so the plugin skills are loaded.
+
+### MiniMax Code (`mcode`)
+
+MiniMax Code loads third-party plugins from its local plugins directory, `<data dir>/plugins/`, which is `~/.minimax/plugins/` by default. It reads the existing `.claude-plugin/plugin.json` manifest, so no MiniMax-specific manifest is needed. Copy this repository there without `.git/`, `tests/`, `site/`, or symlinks: MiniMax Code skips a local plugin that contains symlinks or more than 1,024 files.
+
+```bash
+git clone --depth 1 https://github.com/EveryInc/compound-engineering-plugin
+mkdir -p ~/.minimax/plugins/compound-engineering
+tar -C compound-engineering-plugin -c --exclude=./.git --exclude=./tests --exclude=./site -f - . \
+  | tar -x -C ~/.minimax/plugins/compound-engineering
+find ~/.minimax/plugins/compound-engineering -type l -delete
+```
+
+Verify with `mcode plugin list --marketplace local`; the plugin shows as `compound-engineering@local`. Its skills appear in the `/` completion menu as `/compound-engineering:<skill>`, for example `/compound-engineering:ce-plan`. If a running session does not show the skills yet, refresh `/plugins` with `Ctrl+R` or start a new session. Named profiles and `MINIMAX_DATA_DIR` move the data directory, so adjust the destination to match. See [`docs/specs/minimax-code.md`](docs/specs/minimax-code.md) for details.
 
 ### Cline
 

@@ -84,7 +84,7 @@ Where the host shows remaining usage, read it before each new job and name it in
 
 Nothing this run started outlives its use. As soon as an item is landed, closed, parked or ended:
 
-- `clean` removes worktrees and local branches of landed work, stale test folders and old logs, and lists what it may not remove. It never touches uncommitted work, a parked branch, or anything not recorded when its commit was adopted, so adopt while the worker's worktree still holds it.
+- `clean` removes worktrees and local branches of landed work, and old logs, and lists what it may not remove. It never touches uncommitted work, a parked branch, or anything not recorded when its commit was adopted, so adopt while the worker's worktree still holds it.
 - Stop its servers and databases, and delete its scratch folder.
 - Settle or close each worker and review thread as soon as its result is recorded, where the host has threads, also one the host made for a delegate. Keep one open only while it works or holds work to resume; a question for the owner lives on the board and in the digest, not in an open thread.
 - Before `end`, list the unsettled threads of this run and settle every finished one. Then settle earlier threads of this repository's runs, schedule firings included, that are finished and hold no lease, after recording on the board what they still leave to anyone. Read the final report first when the thread did work. Never settle a person's own thread or one that another run uses.
