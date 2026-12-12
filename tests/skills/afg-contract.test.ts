@@ -430,6 +430,23 @@ describe("the page a person reads", () => {
     expect(w.writes()).toEqual([])
   })
 
+  test("returns decision HTML from a linked worktree without creating a shared page", () => {
+    const w = world(TERMS()).begin()
+    w.pr(7, { "app.rb": "updated\n" })
+    const linked = path.join(w.root, "linked")
+    w.git(w.repo, "worktree", "add", "--detach", linked, "HEAD")
+    const result = spawnSync("python3", [SCRIPT, "page", "--pr", "7", "--inline"], {
+      cwd: linked, env: w.env, encoding: "utf8",
+    })
+    expect(result.status).toBe(0)
+    const inline = JSON.parse(result.stdout)
+    expect(existsSync(path.join(w.repo, ".context", "compound-engineering", "afg", "pages"))).toBe(false)
+    const saved = w.run(["page", "--pr", "7"]).json
+    expect(inline.html).toBe(readFileSync(saved.page, "utf8"))
+    expect(inline.waiting_for).toEqual(saved.waiting_for)
+    expect(inline.page).toBeUndefined()
+  })
+
   test("escapes what others wrote, and takes only pictures", () => {
     const w = world(TERMS()).begin()
     w.pr(7, { "app.rb": "x\n" }, undefined, { title: "<script>alert(1)</script>" })

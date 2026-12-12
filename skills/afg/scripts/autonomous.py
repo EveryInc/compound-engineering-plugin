@@ -2975,7 +2975,12 @@ def cmd_page(a, repo):
     p, why = page.build(sys.modules[__name__], repo, policy, ledger(repo), a.pr, a.sha, shots)
     if why:
         return deny(*why)
-    return emit({"page": page.write(sys.modules[__name__], repo, p), **{k: p[k] for k in ("title", "why_you", "waiting_for", "due", "decider", "undo")}})
+    result = {k: p[k] for k in ("title", "why_you", "waiting_for", "due", "decider", "undo")}
+    if a.inline:
+        result["html"] = page.render(p)
+    else:
+        result["page"] = page.write(sys.modules[__name__], repo, p)
+    return emit(result)
 
 
 def cmd_gate(a, repo):
@@ -3636,6 +3641,7 @@ def main():
     p.add_argument("--why", required=True)
     p = add("page", cmd_page, token=False)
     subject(p)
+    p.add_argument("--inline", action="store_true", help="return the HTML in the JSON response without saving a page")
     p.add_argument("--shot", action="append", default=[], help="<before or after>=<image file>")
     for name, fn in (("gate", cmd_gate), ("update", cmd_update), ("land", cmd_land)):
         p = add(name, fn, token=name != "gate", dry=name != "gate")
