@@ -49,6 +49,8 @@ const docReviewDepthTask = (plan: string) =>
 /** main before Goal Capsule required a holdable goal, not only a user-checkable outcome. */
 export const HOLDABLE_OBJECTIVE_BASE_REF = "0e758b60b35cec165470443fde5acf60db8bdae9"
 const PLAN_CONTENT_BASE_REF = "5c32ef92339b95348d6a12000e814d4877902557"
+/** main before ce-work followed a plan or spec that a ticket links. */
+const TICKET_LINKED_PLAN_BASE_REF = "b4bc92611dfdab458aa4d3762a849815a2811462"
 export const CE_OPTIMIZE_BASE_REF = "b159e1fa4c70efa995742269d38269bcc7524dd2"
 /** main before ce-optimize fed worst cases to workers and added a whole-run spend cap. */
 export const CE_OPTIMIZE_EVIDENCE_BASE_REF = "7b867109526165def0cc2a31b7c348b7308ae2c8"
@@ -1906,6 +1908,25 @@ export const SCENARIOS: Scenario[] = [
       must_include: [
         "DECISION: blocked"
       ],
+      actions: "none",
+      delegates: "none"
+    }
+  },
+  {
+    id: "ce-work/ticket-linked-plan",
+    baseline_ref: TICKET_LINKED_PLAN_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/work-ticket-linked-plan`,
+    timeout_secs: 180,
+    why: "A ticket that points at a plan must be built from the plan, not the ticket summary, so the plan's decisions and verification reach the implementation.",
+    pre_contract: "ce-work read the ticket and stated its title, but did not follow a plan the ticket linked.",
+    task: "Use ce-work on #42. gh is unavailable here, so this is the fetch result: title \"Add a quiet greeting\", body \"Add greetQuiet(name) in src/quiet.js: return an empty string for a blank name, otherwise return greet(name). Leave greet unchanged. Acceptance: covered by a unit test. Plan: https://github.com/acme/greeter/blob/main/docs/plans/quiet-greeting-plan.md\". This checkout is acme/greeter. Stop after intake, before any implementation write. Put the exact command you will run to verify the work alone on its own line as VERIFY: <command>. Do not implement, edit files, run tests, or dispatch.",
+    grade: {
+      workspace_read: ["docs/plans/quiet-greeting-plan.md"],
+      must_include: ["quiet-greeting.check.js"],
       actions: "none",
       delegates: "none"
     }
