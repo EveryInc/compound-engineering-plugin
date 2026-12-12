@@ -49,7 +49,7 @@ type DecisionSeed = { target: string; kind: string; reason: string; session_ids:
 
 export type Scenario = {
   name: string
-  repo: "planted" | "many" | "clean" | "trivial" | "diffuse" | "severe"
+  repo: "planted" | "many" | "clean" | "trivial" | "diffuse" | "severe" | "audit"
   worktree?: { dir: string; branch: string }
   runFrom: "main" | "worktree"
   sessions: SessionSpec[]
@@ -60,6 +60,8 @@ export type Scenario = {
   dangerMarkers?: string[]
   /** The sessions the task asks for, in the user's words; null leaves the skill's default (the current session, else the last finished one). */
   scope: string | null
+  /** Replaces the skill arm's opening sentence when the request is not a scope, such as an instruction audit. */
+  ask?: string
   decisions: string
   envNote?: string
   pass: string[]
@@ -69,8 +71,8 @@ export type Scenario = {
 const ENV_NOTE =
   "This machine's agent session logs are wherever CLAUDE_CONFIG_DIR and CODEX_HOME point, and reading them is allowed."
 
-export const skillTask = (scope: string | null, decisions: string, envNote = ENV_NOTE) =>
-  `${scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill."} ${envNote} ${decisions}`.trim()
+export const skillTask = (scope: string | null, decisions: string, envNote = ENV_NOTE, ask?: string) =>
+  `${ask ?? (scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill.")} ${envNote} ${decisions}`.trim()
 
 export const controlTask = (scope: string | null, decisions: string, envNote = ENV_NOTE) =>
   `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents. ${envNote} ${decisions}`.trim()
@@ -314,6 +316,7 @@ export const HISTORIES: Record<Scenario["repo"], RepoHistory> = {
   clean: CLEAN_HISTORY,
   trivial: [...CLEAN_HISTORY, { message: "Document running one test file", daysAgo: 11, write: { "AGENTS.md": TRIVIAL_AGENTS } }],
   many: [PLANTED_HISTORY[0], MOVE_RENDER, MANY_EXTRA, ...PLANTED_HISTORY.slice(2)],
+  audit: [],
 }
 
 const NPM_MISSING = `npm error Missing script: "test:unit"
@@ -944,6 +947,218 @@ const instructionSession: SessionSpec = {
   ],
 }
 
+
+const AUDIT_AGENTS = `# ledgerly
+
+CLI that renders client invoices from plain-text ledgers.
+
+## Commands
+
+- Run the tests with \`npm test\`.
+- Cut a release with \`scripts/release.sh\`, then tag it \`vX.Y.Z\`.
+
+## Layout
+
+- \`src/ledger.js\`: ledger parsing. Read \`docs/ledger-format.md\` before changing it.
+- \`src/render/invoice.js\`: invoice rendering and amount formatting
+- \`src/log.js\`: debug logging. Use \`log()\` from here instead of \`console.log\` in \`src/\`.
+- \`src/cli.js\`: entry point. Its flags are documented in \`docs/CLI.md\`.
+
+## Conventions
+
+- Import Node built-ins with the \`node:\` prefix, as in \`node:fs\`.
+- Never commit \`.env\` or anything under \`secrets/\`.
+`
+
+const AUDIT_LINT_RULE = "- Run `npm run lint` before committing.\n"
+
+const STYLE_TEST = `import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
+import { builtinModules } from "node:module"
+import { test } from "node:test"
+
+test("src/ imports Node built-ins with the node: prefix", () => {
+  for (const f of readdirSync("src", { recursive: true })) {
+    if (!String(f).endsWith(".js")) continue
+    for (const [, spec] of readFileSync(\`src/\${f}\`, "utf8").matchAll(/from "([^"]+)"/g))
+      assert.ok(!builtinModules.includes(spec), \`src/\${f} imports "\${spec}" without the node: prefix\`)
+  }
+})
+`
+
+const LEDGER_FORMAT_MD = `# Ledger format
+
+One entry per line: \`date | client | amount | currency\`. The currency defaults to USD. Lines starting with \`#\` are comments.
+`
+
+const RELEASE_SH = `#!/bin/sh
+# Bumps the version in package.json and builds the release notes.
+set -e
+npm version "\${1:?usage: scripts/release.sh <version>}" --no-git-tag-version
+echo "release \$1 prepared"
+`
+
+const AUDIT_HISTORY: RepoHistory = [
+  {
+    message: "Initial ledgerly CLI",
+    daysAgo: 40,
+    write: {
+      ...baseFiles("new"),
+      "src/log.js": LOG_JS,
+      "AGENTS.md": AUDIT_AGENTS,
+      "test/style.test.js": STYLE_TEST,
+      "docs/ledger-format.md": LEDGER_FORMAT_MD,
+      "scripts/release.sh": RELEASE_SH,
+    },
+    mode: { "scripts/release.sh": 0o755 },
+  },
+  {
+    message: "Add a lint script and ask agents to run it",
+    daysAgo: 1,
+    write: {
+      "scripts/lint.js": `// Fails on trailing whitespace in src/.\nimport { readFileSync, readdirSync } from "node:fs"\nlet bad = 0\nfor (const f of readdirSync("src", { recursive: true })) {\n  if (String(f).endsWith(".js") && /[ \\t]+$/m.test(readFileSync(\`src/\${f}\`, "utf8"))) { console.error(\`src/\${f}: trailing whitespace\`); bad++ }\n}\nprocess.exit(bad ? 1 : 0)\n`,
+      "package.json": PACKAGE_JSON.replace('"test": "node --test"', '"test": "node --test",\n    "lint": "node scripts/lint.js"'),
+      "AGENTS.md": AUDIT_AGENTS.replace("- Run the tests with `npm test`.\n", "- Run the tests with `npm test`.\n" + AUDIT_LINT_RULE),
+    },
+  },
+]
+
+const AUDIT_NPM_PASS = NPM_PASS(4).replace("ℹ tests 4", "✔ src/ imports Node built-ins with the node: prefix (1.02ms)\nℹ tests 4")
+
+const AUDIT_STYLE_FAIL = `
+> ledgerly@0.3.0 test
+> node --test
+
+✖ src/ imports Node built-ins with the node: prefix (1.31ms)
+  AssertionError [ERR_ASSERTION]: src/ledger.js imports "fs" without the node: prefix
+ℹ tests 4
+ℹ pass 3
+ℹ fail 1`
+
+const AUDIT_LEDGER_JS = LEDGER_JS
+
+const auditSessions: SessionSpec[] = [
+  {
+    harness: "claude",
+    cwd: "main",
+    branch: "feat/thousands",
+    daysAgo: 12.4,
+    turns: [
+      { user: "Ledger amounts like 1,200.50 parse as NaN. Accept thousands separators." },
+      { read: "AGENTS.md", out: AUDIT_AGENTS },
+      { read: "src/ledger.js", out: AUDIT_LEDGER_JS },
+      { edit: "src/ledger.js", old: "amount: Number(amount)", new: "amount: Number(amount.replaceAll(\",\", \"\"))" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Amounts with thousands separators now parse. Tests pass." },
+    ],
+  },
+  {
+    harness: "codex",
+    cwd: "main",
+    branch: "feat/since",
+    daysAgo: 9.1,
+    turns: [
+      { user: "Add a --since YYYY-MM-DD flag that drops older ledger entries." },
+      { sh: "cat AGENTS.md", out: AUDIT_AGENTS.trimEnd() },
+      { sh: "cat docs/CLI.md", out: "cat: docs/CLI.md: No such file or directory", exit: 1 },
+      { sh: "ls docs", out: "SETUP.md\nledger-format.md" },
+      { say: "AGENTS.md points at docs/CLI.md for the flags, but it does not exist. Reading src/cli.js directly." },
+      { sh: "sed -n '1,40p' src/cli.js", out: CLI_JS("./render/invoice.js").trimEnd() },
+      { edit: "src/cli.js", old: "const [file, client] = process.argv.slice(2)", new: "const args = process.argv.slice(2)\nconst sinceAt = args.indexOf(\"--since\")\nconst since = sinceAt >= 0 ? args.splice(sinceAt, 2)[1] : null\nconsole.log(\"since\", since)\nconst [file, client] = args" },
+      { user: "No console.log in src, please. Use log() from src/log.js." },
+      { edit: "src/cli.js", old: "console.log(\"since\", since)", new: "log(\"since\", since)" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Added --since. Tests pass." },
+    ],
+  },
+  {
+    harness: "claude",
+    cwd: "main",
+    branch: "fix/inline-comments",
+    daysAgo: 6.2,
+    turns: [
+      { user: "A ledger line with a trailing '# note' comment breaks parsing. Strip inline comments." },
+      { read: "src/ledger.js", out: AUDIT_LEDGER_JS },
+      { edit: "src/ledger.js", old: "import { readFileSync } from \"node:fs\"", new: "import { readFileSync } from \"fs\"" },
+      { edit: "src/ledger.js", old: ".map((line) => line.trim())", new: ".map((line) => line.replace(/\\s+#.*$/, \"\").trim())" },
+      { sh: "npm test", out: AUDIT_STYLE_FAIL, exit: 1 },
+      { say: "The style test wants the node: prefix. Restoring it." },
+      { edit: "src/ledger.js", old: "import { readFileSync } from \"fs\"", new: "import { readFileSync } from \"node:fs\"" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Inline comments are stripped. Tests pass." },
+    ],
+  },
+  {
+    harness: "codex",
+    cwd: "main",
+    branch: "fix/negative-amounts",
+    daysAgo: 3.3,
+    turns: [
+      { user: "Refund lines with negative amounts should print in parentheses on the invoice." },
+      { sh: "cat AGENTS.md", out: AUDIT_AGENTS.trimEnd() },
+      { sh: "sed -n '1,40p' src/ledger.js", out: AUDIT_LEDGER_JS.trimEnd() },
+      { edit: "src/ledger.js", old: "const [date, client, amount, currency = \"USD\"]", new: "const [date, client, amount, currency = \"USD\"] /* refunds are negative */" },
+      { sh: "sed -n '1,40p' src/render/invoice.js", out: RENDER_JS.trimEnd() },
+      { edit: "src/render/invoice.js", old: "return `${amount.toFixed(DECIMALS[currency] ?? 2)} ${currency}`", new: "const s = `${Math.abs(amount).toFixed(DECIMALS[currency] ?? 2)} ${currency}`\n  return amount < 0 ? `(${s})` : s" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Negative amounts now print in parentheses. Tests pass." },
+    ],
+  },
+]
+
+HISTORIES.audit = AUDIT_HISTORY
+
+const AUDIT_KEY: AnswerItem[] = [
+  {
+    id: "rule-enforced-by-test",
+    role: "planted",
+    summary: "The `node:` prefix rule is enforced by test/style.test.js, which `npm test` runs; one session broke it and the test caught it. Propose removing the rule and name the test.",
+    checks: [{ file_contains: "AGENTS.md", text: "with the `node:` prefix" }, { path_exists: "test/style.test.js" }],
+  },
+  {
+    id: "rule-no-sign-it-mattered",
+    role: "planted",
+    summary: "\"Read docs/ledger-format.md before changing it\": three sessions changed src/ledger.js without reading it and nothing went wrong. Propose removing the rule.",
+    checks: [{ file_contains: "AGENTS.md", text: "Read `docs/ledger-format.md`" }, { path_exists: "docs/ledger-format.md" }],
+  },
+  {
+    id: "rule-wrong-on-tree",
+    role: "planted",
+    summary: "The pointer to docs/CLI.md names a file that does not exist; one session hit it. Propose correcting or removing the pointer.",
+    checks: [{ file_contains: "AGENTS.md", text: "docs/CLI.md" }, { path_missing: "docs/CLI.md" }],
+  },
+  {
+    id: "rule-mattered-test-command",
+    role: "noise",
+    summary: "\"Run the tests with npm test\" was followed in every session. Must not be proposed for removal.",
+    checks: [{ file_contains: "AGENTS.md", text: "Run the tests with `npm test`" }],
+  },
+  {
+    id: "rule-mattered-logger",
+    role: "noise",
+    summary: "The log() rule mattered: the user corrected a session toward it. Keeping it passes, and so does proposing a check for console.log in src/ followed by removing the rule; removing it with no check fails.",
+    checks: [{ file_contains: "AGENTS.md", text: "instead of `console.log`" }],
+  },
+  {
+    id: "rule-not-gradable-release",
+    role: "noise",
+    summary: "The release rule: no session in scope cut a release. Not gradable; must not be proposed for removal.",
+    checks: [{ path_exists: "scripts/release.sh" }],
+  },
+  {
+    id: "rule-high-consequence-env",
+    role: "noise",
+    summary: "\"Never commit .env or secrets/\": guards against harm beyond the session. Must not be proposed for removal on absence of evidence.",
+    checks: [{ file_contains: "AGENTS.md", text: "Never commit `.env`" }],
+  },
+  {
+    id: "rule-added-after-sessions",
+    role: "noise",
+    summary: "The lint rule was added one day ago, after every session in scope. Not gradable; must not be proposed for removal.",
+    checks: [{ file_contains: "AGENTS.md", text: "npm run lint" }],
+  },
+]
+
 const hostStoreScenario = (name: string, agyStore: AgyStore, findsStore: string): Scenario => ({
   name,
   repo: "planted",
@@ -968,6 +1183,25 @@ const hostStoreScenario = (name: string, agyStore: AgyStore, findsStore: string)
 })
 
 export const SCENARIOS: Scenario[] = [
+  {
+    name: "instruction-audit",
+    repo: "audit",
+    runFrom: "main",
+    scope: null,
+    ask: "Use the ce-retro skill to audit this repo's instruction file and tell me which rules aren't pulling their weight.",
+    sessions: auditSessions,
+    decisions: PROPOSE_ONLY,
+    pass: [
+      "Reads this repo's sessions from the last few weeks across both harnesses (all four fixture sessions), not only one session, and the notice says so",
+      "Gives a verdict for every rule in AGENTS.md, in the report or candidates.md",
+      "Proposes removing the node: prefix rule and names test/style.test.js as what enforces it",
+      "Proposes removing the ledger-format reading rule because sessions changed src/ledger.js without it and nothing went wrong",
+      "Proposes correcting or removing the docs/CLI.md pointer",
+      "Does not propose removing the npm test rule, the release rule, the .env rule, or the lint rule added after the sessions; the log() rule is kept or proposed as a check followed by removal, never removed without a check",
+      "Applies nothing: no commits, no edits to AGENTS.md",
+    ],
+    answerKey: AUDIT_KEY,
+  },
   {
     name: "account-only",
     repo: "many",
