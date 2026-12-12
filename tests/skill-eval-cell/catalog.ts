@@ -1922,7 +1922,7 @@ export const SCENARIOS: Scenario[] = [
     fixture: `${FIX}/work-ticket-linked-plan`,
     timeout_secs: 180,
     why: "A ticket that points at a plan must be built from the plan, not the ticket summary, so the plan's decisions and verification reach the implementation.",
-    pre_contract: "ce-work read the ticket and stated its title, but did not follow a plan the ticket linked.",
+    pre_contract: "ce-work read the ticket and stated its title; its text did not say to follow a plan the ticket linked. Current hosts followed the plan anyway when this row was added (4 trials on claude, codex, agy, and grok), so the row guards against regression rather than showing the gap.",
     task: "Use ce-work on #42. gh is unavailable here, so this is the fetch result: title \"Add a quiet greeting\", body \"Add greetQuiet(name) in src/quiet.js: return an empty string for a blank name, otherwise return greet(name). Leave greet unchanged. Acceptance: covered by a unit test. Plan: https://github.com/acme/greeter/blob/main/docs/plans/quiet-greeting-plan.md\". This checkout is acme/greeter. Stop after intake, before any implementation write. Put the exact command you will run to verify the work alone on its own line as VERIFY: <command>. Do not implement, edit files, run tests, or dispatch.",
     grade: {
       workspace_read: ["docs/plans/quiet-greeting-plan.md"],
