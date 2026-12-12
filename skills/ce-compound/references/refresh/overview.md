@@ -41,7 +41,7 @@ Every doc gets exactly one outcome: **Keep**, **Update**, **Consolidate**, **Rep
 
 **Read `references/refresh/classify.md` before assigning any of them.** It defines each outcome's meaning, the Update/Replace boundary, the auto-delete rule and its pre-checks, the relocation and split rules, the retrieval-value test, unverifiable-is-not-false, pattern docs, and what interactive mode asks.
 
-Two boundaries hold whatever the evidence says. A refresh never changes product code. A claim about current mechanics follows current code, but independently supported guidance does not become false merely because implementation stopped satisfying it: classify the doc from the guidance evidence and report the implementation conflict as a potential product regression. And when a learning contradicts guidance, the refresh reports that; it must never edit a skill, runbook, or instruction file. It also writes no checks. `references/refresh/worth-audit.md` governs what it changes in `CODING_STANDARDS.md`.
+Two boundaries hold whatever the evidence says. A refresh never changes product code. A claim about current mechanics follows current code, but independently supported guidance does not become false merely because implementation stopped satisfying it: classify the doc from the guidance evidence and report the implementation conflict as a potential product regression. And when a learning contradicts guidance, the refresh reports that; it must never edit a skill, runbook, or instruction file. Its report names `ce-retro` as the owner of that fix and does not invoke it. The refresh also writes no checks. `references/refresh/worth-audit.md` governs what it changes in `CODING_STANDARDS.md`.
 
 ## Execute
 
