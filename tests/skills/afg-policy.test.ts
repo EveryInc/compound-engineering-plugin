@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -69,6 +69,38 @@ describe("policy", () => {
 })
 
 describe("lease and caps", () => {
+  test.each(["lease", "ledger", "partial ledger"])("a failed %s write records no start and permits a retry", (failedWrite) => {
+    const w = new World()
+    w.begin()
+    w.run(["end", "--token", w.token])
+    const dir = path.join(w.repo, ".context/compound-engineering/afg")
+    const ledger = path.join(dir, "ledger.jsonl")
+    const previous = readFileSync(ledger, "utf8").trimEnd()
+    writeFileSync(ledger, previous)
+    const probe = `
+import errno, os, sys
+from unittest.mock import patch
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import autonomous
+failed = sys.argv[2]
+error = OSError(errno.ENOSPC, "simulated full disk")
+operation = {"lease": "os.fsync", "ledger": "autonomous.append", "partial ledger": "os.write"}[failed]
+real_write = os.write
+def partial_write(fd, data):
+    if data.startswith(b"\\n{"):
+        return real_write(fd, data[:13])
+    raise error
+sys.argv = [sys.argv[1], "begin"]
+with patch(operation, side_effect=partial_write if failed == "partial ledger" else error):
+    autonomous.main()
+`
+    const result = spawnSync("python3", ["-B", "-c", probe, SCRIPT, failedWrite], { cwd: w.repo, env: w.env, encoding: "utf8" })
+    expect(result.stderr + result.stdout).toContain("simulated full disk")
+    expect(readFileSync(ledger, "utf8")).toBe(previous)
+    expect(readdirSync(dir).filter((name) => name.startsWith("tmp"))).toEqual([])
+    expect(w.run(["begin"]).json.mode).toBe("act")
+  })
+
   test("a second run is locked out and an old token is refused after takeover", () => {
     const w = new World().begin()
     const refused = w.run(["begin"])
