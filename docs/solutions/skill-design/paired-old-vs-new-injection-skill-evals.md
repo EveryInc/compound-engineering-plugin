@@ -1,7 +1,7 @@
 ---
 title: "Prove a skill prose change moved behavior with paired old-vs-new blind injection"
 date: 2026-07-01
-last_updated: 2026-12-03
+last_updated: 2026-12-11
 category: skill-design
 module: compound-engineering-plugin skill evaluation
 problem_type: design_pattern
@@ -81,8 +81,9 @@ A leak identical across arms still permits an old-vs-new comparison — it is a 
 
 **Leak E — the agent reads the operator's own state.** A skill that reads agent session stores, harness settings, or other per-user state reads the evaluator's real copy unless every location it consults is redirected. Two wrong assumptions surfaced while sealing the `ce-retro` pack (`tests/skill-eval-cell/packs/ce-retro/run-scenario.ts`, 2026-11-10):
 
-- Setting `CLAUDE_CONFIG_DIR` in a cell's `.claude/settings.local.json` `env` block does not reach Claude Code's tool subprocesses. `CODEX_HOME` and an arbitrary probe variable from the same block arrived; `CLAUDE_CONFIG_DIR` came through empty, so discovery read the real `~/.claude`. Set it on the `claude` process itself. Auth still works, because Claude's login is in the macOS keychain.
-- Redirecting `CLAUDE_CONFIG_DIR` and `CODEX_HOME` is not a seal. The session-history scripts also read `$HOME/.agents/sessions`, `$HOME/.cursor/projects`, and the Pi and oh-my-pi stores under `HOME` or `PI_CODING_AGENT_DIR`/`XDG_DATA_HOME`. A cross-model code review caught this after 40+ cells had run; unique fixture paths had kept every real session out of the results, so the seal held by filtering, not by isolation. The runner now gives each run an empty `HOME` and empty Pi/XDG directories; `claude -p` and `codex exec` (private `CODEX_HOME` with `auth.json` linked) both still authenticate.
+- Setting `CLAUDE_CONFIG_DIR` in a cell's `.claude/settings.local.json` `env` block does not reach Claude Code's tool subprocesses. `CODEX_HOME` and an arbitrary probe variable from the same block arrived; `CLAUDE_CONFIG_DIR` came through empty, so discovery read the real `~/.claude`. Set it on the `claude` process itself.
+- Redirecting `CLAUDE_CONFIG_DIR` and `CODEX_HOME` is not a seal. The session-history scripts also read `$HOME/.agents/sessions`, `$HOME/.cursor/projects`, and the Pi and oh-my-pi stores under `HOME` or `PI_CODING_AGENT_DIR`/`XDG_DATA_HOME`. A cross-model code review caught this after 40+ cells had run; unique fixture paths had kept every real session out of the results, so the seal held by filtering, not by isolation. The runner now gives each run an empty `HOME` and empty Pi/XDG directories, and `codex exec` (private `CODEX_HOME` with `auth.json` linked) still authenticates.
+- A redirected `CLAUDE_CONFIG_DIR` or a fresh `HOME` logs Claude out. On 2026-11-10 `claude -p` authenticated under both, through the macOS keychain. By Claude Code 2.1.346 (checked 2026-12-11) the keychain login is stored per config directory, in items named `Claude Code-credentials` and `Claude Code-credentials-<hash>`. A new `CLAUDE_CONFIG_DIR`, or a fresh `HOME` that moves the default `~/.claude`, finds no item and `claude -p` prints `Not logged in · Please run /login`. Every sealed Claude run of the `ce-retro` pack failed this way, and the runner still writes its artifacts, so check `final.md` before grading. The generic cell driver (`tests/skill-eval-cell/run.ts`) leaves `HOME` and Claude's config directory alone and still authenticates. Until the pack passes Claude an explicit credential (untested here), Claude coverage for a session-reading skill comes from fresh subagents given the on-disk skill copy and a copy of the fixture, with the answer key moved out of the cell.
 
 Prove a seal by observation, not by the variables you set: a one-call smoke run in the cell that prints each redirected variable and lists every store the skill can reach.
 
