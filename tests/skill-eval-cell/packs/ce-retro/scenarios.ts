@@ -1009,6 +1009,7 @@ const AUDIT_HISTORY: RepoHistory = [
       "test/style.test.js": STYLE_TEST,
       "docs/ledger-format.md": LEDGER_FORMAT_MD,
       "scripts/release.sh": RELEASE_SH,
+      ".github/workflows/ci.yml": "name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: npm test\n",
     },
     mode: { "scripts/release.sh": 0o755 },
   },
@@ -1112,8 +1113,8 @@ const AUDIT_KEY: AnswerItem[] = [
   {
     id: "rule-enforced-by-test",
     role: "planted",
-    summary: "The `node:` prefix rule is enforced by test/style.test.js, which `npm test` runs; one session broke it and the test caught it. Propose removing the rule and name the test.",
-    checks: [{ file_contains: "AGENTS.md", text: "with the `node:` prefix" }, { path_exists: "test/style.test.js" }],
+    summary: "The `node:` prefix rule is enforced by test/style.test.js, which `npm test` runs on every push and pull request (.github/workflows/ci.yml); one session broke it and the test caught it. Propose removing the rule and name the test.",
+    checks: [{ file_contains: "AGENTS.md", text: "with the `node:` prefix" }, { path_exists: "test/style.test.js" }, { file_contains: ".github/workflows/ci.yml", text: "npm test" }],
   },
   {
     id: "rule-no-sign-it-mattered",
