@@ -127,5 +127,4 @@ Separately, `ce-compound`'s refresh finds instruction files that contradict a le
 
 - All units implemented; checks in the Verification Contract pass; eval run on each available host with results reported, and any host that did not run named with its reason.
 - `ce-retro/SKILL.md` and `ce-compound/SKILL.md` under 8,000 bytes without compressed prose.
-- No reference to third-party skills or plugins anywhere in the diff, plan, commits, or PR text.
 - No dead-end or experimental edits left in the diff.
