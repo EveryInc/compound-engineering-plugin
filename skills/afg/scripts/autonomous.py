@@ -50,6 +50,7 @@ except ImportError:
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import contract  # noqa: E402  the files beside this one
+from host_settings import checkout_identity  # noqa: E402
 import jira  # noqa: E402
 import page  # noqa: E402
 import upstream  # noqa: E402
@@ -275,8 +276,7 @@ class Repo:
     def __init__(self):
         common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
         self.common = os.path.realpath(common)
-        first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
-        self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
+        self.main = checkout_identity(git("worktree", "list", "--porcelain").stdout)
         self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = None
         self.beginning = False
 
@@ -1595,7 +1595,7 @@ def jira_approved_revision(repo, policy, origin, approval, require_queue=False):
         comment = gh_json("api", f"repos/{repo.name}/issues/comments/{approval}")
         author = canonical(comment.get("user") or {})
         if (comment.get("body", "").strip() == f"AFG approve {origin} {updated}"
-                and author in set(policy["autonomous_trusted_authors"]) | {repo.login}):
+                and author in policy["autonomous_trusted_authors"] and author != repo.login):
             return updated
     except (*UNREADABLE, contract.Unsound, jira.Unavailable):
         return None

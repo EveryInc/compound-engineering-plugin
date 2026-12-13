@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
 import jira  # noqa: E402
-from host_settings import budget_document, create, home, jira_queries, jira_settings, store  # noqa: E402
+from host_settings import budget_document, checkout_identity, create, home, jira_queries, jira_settings, store  # noqa: E402
 import usage  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "autonomous.py")
@@ -145,7 +145,8 @@ def asked(path, *args):
 
 
 def git(path, *args):
-    p = subprocess.run(["git", *args], cwd=path, capture_output=True, text=True, timeout=60)
+    p = subprocess.run(["git", *args], cwd=path, capture_output=True, encoding="utf-8",
+                       errors="surrogateescape", timeout=60)
     if p.returncode != 0:
         raise OSError(p.stderr.strip()[:200])
     return p.stdout.strip()
@@ -156,9 +157,10 @@ def folders(path):
 
 
 def main_checkout(path):
-    if git(path, "rev-parse", "--is-bare-repository") == "true" or "\nbare" in git(path, "worktree", "list", "--porcelain").split("\n\n")[0]:
+    checkout = checkout_identity(git(path, "worktree", "list", "--porcelain"))
+    if checkout is None:
         raise OSError("a bare repository keeps its allowance elsewhere")
-    return os.path.realpath(folders(path)[0])
+    return checkout
 
 
 def worked_in(path):

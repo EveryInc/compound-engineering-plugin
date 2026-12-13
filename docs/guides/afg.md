@@ -126,9 +126,9 @@ repos:
   - { path: ~/team-app, jql: 'project = TEAM AND status = "Ready"' }
 ```
 
-Run `allocate.py jira-preview` to read the queues and budget without writing state. AFG holds a ticket if more than one configured query matches it. Leave out `dispatch` for preview-only use. Leave out the `jira` block to use GitHub Issues.
+Run `allocate.py jira-preview` to read the queues and budget without writing state. A linked worktree uses the same queue as its main checkout. Configure one JQL query per checkout. AFG holds a ticket if more than one configured query matches it. Leave out `dispatch` for preview-only use. Leave out the `jira` block to use GitHub Issues.
 
-Run `allocate.py jira-verify` as the account that will run AFG. Repeat after changing the token, site or checkout queries. For a private GitHub repository, a trusted GitHub user can post an issue comment with the exact line `AFG approve <Jira origin> <updated timestamp>` shown by `observe`. Start the job with that origin and `--jira-approval <numeric GitHub comment ID>`. AFG reads the comment from GitHub again at landing and resolution and checks it against the current Jira revision. Keep ticket details private.
+Run `allocate.py jira-verify` as the account that will run AFG. Repeat after changing the token, site or checkout queries. In a private GitHub repository, someone listed in `autonomous_trusted_authors` must post an issue comment with the exact line `AFG approve <Jira origin> <updated timestamp>` shown by `observe`. The approver must use a GitHub account separate from the one running AFG. Start the job with that origin and `--jira-approval <numeric GitHub comment ID>`. AFG reads the comment from GitHub again at landing and resolution and checks it against the current Jira revision. Keep ticket details private.
 
 To opt in to resolution, add `resolution` under `jira` with `from`, `to` and `transition` IDs. Choose a Jira workflow transition that the administrator has restricted to the intended source status. The service account needs permission to execute it. AFG checks the current state and transition after verifying landing evidence, then submits one attempt. Review uncertain outcomes in Jira before taking further action.
 

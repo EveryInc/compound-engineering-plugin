@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import subprocess
 import tempfile
 
 import contract
@@ -45,15 +46,30 @@ def jira_settings(document):
     return jira
 
 
+def checkout_identity(worktrees):
+    first = worktrees.partition("\n\n")[0].splitlines()
+    if not first or not first[0].startswith("worktree ") or "bare" in first[1:]:
+        return None
+    return os.path.realpath(first[0][len("worktree "):])
+
+
 def jira_queries(document):
     queries = {}
     for repo in document.get("repos", []):
         if "jql" in repo:
             path = os.path.realpath(os.path.expanduser(repo["path"]))
+            try:
+                worktrees = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=path,
+                                           capture_output=True, check=True, timeout=60)
+                checkout = checkout_identity(worktrees.stdout.decode("utf-8", "surrogateescape"))
+            except (OSError, subprocess.SubprocessError):
+                raise contract.Unsound("Each Jira queue needs a readable Git checkout") from None
+            if checkout is None:
+                raise contract.Unsound("Each Jira queue needs a non-bare Git checkout")
             query = repo["jql"]
-            if path in queries or not isinstance(query, str) or not query.strip():
+            if checkout in queries or not isinstance(query, str) or not query.strip():
                 raise contract.Unsound("Each Jira checkout needs one non-empty JQL query")
-            queries[path] = query
+            queries[checkout] = query
     return queries
 
 

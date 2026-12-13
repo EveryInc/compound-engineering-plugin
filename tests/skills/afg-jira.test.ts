@@ -13,14 +13,15 @@ const updated = "2026-12-13T00:00:00.000+0000"
 const edited = "2026-12-13T01:00:00.000+0000"
 const jql = 'project = TEAM AND status = "Ready"'
 const orderedJql = jql + " ORDER BY updated"
+const approver = "jira-operator"
 const shared = { id: "100", key: "TEAM-4", fields: { updated, summary: "Shared" } }
 const jiraConfig = `jira:
   api_token: ${token}
   cloud_id: ${cloud}
 `
 
-function setup(pages: unknown[] | Record<string, unknown[]>, jira = jiraConfig) {
-  const world = new World(HANDS_OFF)
+function setup(pages: unknown[] | Record<string, unknown[]>, jira = jiraConfig, policy = HANDS_OFF) {
+  const world = new World(policy)
   world.env.COMPOUND_ENGINEERING_HOME = path.join(world.root, "ce")
   world.env.PYTHONPATH = world.root
   world.env.PYTHONDONTWRITEBYTECODE = "1"
@@ -165,20 +166,29 @@ test("a Jira ticket matching two checkout queries is held", () => {
     [jql]: [{ isLast: true, issues: [shared, first] }],
     [orderedJql]: [{ isLast: true, issues: [shared, second] }],
   })
-  appendFileSync(path.join(world.root, "ce/afg/budget.yaml"), `  - { path: /another-repo, jql: '${orderedJql}' }\n`)
+  world.git(world.root, "init", "-q", "-b", "main", "another-repo")
+  appendFileSync(path.join(world.root, "ce/afg/budget.yaml"), `  - { path: "${path.join(world.root, "another-repo")}", jql: '${orderedJql}' }\n`)
   expect(world.run(["observe"]).json.jira_backlog.tickets).toMatchObject([
     { id: "100", key: "TEAM-4", title: "Shared", updated, held: "multiple-matching-checkouts" },
     { id: "101", route: { status: "candidate" } },
   ])
 })
 
-function dispatchFixture(resolution = "") {
+function dispatchFixture(resolution = "", linked = false) {
   const pages = [
     { isLast: true, issues: [{ id: "100", key: "TEAM-4", fields: { updated, summary: "Private title" } }] },
   ]
-  const world = setup({ [jql]: pages, [orderedJql]: pages }, `${jiraConfig}  dispatch: on\n${resolution}`)
+  const world = setup({ [jql]: pages, [orderedJql]: pages }, `${jiraConfig}  dispatch: on\n${resolution}`,
+    HANDS_OFF + `  - ${approver}\n  - ${ME}\n`)
+  if (linked) {
+    const checkout = path.join(world.root, "linked")
+    world.git(world.repo, "worktree", "add", "-q", "--detach", checkout)
+    const budget = path.join(world.root, "ce/afg/budget.yaml")
+    writeFileSync(budget, readFileSync(budget, "utf8").replace(world.repo, checkout))
+    world.repo = checkout
+  }
   world.w.repo_facts = { private: true, allow_squash_merge: true }
-  world.w.jira_approval = { user: { login: ME }, body: `AFG approve jira:${cloud}:100 ${updated}` }
+  world.w.jira_approval = { user: { login: approver }, body: `AFG approve jira:${cloud}:100 ${updated}` }
   world.save()
   world.begin()
   const origin = `jira:${cloud}:100`
@@ -199,8 +209,29 @@ test("dispatch requires trusted GitHub approval and claims the stable origin onc
   expect(start().json.reasons).toEqual(["jira-origin-held"])
   world.w.jira_approval.user.login = ME
   world.save()
+  expect(start().json.reasons).toEqual(["jira-origin-held"])
+  world.w.jira_approval.user.login = approver
+  world.save()
   expect(start().json).toMatchObject({ job: expect.any(String), origin_trusted: true })
   expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
+})
+
+test("a configured linked worktree can observe and dispatch its Jira ticket", () => {
+  const { world, origin, start } = dispatchFixture("", true)
+  expect(world.run(["observe"]).json.jira_backlog.tickets).toMatchObject([{ origin }])
+  expect(start().json).toMatchObject({ job: expect.any(String), origin_trusted: true })
+})
+
+test("Jira configuration rejects two queries for the same checkout", () => {
+  const world = setup([])
+  const linked = path.join(world.root, "linked")
+  world.git(world.repo, "worktree", "add", "-q", "--detach", linked)
+  appendFileSync(path.join(world.root, "ce/afg/budget.yaml"), `  - { path: "${linked}", jql: '${orderedJql}' }\n`)
+  const result = spawnSync("python3", [path.join(path.dirname(SCRIPT), "allocate.py"), "check"], {
+    cwd: world.repo, env: world.env, encoding: "utf8",
+  })
+  expect(result.status).not.toBe(0)
+  expect(result.stdout).toContain("Each Jira checkout needs one non-empty JQL query")
 })
 
 test("editing JQL invalidates verification before dispatch", () => {
@@ -237,10 +268,10 @@ test.each([
   expect(resolve().reasons).toEqual(["jira-landing-unverified"])
   expect(existsSync(path.join(world.root, "ce/jira-test-status.attempts"))).toBe(false)
   append({ event: "land", head, sha: head, merge_sha: head })
-  world.w.jira_approval.user.login = "untrusted"
+  world.w.jira_approval.user.login = ME
   world.save()
   expect(resolve().reasons).toEqual(["jira-origin-held"])
-  world.w.jira_approval.user.login = ME
+  world.w.jira_approval.user.login = approver
   world.save()
   if (expected === "review-previous-attempt") world.env.AFG_JIRA_TIMEOUT = "1"
   if (editAt) world.env.AFG_JIRA_EDIT_AT = editAt
