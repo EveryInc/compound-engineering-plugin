@@ -124,7 +124,23 @@ jira:
   cloud_id: "<Jira Cloud site ID>"
 ```
 
-The service account needs permission to read its own identity and search the issues in the queue. AFG shows the matching ticket IDs, keys, and summaries privately for review. Keep the filter narrow. AFG holds the preview if it cannot read the full result within ten pages. Jira tickets are for operator review at this stage. AFG still handles GitHub pull requests and CI. Leave out the `jira` block to use GitHub Issues.
+The service account needs permission to read its own identity and search the issues in the queue. AFG shows the matching ticket IDs, keys, and summaries privately. Keep the filter narrow. AFG holds the preview if it cannot read the full result within ten pages. AFG still handles GitHub pull requests and CI. Leave out the `jira` block to use GitHub Issues.
+
+Run `allocate.py jira-preview` from AFG's bundled scripts to check the Jira connection and current budget without taking a grant. With one configured repository, the preview shows its checkout as a candidate. With several repositories, it holds the queue for routing. The preview marks repository policy and historical duplicate checking as unchecked.
+
+To let AFG start Jira jobs, add these optional keys under the same `jira` block. Paths must also appear in the budget's `repos` list. Map Jira account IDs to GitHub logins already trusted by AFG. Jira jobs target private GitHub repositories.
+
+```yaml
+  projects:
+    TEAM: ~/team-app
+  accounts:
+    "jira-account-id": trusted-github-login
+  dispatch: on
+```
+
+Run `allocate.py jira-verify` under the account that will run AFG. Repeat verification after changing the token, site, query or mappings. The token also needs permission to read issue details and comments. AFG holds tickets with missing routes or untrusted participants. Once claimed, a ticket stays claimed even if the job stops or the ticket remains open. Review the job ledger before recovering an interrupted claim.
+
+To opt in to resolution, add `resolution` under `jira` with `from`, `to` and `transition` IDs. Choose a Jira workflow transition that the administrator has restricted to the intended source status. The service account needs permission to execute it. AFG checks the current state and transition after verifying landing evidence, then submits one attempt. Review uncertain outcomes in Jira before taking further action.
 
 ## Motions
 

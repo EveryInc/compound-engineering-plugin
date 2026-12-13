@@ -2,6 +2,8 @@
 """Which repository gets the next tokens, and how many. One budget, one schedule, for the person who pays.
 
   allocate.py check               is budget.yaml sound
+  allocate.py jira-preview        read the Jira queue and local budget snapshot
+  allocate.py jira-verify         verify the Jira source under the current host identity
   allocate.py next [--dry-run]    pick a repository and give it a grant, or say why not
   allocate.py finish --claim C --why nothing-left|limit|done|error
   allocate.py status              spent, landed and waiting
@@ -33,7 +35,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
-from host_settings import budget_document, home, jira_settings  # noqa: E402
+import jira  # noqa: E402
+from host_settings import budget_document, create, home, jira_route, jira_settings  # noqa: E402
 import usage  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "autonomous.py")
@@ -112,6 +115,14 @@ def cmd_check(a):
     return emit({"sound": True, **settings})
 
 
+def read_state():
+    try:
+        with open(os.path.join(home(), "allocator.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"claims": [], "paused": False}
+
+
 @contextmanager
 def state():
     """The allocator's own record, held while it is read and changed."""
@@ -121,10 +132,7 @@ def state():
     path = os.path.join(home(), "allocator.json")
     with open(path + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        s = {"claims": [], "paused": False}
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                s = json.load(f)
+        s = read_state()
         before = json.dumps(s, sort_keys=True)
         yield s
         if json.dumps(s, sort_keys=True) != before:
@@ -136,20 +144,6 @@ def store(path, value):
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(value, f, indent=1)
     os.replace(tmp, path)
-
-
-def create(path, value):
-    """Written whole, and only where nothing is."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(value, f)
-        os.link(tmp, path)
-        return True
-    except FileExistsError:
-        return False
-    finally:
-        os.unlink(tmp)
 
 
 def asked(path, *args):
@@ -262,6 +256,56 @@ def has_ledger(path):
     return os.path.exists(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"))
 
 
+def budget_left(b, s):
+    used = sum(cost(c) for c in this_month(s))
+    return (None if b["tokens"] is None else b["tokens"] * (100 - b["keep"]) // 100 - used), used
+
+
+def cmd_jira_preview(a):
+    document = budget_document()
+    b = budget(document)
+    backlog = jira.observe(document)
+    if backlog is None:
+        return emit({"tracker": "github"})
+    allocator = read_state()
+    remaining, _ = budget_left(b, allocator)
+    holds = []
+    if allocator.get("paused"):
+        holds.append("paused")
+    if open_claims(allocator):
+        holds.append("still-running")
+    if mine(b["hours"]):
+        holds.append("my-hours")
+    if remaining is not None and remaining <= 0:
+        holds.append("budget-spent")
+
+    if backlog["status"] == "read-only" and document["jira"].get("projects"):
+        route = {"status": "by-project"}
+    elif len(b["repos"]) == 1:
+        try:
+            route = {"status": "candidate", "path": main_checkout(b["repos"][0]["path"])}
+        except (OSError, IndexError, subprocess.SubprocessError):
+            route = {"status": "held", "reason": "checkout-unavailable"}
+    else:
+        route = {"status": "held", "reason": "multiple-configured-repositories"}
+    return emit({"tracker": "jira", "jira_backlog": backlog, "route": route, "duplicate_check": "unchecked",
+                 "budget": {"holds": holds, "remaining": remaining, "repo_policy": "unchecked"}})
+
+
+def cmd_jira_verify(a):
+    document = budget_document()
+    budget(document)
+    settings = jira_settings(document)
+    if settings is None:
+        return emit({"verified": False, "why": "jira-not-configured"}, 1)
+    try:
+        jira.candidates(settings)
+    except jira.Unavailable as error:
+        return emit({"verified": False, "why": str(error)}, 1)
+    store(os.path.join(home(), "jira-verified.json"), jira.verification_stamp(settings))
+    return emit({"verified": True})
+
+
 def cmd_next(a):
     b = budget()
     with state() as s:
@@ -277,8 +321,7 @@ def cmd_next(a):
                 measure(c, s)
         if mine(b["hours"]):
             return emit({"run": False, "why": "my-hours"}, 1)
-        used = sum(cost(c) for c in this_month(s))
-        left = None if b["tokens"] is None else b["tokens"] * (100 - b["keep"]) // 100 - used
+        left, used = budget_left(b, s)
         if left is not None and left <= 0:
             return emit({"run": False, "why": "budget-spent", "spent": used}, 1)
         queue = waiting(b)
@@ -439,6 +482,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check").set_defaults(fn=cmd_check)
+    sub.add_parser("jira-preview").set_defaults(fn=cmd_jira_preview)
+    sub.add_parser("jira-verify").set_defaults(fn=cmd_jira_verify)
     p = sub.add_parser("next")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_next)

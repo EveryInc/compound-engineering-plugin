@@ -106,7 +106,7 @@ WAIT_DAYS = 30
 DIGEST_RECENT, DIGEST_TEXT, DIGEST_HASH = 5, 160, 12
 # How long a choice can still be checked and a reader's flags stay shown, and how much a reader may flag.
 TRAIL_DAYS, FLAG_MAX, FLAG_TEXT = 7, 10, 400
-ITEM_KINDS = ("pr", "issue", "main", "idea", "security", "commit", "sweep", "setting")
+ITEM_KINDS = ("pr", "issue", "jira", "main", "idea", "security", "commit", "sweep", "setting")
 EVIDENCE = re.compile(r"^(commit:[0-9a-f]{40}|(pr|issue):[1-9][0-9]*)$")
 JOBS_AT_ONCE = 2
 JOBS_WITH_ROOM = 4
@@ -1574,12 +1574,25 @@ def origin_trusted(repo, policy, origin):
     if origin in ("internal", "external"):
         return origin == "internal"
     kind, _, number = origin.partition(":")
+    if kind == "jira":
+        return jira_origin_trusted(repo, policy, origin)
     if kind == "idea":
         # The run's own found work. `job` refuses one that was never parked.
         return True
     if kind not in ("issue", "pr") or not number.isdigit():
         raise Failure(f"origin must be internal, external, issue:N, pr:N or idea:SLUG, not {origin!r}")
     return people_on(repo, kind, number) <= set(policy["autonomous_trusted_authors"]) | {repo.login}
+
+
+def jira_origin_trusted(repo, policy, origin, require_queue=False):
+    try:
+        if repo.upstream or gh_json("api", f"repos/{repo.name}").get("private") is not True:
+            return False
+        _, route, participants = jira.ticket(origin, require_queue)
+        return (route["status"] == "candidate" and route["path"] == repo.main
+                and participants <= set(policy["autonomous_trusted_authors"]) | {repo.login})
+    except (*UNREADABLE, contract.Unsound, jira.Unavailable):
+        return False
 
 
 def work_trusted(repo, policy, rows, number):
@@ -2145,7 +2158,7 @@ def cmd_observe(a, repo):
     state, failing, _ = checks_at(repo, repo.tip())
     prs = gh_json("pr", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
                   "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels")
-    jira_backlog = jira.observe()
+    jira_backlog = jira.observe(checkout=repo.main)
     issues = [] if jira_backlog is not None else gh_json(
         "issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
         "number,title,author,updatedAt,labels")
@@ -2176,7 +2189,9 @@ def cmd_observe(a, repo):
     for i in issues:
         i["author"], i["parked"] = canonical(i["author"]), is_parked(f"issue:{i['number']}", i["updatedAt"])
     return emit({"repo": repo.name, "default_branch": repo.default, "landing_branch": repo.onto, "tip": repo.tip(), "main": state,
-                 "main_failing": failing, "looked": looked_at(repo, rows), "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
+                 "main_failing": failing, "looked": {k: v for k, v in looked_at(repo, rows).items()
+                                                    if jira_backlog is None or k not in ("bugs", "backlog")},
+                 "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
                  "parked_other": [{**r, "waiting": True} if k in waits else r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
                  "truncated": len(prs) >= 200 or len(issues) >= 200,
                  **({"jira_backlog": jira_backlog} if jira_backlog is not None else {})})
@@ -2341,7 +2356,10 @@ def start_job(a, repo):
     if a.motion in DECIDES and not DECISION.match(a.decision or ""):
         return ["decision-missing"], {"form": DECISION_FORM}
     origin = a.origin or "internal"
-    trusted = origin_trusted(repo, policy, origin)
+    jira_origin = origin.startswith("jira:")
+    trusted = jira_origin_trusted(repo, policy, origin, require_queue=True) if jira_origin else origin_trusted(repo, policy, origin)
+    if jira_origin and not trusted:
+        return ["jira-origin-held"], {}
     state, _, _ = checks_at(repo, repo.tip())
     if not a.wait and machine_busy() and a.motion != "main-red":
         # Asked before the lease, so asking again and again does not keep it. Refused whatever this reads: only the reason can differ.
@@ -2364,8 +2382,14 @@ def start_job(a, repo):
                 park_followed(repo, rows, state, **first[1])
             return first
         job = secrets.token_hex(6)
+        if jira_origin:
+            try:
+                if not jira.claim(origin, repo.main, job):
+                    return ["jira-ticket-claimed"], {}
+            except (jira.Unavailable, OSError):
+                return ["jira-claim-unavailable"], {}
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
-               red_tip=repo.tip() if a.motion == "main-red" else None, what=a.what,
+               red_tip=repo.tip() if a.motion == "main-red" else None, what=origin if jira_origin else a.what,
                opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}), **({"decision": a.decision} if a.decision else {}),
                **({"gap": a.gap} if a.gap else {}))
     return [], {"job": job, "motion": a.motion, "origin_trusted": trusted}
@@ -3064,6 +3088,41 @@ def cmd_land(a, repo):
     return emit({"landed": a.pr, "merge_sha": done[-1]["merge_sha"]})
 
 
+def cmd_jira_resolve(a, repo):
+    policy = load_policy(repo)
+    if repo.upstream or not policy["active"]:
+        return deny("jira-resolution-held")
+    with locked(repo):
+        require_lease(repo, a.token)
+        rows = ledger(repo)
+        job = job_of(rows, a.job)
+        origin = (job or {}).get("origin", "")
+        if not jira.ORIGIN.fullmatch(origin):
+            return deny("jira-job-required")
+        adopted_heads = {(r.get("pr"), r["head"]) for r in rows
+                         if r["event"] == "adopt" and r.get("job") == a.job}
+        tip = repo.policy_tip(fresh=True)
+        if not any(r["event"] == "land" and not r.get("onto")
+                   and (r.get("pr"), r.get("head")) in adopted_heads and r.get("merge_sha")
+                   and git("merge-base", "--is-ancestor", r["merge_sha"], tip, check=False).returncode == 0
+                   for r in rows):
+            return deny("jira-landing-unverified")
+        if not jira_origin_trusted(repo, policy, origin):
+            return deny("jira-origin-held")
+
+        def record_attempt():
+            if any(r["event"] == "jira-resolution-intent" and r.get("origin") == origin for r in rows):
+                return False
+            append(repo, "jira-resolution-intent", origin=origin, job=a.job)
+            return True
+
+        try:
+            result = jira.resolution(origin, record_attempt)
+        except (*UNREADABLE, contract.Unsound, jira.Unavailable):
+            return deny("jira-resolution-unavailable")
+        return emit({"jira_resolution": result})
+
+
 def shape_reason(policy, base, head):
     """Why these commits cannot be fast-forwarded onto the tip as one, or None."""
     if git("merge-base", "--is-ancestor", base, head, check=False).returncode != 0 or head == base:
@@ -3207,6 +3266,8 @@ def cmd_park(a, repo):
         return deny("instruction-missing")
     kind, _, number = a.item.partition(":")
     if kind not in ITEM_KINDS:
+        return deny("item-invalid")
+    if kind == "jira" and not jira.ORIGIN.fullmatch(a.item):
         return deny("item-invalid")
     updated = None
     if kind in ("pr", "issue"):
@@ -3598,6 +3659,7 @@ def main():
     add("clean", cmd_clean, dry=True)
     add("heartbeat", cmd_heartbeat)
     add("observe", cmd_observe, token=False)
+    add("jira-resolve", cmd_jira_resolve).add_argument("--job", required=True)
     p = add("job", cmd_job)
     p.add_argument("--motion", required=True, choices=MOTIONS + ["tend"])
     p.add_argument("--origin")

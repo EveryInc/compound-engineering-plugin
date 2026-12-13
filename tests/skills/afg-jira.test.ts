@@ -1,7 +1,8 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { cleanup, HANDS_OFF, World } from "../helpers/afg-world"
+import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -26,6 +27,7 @@ function setup(pages: unknown[], jira = `jira:
 import io
 import json
 import os
+from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,13 +36,33 @@ class Fake:
     pages = iter(json.loads(os.environ["AFG_JIRA_FIXTURE"]))
 
     def open(self, request, timeout):
-        assert request.get_method() == "GET"
         assert request.get_header("Authorization") == "Bearer ${token}"
         url = urllib.parse.urlparse(request.full_url)
         assert (url.scheme, url.netloc) == ("https", "api.atlassian.com")
         base = "/ex/jira/${cloud}/rest/api/3"
+        state = Path(os.environ["COMPOUND_ENGINEERING_HOME"]) / "jira-test-status"
+        if request.get_method() == "POST":
+            assert url.path == base + "/issue/100/transitions"
+            assert json.loads(request.data) == {"transition": {"id": "50"}}
+            with state.with_suffix(".attempts").open("a") as log:
+                log.write("POST\\n")
+            if os.environ.get("AFG_JIRA_TIMEOUT"):
+                raise TimeoutError()
+            state.write_text("2")
+            response = io.BytesIO()
+            response.status = 204
+            return response
+        assert request.get_method() == "GET"
         if url.path == base + "/myself":
             return io.BytesIO(b'{"accountId":"service-account"}')
+        if url.path == base + "/issue/100":
+            status = state.read_text() if state.exists() else "1"
+            return io.BytesIO(json.dumps({"id":"100","key":"TEAM-4","fields":{"reporter":{"accountId":"jira-reporter"},"status":{"id":status}}}).encode())
+        if url.path == base + "/issue/100/transitions":
+            return io.BytesIO(b'{"transitions":[{"id":"50","isGlobal":false,"isAvailable":true,"to":{"id":"2"}}]}')
+        if url.path == base + "/issue/100/comment":
+            people = json.loads(os.environ.get("AFG_JIRA_COMMENTERS", "[]"))
+            return io.BytesIO(json.dumps({"startAt":0,"total":len(people),"comments":[{"author":{"accountId":p}} for p in people]}).encode())
         assert url.path == base + "/search/jql"
         params = urllib.parse.parse_qs(url.query)
         assert params["jql"] == ['${jql}']
@@ -108,4 +130,96 @@ test("a successful empty Jira queue is distinct from invalid Jira configuration"
   expect(json.issues).toEqual([])
   expect(JSON.stringify(json)).not.toContain(token)
   expect(invalid.calls().some(call => call[0] === "issue" && call[1] === "list")).toBe(false)
+})
+
+test.each([false, true])("preview routes a single checkout and holds an ambiguous queue (multiple: %s)", multiple => {
+  const world = setup([{ isLast: true, issues: [] }])
+  const host = path.join(world.root, "ce/afg")
+  appendFileSync(path.join(host, "budget.yaml"), `tokens_per_month: 100
+repos:
+  - { path: "${world.repo}" }
+${multiple ? "  - { path: /other-checkout }\n" : ""}`)
+  const command = path.join(path.dirname(SCRIPT), "allocate.py")
+  const result = spawnSync("python3", [command, "jira-preview"], { cwd: world.repo, env: world.env, encoding: "utf8" })
+  expect(result.status).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual({
+    tracker: "jira",
+    jira_backlog: { status: "read-only", tickets: [] },
+    route: multiple ? { status: "held", reason: "multiple-configured-repositories" }
+      : { status: "candidate", path: world.git(world.repo, "rev-parse", "--show-toplevel") },
+    duplicate_check: "unchecked",
+    budget: { holds: [], remaining: 80, repo_policy: "unchecked" },
+  })
+  expect(readdirSync(host)).toEqual(["budget.yaml"])
+  expect(world.calls()).toEqual([])
+})
+
+function dispatchFixture(resolution = "") {
+  const world = setup([
+    { isLast: true, issues: [{ id: "100", key: "TEAM-4", fields: { summary: "Private title" } }] },
+  ])
+  world.w.repo_facts = { private: true, allow_squash_merge: true }
+  world.save()
+  appendFileSync(path.join(world.root, "ce/afg/budget.yaml"), `  dispatch: on
+  projects:
+    TEAM: "${world.repo}"
+  accounts:
+    jira-reporter: ${ME}
+${resolution}tokens_per_month: 100
+repos:
+  - { path: "${world.repo}" }
+`)
+  world.begin()
+  const origin = `jira:${cloud}:100`
+  const start = () => world.run(["job", "--token", world.token, "--motion", "bugs", "--origin", origin, "--what", "Private title"])
+  expect(start().json.reasons).toEqual(["jira-origin-held"])
+  const verify = spawnSync("python3", [path.join(path.dirname(SCRIPT), "allocate.py"), "jira-verify"], {
+    cwd: world.repo, env: world.env, encoding: "utf8",
+  })
+  expect(JSON.parse(verify.stdout)).toEqual({ verified: true })
+  return { world, origin, start }
+}
+
+test("dispatch requires verified Jira participants and claims the stable origin once", () => {
+  const { world, origin, start } = dispatchFixture()
+  expect(world.run(["observe"]).json.jira_backlog.tickets[0].origin).toBe(origin)
+  world.env.AFG_JIRA_COMMENTERS = JSON.stringify(["unmapped"])
+  expect(start().json.reasons).toEqual(["jira-origin-held"])
+  delete world.env.AFG_JIRA_COMMENTERS
+  expect(start().json).toMatchObject({ job: expect.any(String), origin_trusted: true })
+  expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
+})
+
+test("editing mappings invalidates verification before dispatch", () => {
+  const { world, start } = dispatchFixture()
+  const file = path.join(world.root, "ce/afg/budget.yaml")
+  const { json } = world.run(["observe"])
+  expect(json.jira_backlog.tickets[0].origin).toBeDefined()
+  const config = readFileSync(file, "utf8")
+  writeFileSync(file, config.replace("  accounts:\n", "  accounts:\n    another-account: another-login\n"))
+  expect(world.run(["observe"]).json.jira_backlog.tickets[0].origin).toBeUndefined()
+  expect(start().json.reasons).toEqual(["jira-origin-held"])
+})
+
+test.each(["disabled", "resolved", "review-previous-attempt"])("Jira resolution uses exact landed evidence and reports %s", expected => {
+  const { world, start } = dispatchFixture(expected === "disabled" ? "" : `  resolution:
+    from: 1
+    to: 2
+    transition: 50
+`)
+  const { job } = start().json
+  const resolve = () => world.run(["jira-resolve", "--token", world.token, "--job", job]).json
+  expect(resolve().reasons).toEqual(["jira-landing-unverified"])
+  const head = world.git(world.repo, "rev-parse", "HEAD")
+  const log = path.join(world.repo, ".context/compound-engineering/afg/ledger.jsonl")
+  const append = (row: object) => appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), ...row }) + "\n")
+  append({ event: "adopt", job, head, sha: head })
+  append({ event: "land", head, sha: head, merge_sha: head })
+  world.env.AFG_JIRA_COMMENTERS = JSON.stringify(["untrusted-after-dispatch"])
+  expect(resolve().reasons).toEqual(["jira-origin-held"])
+  delete world.env.AFG_JIRA_COMMENTERS
+  if (expected === "review-previous-attempt") world.env.AFG_JIRA_TIMEOUT = "1"
+  expect(resolve().jira_resolution).toBe(expected)
+  delete world.env.AFG_JIRA_TIMEOUT
+  expect(resolve().jira_resolution).toBe(expected === "resolved" ? "already-at-target" : expected)
 })
