@@ -48,6 +48,30 @@ const spend = (w: World, tokens: number, cwd = w.repo, at = new Date(Date.now() 
   writeFileSync(path.join(w.env.AFG_USAGE_DIR!, `${id}.jsonl`), JSON.stringify({ timestamp: at, cwd, message: { id, usage: { input_tokens: tokens, output_tokens: 0 } } }) + "\n")
 
 describe("budget", () => {
+  test("accepts private Jira settings without exposing them in check or status", () => {
+    const { go } = setup(w => PLAIN(w, `jira:
+  api_token: sentinel-jira-token
+  jql: 'project = TEAM AND status = "Ready"'
+  cloud_id: example-site
+`))
+    const check = go("check")
+    const status = go("status")
+    expect(check.sound).toBe(true)
+    expect(status.tokens_per_month).toBe(10_000_000)
+    expect(JSON.stringify([check, status])).not.toContain("sentinel-jira-token")
+  })
+
+  test.each([
+    'jira:\n  api_token: "sentinel-jira-token\n',
+    "jira:\n  api_token: sentinel-jira-token\n",
+    "jira:\n  sentinel-jira-token: unknown\n",
+  ])("rejects invalid Jira config without echoing credentials", jira => {
+    const { go } = setup(w => PLAIN(w, jira))
+    const check = go("check")
+    expect(check.why).toBe("unsound")
+    expect(JSON.stringify(check)).not.toContain("sentinel-jira-token")
+  })
+
   test.each([
     ["another version", (w: World) => PLAIN(w).replace("budget: 1", "budget: 2")],
     ["an unknown key", (w: World) => PLAIN(w, "surprise: 1\n")],

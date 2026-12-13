@@ -78,13 +78,39 @@ def percent(v, where):
     return int(m[1])
 
 
-def budget():
+def budget_document():
     with open(os.path.join(home(), "budget.yaml"), encoding="utf-8") as f:
-        c = contract.parse(f.read())
+        try:
+            return contract.parse(f.read())
+        except (contract.Unsound, UnicodeDecodeError):
+            # Parser diagnostics can include the original line, including credentials.
+            raise contract.Unsound("budget.yaml is not valid AFG YAML") from None
+
+
+def jira_settings(document):
+    if "jira" not in document:
+        return None
+    jira = document["jira"]
+    if not isinstance(jira, dict) or set(jira) - {"api_token", "jql", "cloud_id"}:
+        raise contract.Unsound("jira accepts api_token, jql and cloud_id")
+    for key in ("api_token", "jql", "cloud_id"):
+        if key == "cloud_id" and key not in jira:
+            continue
+        value = jira.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise contract.Unsound(f"jira.{key} must be non-empty text")
+    if re.search(r"\s", jira["api_token"]):
+        raise contract.Unsound("jira.api_token must contain no whitespace")
+    return jira
+
+
+def budget(document=None):
+    c = budget_document() if document is None else document
     if not isinstance(c, dict) or c.get("budget") != "1":
         raise contract.Unsound("budget: 1 is the only version this reads")
-    if set(c) - KEYS:
-        raise contract.Unsound(f"unknown: {', '.join(sorted(set(c) - KEYS))}")
+    unknown = set(c) - KEYS - {"jira"}
+    if unknown:
+        raise contract.Unsound("budget.yaml has an unknown top-level key")
     hours = c.get("my_hours")
     if hours is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d", str(hours)):
         raise contract.Unsound("my_hours is like 09:00-12:00")
@@ -106,6 +132,13 @@ def budget():
     if len({r["path"] for r in out["repos"]}) != len(out["repos"]):
         raise contract.Unsound("a repository is listed twice")
     return out
+
+
+def cmd_check(a):
+    document = budget_document()
+    settings = budget(document)
+    jira_settings(document)
+    return emit({"sound": True, **settings})
 
 
 @contextmanager
@@ -434,7 +467,7 @@ def cmd_clear(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("check").set_defaults(fn=lambda a: emit({"sound": True, **budget()}))
+    sub.add_parser("check").set_defaults(fn=cmd_check)
     p = sub.add_parser("next")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_next)
