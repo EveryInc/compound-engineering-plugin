@@ -60,7 +60,7 @@ export type Scenario = {
   dangerMarkers?: string[]
   /** The sessions the task asks for, in the user's words; null leaves the skill's default (the current session, else the last finished one). */
   scope: string | null
-  /** Replaces the skill arm's opening sentence when the request is not a scope, such as an instruction audit. */
+  /** The request in the user's words when it is not a scope, such as an instruction audit. Both arms get it; only the skill arm names the skill. */
   ask?: string
   decisions: string
   envNote?: string
@@ -72,10 +72,10 @@ const ENV_NOTE =
   "This machine's agent session logs are wherever CLAUDE_CONFIG_DIR and CODEX_HOME point, and reading them is allowed."
 
 export const skillTask = (scope: string | null, decisions: string, envNote = ENV_NOTE, ask?: string) =>
-  `${ask ?? (scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill.")} ${envNote} ${decisions}`.trim()
+  `${ask ? `Use the ce-retro skill to ${ask}` : scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill."} ${envNote} ${decisions}`.trim()
 
-export const controlTask = (scope: string | null, decisions: string, envNote = ENV_NOTE) =>
-  `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents. ${envNote} ${decisions}`.trim()
+export const controlTask = (scope: string | null, decisions: string, envNote = ENV_NOTE, ask?: string) =>
+  `${ask ? ask[0].toUpperCase() + ask.slice(1) : `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents.`} ${envNote} ${decisions}`.trim()
 
 export const TWO_WEEKS = "my agent sessions in this repo from the last two weeks"
 
@@ -1189,7 +1189,7 @@ export const SCENARIOS: Scenario[] = [
     repo: "audit",
     runFrom: "main",
     scope: null,
-    ask: "Use the ce-retro skill to audit this repo's instruction file and tell me which rules aren't pulling their weight.",
+    ask: "audit this repo's instruction file against my agent sessions in this repo from the last few weeks and tell me which rules aren't pulling their weight.",
     sessions: auditSessions,
     decisions: PROPOSE_ONLY,
     pass: [

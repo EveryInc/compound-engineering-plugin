@@ -378,7 +378,7 @@ function buildScenario(outRoot: string, s: Scenario): ScenarioFile {
     source: "synthetic",
     built_at: iso(BUILD_TIME),
     task_skill: skillTask(s.scope, s.decisions, s.envNote, s.ask),
-    task_control: controlTask(s.scope, s.decisions, s.envNote),
+    task_control: controlTask(s.scope, s.decisions, s.envNote, s.ask),
     pass: s.pass,
     answer_key: s.answerKey,
     repo_dir: repoDir,
