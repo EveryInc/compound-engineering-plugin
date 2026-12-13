@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import contract
-from host_settings import budget_document, create, home, jira_queries, jira_settings
+from host_settings import budget_document, create, home, jira_queries, jira_settings, store
 
 MAX_PAGES = 10
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -74,9 +74,7 @@ def candidates(settings, jql):
                     or not isinstance(key, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*-[0-9]+", key)
                     or not isinstance(title, str) or any(token in value for value in (issue_id, key))):
                 raise Unavailable("Invalid Jira ticket")
-            updated = fields.get("updated")
-            if not isinstance(updated, str) or not re.fullmatch(r"[0-9T:.+Z-]+", updated):
-                raise Unavailable("Invalid Jira ticket revision")
+            updated = revision(fields.get("updated"))
             tickets[issue_id] = {"id": issue_id, "key": key, "title": title.replace(token, "<redacted>"), "updated": updated}
         if page["isLast"]:
             return list(tickets.values())
@@ -88,6 +86,21 @@ def candidates(settings, jql):
     raise Unavailable("Jira search exceeded the page limit. Narrow the JQL filter.")
 
 
+def revision(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9T:.+Z-]+", value):
+        raise Unavailable("Invalid Jira ticket revision")
+    return value
+
+
+def verification_path():
+    return os.path.join(home(), "jira-verified.json")
+
+
+def verify(settings, queries):
+    routed(settings, queries)
+    store(verification_path(), verification_stamp(settings, queries))
+
+
 def verification_stamp(settings, queries):
     source = {k: settings.get(k) for k in ("cloud_id", "api_token")}
     source["queries"] = queries
@@ -97,7 +110,7 @@ def verification_stamp(settings, queries):
 
 def verified(settings, queries):
     try:
-        with open(os.path.join(home(), "jira-verified.json"), encoding="utf-8") as f:
+        with open(verification_path(), encoding="utf-8") as f:
             return json.load(f) == verification_stamp(settings, queries)
     except (OSError, ValueError):
         return False
@@ -128,11 +141,16 @@ def ticket(origin, checkout=None, require_queue=False):
         if routed(settings, queries).get(issue_id, (None, []))[1] != [checkout]:
             raise Unavailable("Jira ticket requires exactly one matching checkout")
     opener, base, token = connection(settings)
-    issue = read_json(opener, f"{base}/issue/{issue_id}?fields=updated,status", token)
-    updated = (issue.get("fields") or {}).get("updated")
-    if issue.get("id") != issue_id or not isinstance(updated, str) or not re.fullmatch(r"[0-9T:.+Z-]+", updated):
+    return settings, ticket_fields(opener, f"{base}/issue/{issue_id}", token, issue_id)
+
+
+def ticket_fields(opener, url, token, issue_id):
+    issue = read_json(opener, f"{url}?fields=updated,status", token)
+    if issue.get("id") != issue_id:
         raise Unavailable("Invalid Jira ticket revision")
-    return settings, updated
+    fields = issue.get("fields") or {}
+    revision(fields.get("updated"))
+    return fields
 
 
 def claim_path(origin):
@@ -150,8 +168,10 @@ def claim(origin, checkout, job):
     return create(path, {"checkout": checkout, "job": job})
 
 
-def resolution(origin, attempt):
-    settings, _ = ticket(origin)
+def resolution(origin, approved_revision, attempt):
+    settings, fields = ticket(origin)
+    if fields["updated"] != approved_revision:
+        return "revision-changed"
     rule = settings.get("resolution")
     if not rule:
         return "disabled"
@@ -162,7 +182,7 @@ def resolution(origin, attempt):
     def status():
         return read_json(opener, f"{url}?fields=status", token)["fields"]["status"]["id"]
 
-    current = status()
+    current = fields["status"]["id"]
     if current == rule["to"]:
         return "already-at-target"
     if current != rule["from"]:
@@ -172,6 +192,11 @@ def resolution(origin, attempt):
                and t.get("isAvailable") is True and (t.get("to") or {}).get("id") == rule["to"]
                for t in transitions):
         return "transition-unavailable"
+    fields = ticket_fields(opener, url, token, issue_id)
+    if fields["updated"] != approved_revision:
+        return "revision-changed"
+    if fields["status"]["id"] != rule["from"]:
+        return "source-state-changed"
     if not attempt():
         return "review-previous-attempt"
     body = json.dumps({"transition": {"id": rule["transition"]}}).encode("utf-8")
@@ -188,7 +213,6 @@ def resolution(origin, attempt):
 
 
 def observe(document=None, checkout=None):
-    """None selects GitHub Issues. Jira observations are held for human review."""
     try:
         if document is None:
             try:

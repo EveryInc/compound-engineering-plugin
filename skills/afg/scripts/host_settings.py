@@ -69,3 +69,10 @@ def create(path, value):
         return False
     finally:
         os.unlink(tmp)
+
+
+def store(path, value):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(value, f, indent=1)
+    os.replace(tmp, path)

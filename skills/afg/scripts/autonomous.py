@@ -1575,7 +1575,7 @@ def origin_trusted(repo, policy, origin, approval=None):
         return origin == "internal"
     kind, _, number = origin.partition(":")
     if kind == "jira":
-        return jira_origin_trusted(repo, policy, origin, approval)
+        return jira_approved_revision(repo, policy, origin, approval) is not None
     if kind == "idea":
         # The run's own found work. `job` refuses one that was never parked.
         return True
@@ -1584,19 +1584,22 @@ def origin_trusted(repo, policy, origin, approval=None):
     return people_on(repo, kind, number) <= set(policy["autonomous_trusted_authors"]) | {repo.login}
 
 
-def jira_origin_trusted(repo, policy, origin, approval, require_queue=False):
+def jira_approved_revision(repo, policy, origin, approval, require_queue=False):
     try:
         if repo.upstream or gh_json("api", f"repos/{repo.name}").get("private") is not True:
-            return False
+            return None
         if not isinstance(approval, int) or approval <= 0:
-            return False
-        _, updated = jira.ticket(origin, repo.main, require_queue)
+            return None
+        _, fields = jira.ticket(origin, repo.main, require_queue)
+        updated = fields["updated"]
         comment = gh_json("api", f"repos/{repo.name}/issues/comments/{approval}")
         author = canonical(comment.get("user") or {})
-        return (comment.get("body", "").strip() == f"AFG approve {origin} {updated}"
-                and author in set(policy["autonomous_trusted_authors"]) | {repo.login})
+        if (comment.get("body", "").strip() == f"AFG approve {origin} {updated}"
+                and author in set(policy["autonomous_trusted_authors"]) | {repo.login}):
+            return updated
     except (*UNREADABLE, contract.Unsound, jira.Unavailable):
-        return False
+        return None
+    return None
 
 
 def work_trusted(repo, policy, rows, number):
@@ -2361,7 +2364,8 @@ def start_job(a, repo):
         return ["decision-missing"], {"form": DECISION_FORM}
     origin = a.origin or "internal"
     jira_origin = origin.startswith("jira:")
-    trusted = jira_origin_trusted(repo, policy, origin, a.jira_approval, require_queue=True) if jira_origin else origin_trusted(repo, policy, origin)
+    trusted = (jira_approved_revision(repo, policy, origin, a.jira_approval, require_queue=True) is not None
+               if jira_origin else origin_trusted(repo, policy, origin))
     if jira_origin and not trusted:
         return ["jira-origin-held"], {}
     state, _, _ = checks_at(repo, repo.tip())
@@ -3112,7 +3116,8 @@ def cmd_jira_resolve(a, repo):
                    and git("merge-base", "--is-ancestor", r["merge_sha"], tip, check=False).returncode == 0
                    for r in rows):
             return deny("jira-landing-unverified")
-        if not jira_origin_trusted(repo, policy, origin, job.get("jira_approval")):
+        approved_revision = jira_approved_revision(repo, policy, origin, job.get("jira_approval"))
+        if approved_revision is None:
             return deny("jira-origin-held")
 
         def record_attempt():
@@ -3122,7 +3127,7 @@ def cmd_jira_resolve(a, repo):
             return True
 
         try:
-            result = jira.resolution(origin, record_attempt)
+            result = jira.resolution(origin, approved_revision, record_attempt)
         except (*UNREADABLE, contract.Unsound, jira.Unavailable):
             return deny("jira-resolution-unavailable")
         return emit({"jira_resolution": result})

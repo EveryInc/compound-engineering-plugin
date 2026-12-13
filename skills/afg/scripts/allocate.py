@@ -22,7 +22,6 @@ import re
 import secrets
 import subprocess
 import sys
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -36,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
 import jira  # noqa: E402
-from host_settings import budget_document, create, home, jira_queries, jira_settings  # noqa: E402
+from host_settings import budget_document, create, home, jira_queries, jira_settings, store  # noqa: E402
 import usage  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "autonomous.py")
@@ -138,13 +137,6 @@ def state():
         yield s
         if json.dumps(s, sort_keys=True) != before:
             store(path, s)
-
-
-def store(path, value):
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(value, f, indent=1)
-    os.replace(tmp, path)
 
 
 def asked(path, *args):
@@ -295,10 +287,9 @@ def cmd_jira_verify(a):
         queries = jira_queries(document)
         if not queries:
             return emit({"verified": False, "why": "no-repo-jql"}, 1)
-        jira.routed(settings, queries)
+        jira.verify(settings, queries)
     except jira.Unavailable as error:
         return emit({"verified": False, "why": str(error)}, 1)
-    store(os.path.join(home(), "jira-verified.json"), jira.verification_stamp(settings, queries))
     return emit({"verified": True})
 
 
