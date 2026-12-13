@@ -62,7 +62,7 @@ describe("budget", () => {
 
   test.each([
     'jira:\n  api_token: "sentinel-jira-token\n',
-    "jira:\n  api_token: sentinel-jira-token\n",
+    "jira:\n  cloud_id: sentinel-jira-token\n",
     "jira:\n  sentinel-jira-token: unknown\n",
   ])("rejects invalid Jira config without echoing credentials", jira => {
     const { go } = setup(w => PLAIN(w, jira))
