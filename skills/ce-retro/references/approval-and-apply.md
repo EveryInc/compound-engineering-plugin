@@ -25,7 +25,7 @@ Apply removals and corrections of instructions first. An instruction this run fo
 
 For each approved item `ce-retro` owns:
 
-1. Make the edit.
+1. Make the edit. In an instruction file, keep it outside any block another tool manages, marked by start and end lines such as `<!-- NAME_START -->` and `<!-- NAME_END -->`. That tool rewrites the block on its next sync, so an edit inside it is lost or breaks the checksum the tool keeps. An addition whose only fitting spot is inside such a block goes right after the block. A fix that must change or remove text inside one is reported as approved but not applied, naming the block, because the change belongs in that tool's source.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
 3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
 
