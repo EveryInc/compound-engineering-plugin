@@ -216,6 +216,33 @@ test("dispatch requires trusted GitHub approval and claims the stable origin onc
   expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
 })
 
+test("observation skips a Jira ticket only while its park still applies", () => {
+  const { world, origin } = dispatchFixture()
+  const park = (revision: string) => world.run(["park", "--token", world.token, "--item", origin,
+    "--updated", revision, "--why", "Missing detail", "--recommend", "Clarify the ticket",
+    "--needs", "fact", "--tried", "Read the ticket"]).json
+
+  expect(park(edited)).toMatchObject({ reasons: ["item-moved"], updated })
+  expect(park(updated)).toEqual({ parked: origin })
+  const activeParks = world.run(["observe"]).json.parked_other
+  expect(activeParks).toMatchObject([{ item: origin, updated }])
+
+  world.env.AFG_JIRA_FIXTURE = JSON.stringify({
+    [jql]: [{ isLast: true, issues: [{ ...shared, fields: { ...shared.fields, updated: edited } }] }],
+  })
+  const { json } = world.run(["observe"])
+  expect(json.jira_backlog.tickets).toMatchObject([{ origin, updated: edited }])
+  expect(json.parked_other).toEqual([])
+
+  const ledger = path.join(world.repo, ".context/compound-engineering/afg/ledger.jsonl")
+  const activePark = activeParks[0]
+  appendFileSync(ledger, JSON.stringify({ ...activePark, updated: null }) + "\n")
+  expect(world.run(["observe"]).json.parked_other).toEqual([])
+  const expired = new Date(Date.now() - 8 * 86_400_000).toISOString()
+  appendFileSync(ledger, JSON.stringify({ ...activePark, updated: edited, at: expired }) + "\n")
+  expect(world.run(["observe"]).json.parked_other).toEqual([])
+})
+
 test("a configured linked worktree can observe and dispatch its Jira ticket", () => {
   const { world, origin, start } = dispatchFixture("", true)
   expect(world.run(["observe"]).json.jira_backlog.tickets).toMatchObject([{ origin }])

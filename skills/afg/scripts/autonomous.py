@@ -2195,11 +2195,18 @@ def cmd_observe(a, repo):
             p["error"] = error
     for i in issues:
         i["author"], i["parked"] = canonical(i["author"]), is_parked(f"issue:{i['number']}", i["updatedAt"])
+    jira_revisions = {t["origin"]: t["updated"] for t in (jira_backlog or {}).get("tickets", []) if "origin" in t}
+    parked_other = [
+        {**r, "waiting": True} if k in waits else r
+        for k, r in park.items()
+        if not k.startswith(("pr:", "issue:"))
+        and (not k.startswith("jira:") or k in jira_revisions and is_parked(k, jira_revisions[k]))
+    ]
     return emit({"repo": repo.name, "default_branch": repo.default, "landing_branch": repo.onto, "tip": repo.tip(), "main": state,
                  "main_failing": failing, "looked": {k: v for k, v in looked_at(repo, rows).items()
                                                     if jira_backlog is None or k not in ("bugs", "backlog")},
                  "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
-                 "parked_other": [{**r, "waiting": True} if k in waits else r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
+                 "parked_other": parked_other,
                  "truncated": len(prs) >= 200 or len(issues) >= 200,
                  **({"jira_backlog": jira_backlog} if jira_backlog is not None else {})})
 
@@ -3282,6 +3289,12 @@ def cmd_park(a, repo):
     updated = None
     if kind in ("pr", "issue"):
         updated = gh_json("api", f"repos/{repo.name}/issues/{number}")["updated_at"]
+    elif kind == "jira":
+        try:
+            _, fields = jira.ticket(a.item)
+            updated = fields["updated"]
+        except (*UNREADABLE, contract.Unsound, jira.Unavailable):
+            return deny("jira-origin-held")
     if updated is not None and a.updated != updated:
         return deny("item-moved", updated=updated)
     began = wait_began(repo, ledger(repo), a.item) if a.until is not None else None
@@ -3736,7 +3749,7 @@ def main():
     p.add_argument("--comment", required=True)
     p = add("park", cmd_park)
     p.add_argument("--item", required=True)
-    p.add_argument("--updated", help="updatedAt of the pr or issue as this run read it")
+    p.add_argument("--updated", help="PR or issue updatedAt, or Jira ticket updated, as this run observed it")
     p.add_argument("--why", required=True)
     p.add_argument("--recommend", required=True)
     p.add_argument("--needs", required=True, choices=["authority", "access", "fact", "later"],
