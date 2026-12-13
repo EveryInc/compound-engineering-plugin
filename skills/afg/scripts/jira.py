@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import contract
-from host_settings import budget_document, create, home, jira_route, jira_settings
+from host_settings import budget_document, create, home, jira_queries, jira_settings
 
 MAX_PAGES = 10
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -56,9 +56,9 @@ def connection(settings):
     return opener, base, token
 
 
-def candidates(settings):
+def candidates(settings, jql):
     opener, base, token = connection(settings)
-    query = {"jql": settings["jql"], "fields": "summary", "maxResults": 50}
+    query = {"jql": jql, "fields": "summary,updated", "maxResults": 50}
     tickets, seen = {}, set()
     for _ in range(MAX_PAGES):
         page = read_json(opener, f"{base}/search/jql?{urlencode(query)}", token)
@@ -74,7 +74,10 @@ def candidates(settings):
                     or not isinstance(key, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*-[0-9]+", key)
                     or not isinstance(title, str) or any(token in value for value in (issue_id, key))):
                 raise Unavailable("Invalid Jira ticket")
-            tickets[issue_id] = {"id": issue_id, "key": key, "title": title.replace(token, "<redacted>")}
+            updated = fields.get("updated")
+            if not isinstance(updated, str) or not re.fullmatch(r"[0-9T:.+Z-]+", updated):
+                raise Unavailable("Invalid Jira ticket revision")
+            tickets[issue_id] = {"id": issue_id, "key": key, "title": title.replace(token, "<redacted>"), "updated": updated}
         if page["isLast"]:
             return list(tickets.values())
         cursor = page.get("nextPageToken")
@@ -85,21 +88,31 @@ def candidates(settings):
     raise Unavailable("Jira search exceeded the page limit. Narrow the JQL filter.")
 
 
-def verification_stamp(settings):
-    source = {k: settings.get(k) for k in ("cloud_id", "api_token", "jql", "projects", "accounts")}
+def verification_stamp(settings, queries):
+    source = {k: settings.get(k) for k in ("cloud_id", "api_token")}
+    source["queries"] = queries
     source["user"] = os.getuid() if hasattr(os, "getuid") else os.getlogin()
     return hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
 
 
-def verified(settings):
+def verified(settings, queries):
     try:
         with open(os.path.join(home(), "jira-verified.json"), encoding="utf-8") as f:
-            return json.load(f) == verification_stamp(settings)
+            return json.load(f) == verification_stamp(settings, queries)
     except (OSError, ValueError):
         return False
 
 
-def ticket(origin, require_queue=False):
+def routed(settings, queries):
+    matches = {}
+    for checkout, query in queries.items():
+        for item in candidates(settings, query):
+            entry = matches.setdefault(item["id"], (item, []))
+            entry[1].append(checkout)
+    return matches
+
+
+def ticket(origin, checkout=None, require_queue=False):
     ref = ORIGIN.fullmatch(origin)
     if ref is None:
         raise Unavailable("Invalid Jira origin")
@@ -108,41 +121,18 @@ def ticket(origin, require_queue=False):
     settings = jira_settings(document)
     if not settings or settings.get("cloud_id", "").lower() != cloud:
         raise Unavailable("The recorded Jira site is not configured")
-    if require_queue and (settings.get("dispatch") != "on" or not verified(settings)):
-        raise Unavailable("Jira dispatch requires a verified source")
-    if require_queue and not any(i["id"] == issue_id for i in candidates(settings)):
-        raise Unavailable("Jira ticket is outside the configured queue")
+    if require_queue:
+        queries = jira_queries(document)
+        if settings.get("dispatch") != "on" or not verified(settings, queries):
+            raise Unavailable("Jira dispatch requires a verified source")
+        if routed(settings, queries).get(issue_id, (None, []))[1] != [checkout]:
+            raise Unavailable("Jira ticket requires exactly one matching checkout")
     opener, base, token = connection(settings)
-    url = f"{base}/issue/{issue_id}"
-    issue = read_json(opener, f"{url}?fields=reporter,status", token)
-    fields = issue.get("fields")
-    key = issue.get("key")
-    if (issue.get("id") != issue_id or not isinstance(fields, dict)
-            or not isinstance(key, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*-[0-9]+", key)):
-        raise Unavailable("Invalid Jira ticket details")
-    accounts = settings.get("accounts", {})
-    people = [(fields.get("reporter") or {}).get("accountId")]
-    start = 0
-    for _ in range(MAX_PAGES):
-        page = read_json(opener, f"{url}/comment?startAt={start}&maxResults=100", token)
-        comments, total = page.get("comments"), page.get("total")
-        if not isinstance(comments, list) or type(total) is not int or page.get("startAt") != start:
-            raise Unavailable("Invalid Jira comment page")
-        people.extend((comment.get("author") or {}).get("accountId") for comment in comments)
-        start += len(comments)
-        if start == total:
-            break
-        if not comments or start > total:
-            raise Unavailable("Incomplete Jira comments")
-    else:
-        raise Unavailable("Jira comments exceeded the page limit")
-    if any(not isinstance(person, str) or person not in accounts for person in people):
-        raise Unavailable("Jira ticket has an unmapped participant")
-    repositories = {
-        os.path.realpath(os.path.expanduser(r["path"]))
-        for r in document.get("repos", [])
-    }
-    return settings, jira_route(settings, key, repositories), {accounts[p].lower() for p in people}
+    issue = read_json(opener, f"{base}/issue/{issue_id}?fields=updated,status", token)
+    updated = (issue.get("fields") or {}).get("updated")
+    if issue.get("id") != issue_id or not isinstance(updated, str) or not re.fullmatch(r"[0-9T:.+Z-]+", updated):
+        raise Unavailable("Invalid Jira ticket revision")
+    return settings, updated
 
 
 def claim_path(origin):
@@ -161,7 +151,7 @@ def claim(origin, checkout, job):
 
 
 def resolution(origin, attempt):
-    settings, _, _ = ticket(origin)
+    settings, _ = ticket(origin)
     rule = settings.get("resolution")
     if not rule:
         return "disabled"
@@ -210,21 +200,23 @@ def observe(document=None, checkout=None):
         settings = jira_settings(document)
         if settings is None:
             return None
-        tickets = candidates(settings)
-        if settings.get("projects"):
-            dispatch = checkout is not None and settings.get("dispatch") == "on" and verified(settings)
-            repos = {os.path.realpath(os.path.expanduser(r["path"])) for r in document.get("repos", [])}
-            for item in tickets:
-                route = jira_route(settings, item["key"], repos)
-                item["route"] = route
-                if dispatch and route.get("path") == checkout:
+        queries = jira_queries(document)
+        tickets = []
+        dispatch = checkout is not None and settings.get("dispatch") == "on" and verified(settings, queries)
+        for item, paths in routed(settings, queries).values():
+            if checkout is not None and checkout not in paths:
+                continue
+            if len(paths) != 1:
+                item["held"] = "multiple-matching-checkouts"
+            else:
+                item["route"] = {"status": "candidate", "path": paths[0]}
+                if dispatch:
                     origin = f"jira:{settings['cloud_id'].lower()}:{item['id']}"
                     if os.path.lexists(claim_path(origin)):
                         item["held"] = "jira-ticket-claimed"
                     else:
                         item["origin"] = origin
-            if checkout is not None:
-                tickets = [item for item in tickets if item["route"].get("path") == checkout]
+            tickets.append(item)
         return {"status": "read-only", "tickets": tickets,
                 **({"resolution_enabled": True} if settings.get("resolution") else {})}
     except (contract.Unsound, Unavailable) as error:

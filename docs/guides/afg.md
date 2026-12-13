@@ -115,30 +115,20 @@ Tokens are read from Claude Code's transcripts on this machine. Where nothing ca
 
 ### Jira Cloud backlog preview
 
-For a private installation, add a `jira` block to the existing host-local `~/.compound-engineering/afg/budget.yaml`. Enter the token directly in that file.
+In the existing private budget file, put the Jira credential and site under `jira`. Put each queue on its checkout's existing `repos` entry.
 
 ```yaml
 jira:
   api_token: "<scoped Jira service-account token>"
-  jql: 'project = TEAM AND status = "Ready"'
   cloud_id: "<Jira Cloud site ID>"
-```
-
-The service account needs permission to read its own identity and search the issues in the queue. AFG shows the matching ticket IDs, keys, and summaries privately. Keep the filter narrow. AFG holds the preview if it cannot read the full result within ten pages. AFG still handles GitHub pull requests and CI. Leave out the `jira` block to use GitHub Issues.
-
-Run `allocate.py jira-preview` from AFG's bundled scripts to check the Jira connection and current budget without taking a grant. With one configured repository, the preview shows its checkout as a candidate. With several repositories, it holds the queue for routing. The preview marks repository policy and historical duplicate checking as unchecked.
-
-To let AFG start Jira jobs, add these optional keys under the same `jira` block. Paths must also appear in the budget's `repos` list. Map Jira account IDs to GitHub logins already trusted by AFG. Jira jobs target private GitHub repositories.
-
-```yaml
-  projects:
-    TEAM: ~/team-app
-  accounts:
-    "jira-account-id": trusted-github-login
   dispatch: on
+repos:
+  - { path: ~/team-app, jql: 'project = TEAM AND status = "Ready"' }
 ```
 
-Run `allocate.py jira-verify` under the account that will run AFG. Repeat verification after changing the token, site, query or mappings. The token also needs permission to read issue details and comments. AFG holds tickets with missing routes or untrusted participants. Once claimed, a ticket stays claimed even if the job stops or the ticket remains open. Review the job ledger before recovering an interrupted claim.
+Run `allocate.py jira-preview` to read the queues and budget without writing state. AFG holds a ticket if more than one configured query matches it. Leave out `dispatch` for preview-only use. Leave out the `jira` block to use GitHub Issues.
+
+Run `allocate.py jira-verify` as the account that will run AFG. Repeat after changing the token, site or checkout queries. For a private GitHub repository, a trusted GitHub user can post an issue comment with the exact line `AFG approve <Jira origin> <updated timestamp>` shown by `observe`. Start the job with that origin and `--jira-approval <numeric GitHub comment ID>`. AFG reads the comment from GitHub again at landing and resolution and checks it against the current Jira revision. Keep ticket details private.
 
 To opt in to resolution, add `resolution` under `jira` with `from`, `to` and `transition` IDs. Choose a Jira workflow transition that the administrator has restricted to the intended source status. The service account needs permission to execute it. AFG checks the current state and transition after verifying landing evidence, then submits one attempt. Review uncertain outcomes in Jira before taking further action.
 

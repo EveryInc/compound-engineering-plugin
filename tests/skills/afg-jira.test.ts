@@ -9,12 +9,12 @@ afterAll(cleanup)
 
 const cloud = "1a11d016-8984-4c3e-b9ab-142dd06acb1b"
 const token = "test-jira-token"
+const updated = "2026-12-13T00:00:00.000+0000"
 const jql = 'project = TEAM AND status = "Ready"'
 
 function setup(pages: unknown[], jira = `jira:
   api_token: ${token}
   cloud_id: ${cloud}
-  jql: '${jql}'
 `) {
   const world = new World(HANDS_OFF)
   world.env.COMPOUND_ENGINEERING_HOME = path.join(world.root, "ce")
@@ -22,7 +22,10 @@ function setup(pages: unknown[], jira = `jira:
   world.env.PYTHONDONTWRITEBYTECODE = "1"
   world.env.AFG_JIRA_FIXTURE = JSON.stringify(pages)
   mkdirSync(path.join(world.root, "ce/afg"), { recursive: true })
-  writeFileSync(path.join(world.root, "ce/afg/budget.yaml"), `budget: 1\n${jira}`)
+  writeFileSync(path.join(world.root, "ce/afg/budget.yaml"), `budget: 1\n${jira}tokens_per_month: 100
+repos:
+  - { path: "${world.repo}", jql: '${jql}' }
+`)
   writeFileSync(path.join(world.root, "sitecustomize.py"), `
 import io
 import json
@@ -57,7 +60,7 @@ class Fake:
             return io.BytesIO(b'{"accountId":"service-account"}')
         if url.path == base + "/issue/100":
             status = state.read_text() if state.exists() else "1"
-            return io.BytesIO(json.dumps({"id":"100","key":"TEAM-4","fields":{"reporter":{"accountId":"jira-reporter"},"status":{"id":status}}}).encode())
+            return io.BytesIO(json.dumps({"id":"100","key":"TEAM-4","fields":{"updated":"${updated}","status":{"id":status}}}).encode())
         if url.path == base + "/issue/100/transitions":
             return io.BytesIO(b'{"transitions":[{"id":"50","isGlobal":false,"isAvailable":true,"to":{"id":"2"}}]}')
         if url.path == base + "/issue/100/comment":
@@ -65,7 +68,7 @@ class Fake:
             return io.BytesIO(json.dumps({"startAt":0,"total":len(people),"comments":[{"author":{"accountId":p}} for p in people]}).encode())
         assert url.path == base + "/search/jql"
         params = urllib.parse.parse_qs(url.query)
-        assert params["jql"] == ['${jql}']
+        assert params["jql"][0].startswith('${jql}')
         page = next(self.pages)
         assert params.get("nextPageToken", [None])[0] == page.pop("expected_cursor", None)
         if "error" in page:
@@ -83,8 +86,8 @@ urllib.request.build_opener = fake_opener
 
 test("normal observation reads Jira pages and still observes GitHub PRs", () => {
   const world = setup([
-    { isLast: false, nextPageToken: "cursor", issues: [{ id: "100", key: "TEAM-4", fields: { summary: "First" } }] },
-    { expected_cursor: "cursor", isLast: true, issues: [{ id: "200", key: "TEAM-5", fields: { summary: token } }] },
+    { isLast: false, nextPageToken: "cursor", issues: [{ id: "100", key: "TEAM-4", fields: { updated, summary: "First" } }] },
+    { expected_cursor: "cursor", isLast: true, issues: [{ id: "200", key: "TEAM-5", fields: { updated, summary: token } }] },
   ])
   const { code, json } = world.run(["observe"])
   expect(code).toBe(0)
@@ -103,7 +106,7 @@ test("normal observation reads Jira pages and still observes GitHub PRs", () => 
 
 test("partial Jira results are withheld on error and GitHub PR observation survives", () => {
   const world = setup([
-    { isLast: false, nextPageToken: "cursor", issues: [{ id: "100", key: "TEAM-4", fields: { summary: "First" } }] },
+    { isLast: false, nextPageToken: "cursor", issues: [{ id: "100", key: "TEAM-4", fields: { updated, summary: "First" } }] },
     { expected_cursor: "cursor", error: 403 },
   ])
   const { json } = world.run(["observe"])
@@ -132,46 +135,40 @@ test("a successful empty Jira queue is distinct from invalid Jira configuration"
   expect(invalid.calls().some(call => call[0] === "issue" && call[1] === "list")).toBe(false)
 })
 
-test.each([false, true])("preview routes a single checkout and holds an ambiguous queue (multiple: %s)", multiple => {
+test("preview reads the repo queue without writing host state", () => {
   const world = setup([{ isLast: true, issues: [] }])
-  const host = path.join(world.root, "ce/afg")
-  appendFileSync(path.join(host, "budget.yaml"), `tokens_per_month: 100
-repos:
-  - { path: "${world.repo}" }
-${multiple ? "  - { path: /other-checkout }\n" : ""}`)
-  const command = path.join(path.dirname(SCRIPT), "allocate.py")
-  const result = spawnSync("python3", [command, "jira-preview"], { cwd: world.repo, env: world.env, encoding: "utf8" })
-  expect(result.status).toBe(0)
-  expect(JSON.parse(result.stdout)).toEqual({
-    tracker: "jira",
-    jira_backlog: { status: "read-only", tickets: [] },
-    route: multiple ? { status: "held", reason: "multiple-configured-repositories" }
-      : { status: "candidate", path: world.git(world.repo, "rev-parse", "--show-toplevel") },
-    duplicate_check: "unchecked",
-    budget: { holds: [], remaining: 80, repo_policy: "unchecked" },
+  const result = spawnSync("python3", [path.join(path.dirname(SCRIPT), "allocate.py"), "jira-preview"], {
+    cwd: world.repo, env: world.env, encoding: "utf8",
   })
-  expect(readdirSync(host)).toEqual(["budget.yaml"])
+  expect(result.status).toBe(0)
+  expect(JSON.parse(result.stdout)).toMatchObject({ tracker: "jira", route: { status: "by-jql" } })
+  expect(readdirSync(path.join(world.root, "ce/afg"))).toEqual(["budget.yaml"])
   expect(world.calls()).toEqual([])
+})
+
+test("a Jira ticket matching two checkout queries is held", () => {
+  const page = { isLast: true, issues: [{ id: "100", key: "TEAM-4", fields: { updated, summary: "Shared" } }] }
+  const world = setup([page, page])
+  appendFileSync(path.join(world.root, "ce/afg/budget.yaml"), `  - { path: /another-repo, jql: '${jql} ORDER BY updated' }\n`)
+  expect(world.run(["observe"]).json.jira_backlog.tickets).toEqual([
+    { id: "100", key: "TEAM-4", title: "Shared", updated, held: "multiple-matching-checkouts" },
+  ])
 })
 
 function dispatchFixture(resolution = "") {
   const world = setup([
-    { isLast: true, issues: [{ id: "100", key: "TEAM-4", fields: { summary: "Private title" } }] },
+    { isLast: true, issues: [{ id: "100", key: "TEAM-4", fields: { updated, summary: "Private title" } }] },
   ])
   world.w.repo_facts = { private: true, allow_squash_merge: true }
   world.save()
-  appendFileSync(path.join(world.root, "ce/afg/budget.yaml"), `  dispatch: on
-  projects:
-    TEAM: "${world.repo}"
-  accounts:
-    jira-reporter: ${ME}
-${resolution}tokens_per_month: 100
-repos:
-  - { path: "${world.repo}" }
-`)
+  const file = path.join(world.root, "ce/afg/budget.yaml")
+  writeFileSync(file, readFileSync(file, "utf8").replace("tokens_per_month", `  dispatch: on
+${resolution}tokens_per_month`))
+  world.w.jira_approval = { user: { login: ME }, body: `AFG approve jira:${cloud}:100 ${updated}` }
+  world.save()
   world.begin()
   const origin = `jira:${cloud}:100`
-  const start = () => world.run(["job", "--token", world.token, "--motion", "bugs", "--origin", origin, "--what", "Private title"])
+  const start = () => world.run(["job", "--token", world.token, "--motion", "bugs", "--origin", origin, "--jira-approval", "42", "--what", "Private title"])
   expect(start().json.reasons).toEqual(["jira-origin-held"])
   const verify = spawnSync("python3", [path.join(path.dirname(SCRIPT), "allocate.py"), "jira-verify"], {
     cwd: world.repo, env: world.env, encoding: "utf8",
@@ -180,23 +177,25 @@ repos:
   return { world, origin, start }
 }
 
-test("dispatch requires verified Jira participants and claims the stable origin once", () => {
+test("dispatch requires trusted GitHub approval and claims the stable origin once", () => {
   const { world, origin, start } = dispatchFixture()
   expect(world.run(["observe"]).json.jira_backlog.tickets[0].origin).toBe(origin)
-  world.env.AFG_JIRA_COMMENTERS = JSON.stringify(["unmapped"])
+  world.w.jira_approval.user.login = "untrusted"
+  world.save()
   expect(start().json.reasons).toEqual(["jira-origin-held"])
-  delete world.env.AFG_JIRA_COMMENTERS
+  world.w.jira_approval.user.login = ME
+  world.save()
   expect(start().json).toMatchObject({ job: expect.any(String), origin_trusted: true })
   expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
 })
 
-test("editing mappings invalidates verification before dispatch", () => {
+test("editing JQL invalidates verification before dispatch", () => {
   const { world, start } = dispatchFixture()
   const file = path.join(world.root, "ce/afg/budget.yaml")
   const { json } = world.run(["observe"])
   expect(json.jira_backlog.tickets[0].origin).toBeDefined()
   const config = readFileSync(file, "utf8")
-  writeFileSync(file, config.replace("  accounts:\n", "  accounts:\n    another-account: another-login\n"))
+  writeFileSync(file, config.replace(jql, jql + " ORDER BY updated"))
   expect(world.run(["observe"]).json.jira_backlog.tickets[0].origin).toBeUndefined()
   expect(start().json.reasons).toEqual(["jira-origin-held"])
 })
@@ -215,9 +214,11 @@ test.each(["disabled", "resolved", "review-previous-attempt"])("Jira resolution 
   const append = (row: object) => appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), ...row }) + "\n")
   append({ event: "adopt", job, head, sha: head })
   append({ event: "land", head, sha: head, merge_sha: head })
-  world.env.AFG_JIRA_COMMENTERS = JSON.stringify(["untrusted-after-dispatch"])
+  world.w.jira_approval.user.login = "untrusted"
+  world.save()
   expect(resolve().reasons).toEqual(["jira-origin-held"])
-  delete world.env.AFG_JIRA_COMMENTERS
+  world.w.jira_approval.user.login = ME
+  world.save()
   if (expected === "review-previous-attempt") world.env.AFG_JIRA_TIMEOUT = "1"
   expect(resolve().jira_resolution).toBe(expected)
   delete world.env.AFG_JIRA_TIMEOUT

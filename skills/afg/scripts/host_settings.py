@@ -24,7 +24,7 @@ def jira_settings(document):
     if "jira" not in document:
         return None
     jira = document["jira"]
-    if not isinstance(jira, dict) or set(jira) - {"api_token", "jql", "cloud_id", "projects", "accounts", "dispatch", "resolution"}:
+    if not isinstance(jira, dict) or set(jira) - {"api_token", "cloud_id", "dispatch", "resolution"}:
         raise contract.Unsound("Unknown or invalid Jira settings")
     if jira.get("dispatch", "off") not in ("on", "off"):
         raise contract.Unsound("jira.dispatch must be on or off")
@@ -34,7 +34,7 @@ def jira_settings(document):
             or any(not isinstance(v, str) or not re.fullmatch(r"[0-9]+", v) for v in resolution.values())
             or resolution["from"] == resolution["to"]):
         raise contract.Unsound("jira.resolution requires distinct from and to status IDs and a transition ID")
-    for key in ("api_token", "jql", "cloud_id"):
+    for key in ("api_token", "cloud_id"):
         if key == "cloud_id" and key not in jira:
             continue
         value = jira.get(key)
@@ -42,23 +42,19 @@ def jira_settings(document):
             raise contract.Unsound(f"jira.{key} must be non-empty text")
     if re.search(r"\s", jira["api_token"]):
         raise contract.Unsound("jira.api_token must contain no whitespace")
-    for key, name in (("projects", r"[A-Z][A-Z0-9_]*"), ("accounts", r"[^\s]+")):
-        mapping = jira.get(key, {})
-        if not isinstance(mapping, dict) or any(
-                not re.fullmatch(name, k) or not isinstance(v, str) or not v.strip()
-                for k, v in mapping.items()):
-            raise contract.Unsound(f"jira.{key} must map identifiers to non-empty text")
     return jira
 
 
-def jira_route(settings, issue_key, repositories):
-    target = settings.get("projects", {}).get(issue_key.rsplit("-", 1)[0])
-    if target is None:
-        return {"status": "held", "reason": "project-unmapped"}
-    path = os.path.realpath(os.path.expanduser(target))
-    if path not in repositories:
-        return {"status": "held", "reason": "checkout-not-configured"}
-    return {"status": "candidate", "path": path}
+def jira_queries(document):
+    queries = {}
+    for repo in document.get("repos", []):
+        if "jql" in repo:
+            path = os.path.realpath(os.path.expanduser(repo["path"]))
+            query = repo["jql"]
+            if path in queries or not isinstance(query, str) or not query.strip():
+                raise contract.Unsound("Each Jira checkout needs one non-empty JQL query")
+            queries[path] = query
+    return queries
 
 
 def create(path, value):

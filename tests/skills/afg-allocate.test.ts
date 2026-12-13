@@ -51,7 +51,6 @@ describe("budget", () => {
   test("accepts private Jira settings without exposing them in check or status", () => {
     const { go } = setup(w => PLAIN(w, `jira:
   api_token: sentinel-jira-token
-  jql: 'project = TEAM AND status = "Ready"'
   cloud_id: example-site
 `))
     const check = go("check")

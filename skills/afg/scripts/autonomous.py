@@ -1570,12 +1570,12 @@ def people_on(repo, kind, number):
     return {canonical(p or {}) for p in people}
 
 
-def origin_trusted(repo, policy, origin):
+def origin_trusted(repo, policy, origin, approval=None):
     if origin in ("internal", "external"):
         return origin == "internal"
     kind, _, number = origin.partition(":")
     if kind == "jira":
-        return jira_origin_trusted(repo, policy, origin)
+        return jira_origin_trusted(repo, policy, origin, approval)
     if kind == "idea":
         # The run's own found work. `job` refuses one that was never parked.
         return True
@@ -1584,13 +1584,17 @@ def origin_trusted(repo, policy, origin):
     return people_on(repo, kind, number) <= set(policy["autonomous_trusted_authors"]) | {repo.login}
 
 
-def jira_origin_trusted(repo, policy, origin, require_queue=False):
+def jira_origin_trusted(repo, policy, origin, approval, require_queue=False):
     try:
         if repo.upstream or gh_json("api", f"repos/{repo.name}").get("private") is not True:
             return False
-        _, route, participants = jira.ticket(origin, require_queue)
-        return (route["status"] == "candidate" and route["path"] == repo.main
-                and participants <= set(policy["autonomous_trusted_authors"]) | {repo.login})
+        if not isinstance(approval, int) or approval <= 0:
+            return False
+        _, updated = jira.ticket(origin, repo.main, require_queue)
+        comment = gh_json("api", f"repos/{repo.name}/issues/comments/{approval}")
+        author = canonical(comment.get("user") or {})
+        return (comment.get("body", "").strip() == f"AFG approve {origin} {updated}"
+                and author in set(policy["autonomous_trusted_authors"]) | {repo.login})
     except (*UNREADABLE, contract.Unsound, jira.Unavailable):
         return False
 
@@ -1598,7 +1602,7 @@ def jira_origin_trusted(repo, policy, origin, require_queue=False):
 def work_trusted(repo, policy, rows, number):
     """Asked again at landing: every job behind this PR, and everyone who has since spoken on either."""
     jobs = [job_of(rows, r["job"]) for r in adopted(rows, number)]
-    return all(j and j.get("origin_trusted") and origin_trusted(repo, policy, j["origin"]) for j in jobs) \
+    return all(j and j.get("origin_trusted") and origin_trusted(repo, policy, j["origin"], j.get("jira_approval")) for j in jobs) \
         and origin_trusted(repo, policy, f"pr:{number}")
 
 
@@ -2357,7 +2361,7 @@ def start_job(a, repo):
         return ["decision-missing"], {"form": DECISION_FORM}
     origin = a.origin or "internal"
     jira_origin = origin.startswith("jira:")
-    trusted = jira_origin_trusted(repo, policy, origin, require_queue=True) if jira_origin else origin_trusted(repo, policy, origin)
+    trusted = jira_origin_trusted(repo, policy, origin, a.jira_approval, require_queue=True) if jira_origin else origin_trusted(repo, policy, origin)
     if jira_origin and not trusted:
         return ["jira-origin-held"], {}
     state, _, _ = checks_at(repo, repo.tip())
@@ -2390,6 +2394,7 @@ def start_job(a, repo):
                 return ["jira-claim-unavailable"], {}
         append(repo, "job", job=job, motion=a.motion, origin=origin, origin_trusted=trusted,
                red_tip=repo.tip() if a.motion == "main-red" else None, what=origin if jira_origin else a.what,
+               **({"jira_approval": a.jira_approval} if jira_origin else {}),
                opens_pr=a.opens_pr, **({"kind": a.kind} if a.kind else {}), **({"decision": a.decision} if a.decision else {}),
                **({"gap": a.gap} if a.gap else {}))
     return [], {"job": job, "motion": a.motion, "origin_trusted": trusted}
@@ -3107,7 +3112,7 @@ def cmd_jira_resolve(a, repo):
                    and git("merge-base", "--is-ancestor", r["merge_sha"], tip, check=False).returncode == 0
                    for r in rows):
             return deny("jira-landing-unverified")
-        if not jira_origin_trusted(repo, policy, origin):
+        if not jira_origin_trusted(repo, policy, origin, job.get("jira_approval")):
             return deny("jira-origin-held")
 
         def record_attempt():
@@ -3156,7 +3161,7 @@ def direct_gate(a, repo, policy, rows):
         reasons.append("job-already-used")
     if {r["job"] for r in rows if r["event"] == "adopt" and r.get("sha") == head} != {a.job}:
         reasons.append("commit-already-used")
-    if not job.get("origin_trusted") or not origin_trusted(repo, policy, job["origin"]):
+    if not job.get("origin_trusted") or not origin_trusted(repo, policy, job["origin"], job.get("jira_approval")):
         reasons.append("origin-not-trusted")
     if level_for(policy, job["motion"], repo.login, landed_count(repo, rows, job["motion"])) != "merge":
         reasons.append("level-below-merge")
@@ -3663,6 +3668,7 @@ def main():
     p = add("job", cmd_job)
     p.add_argument("--motion", required=True, choices=MOTIONS + ["tend"])
     p.add_argument("--origin")
+    p.add_argument("--jira-approval", type=int, help="GitHub issue comment ID approving the Jira revision")
     p.add_argument("--kind", help="the kind of work the contract lists; required where compound.yaml holds a welcome: block")
     p.add_argument("--what", required=True)
     p.add_argument("--decision", help=f"what the result changes, as one sentence: \"{DECISION_FORM}\"; required for climb and create")

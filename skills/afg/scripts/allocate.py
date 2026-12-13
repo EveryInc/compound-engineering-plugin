@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
 import jira  # noqa: E402
-from host_settings import budget_document, create, home, jira_route, jira_settings  # noqa: E402
+from host_settings import budget_document, create, home, jira_queries, jira_settings  # noqa: E402
 import usage  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "autonomous.py")
@@ -96,7 +96,7 @@ def budget(document=None):
     if not isinstance(c.get("repos"), list) or not c["repos"]:
         raise contract.Unsound("repos lists at least one repository")
     for r in c["repos"]:
-        if not isinstance(r, dict) or set(r) - {"path", "share", "work"} or not isinstance(r.get("path"), str):
+        if not isinstance(r, dict) or set(r) - {"path", "share", "work", "jql"} or not isinstance(r.get("path"), str):
             raise contract.Unsound("a repository is { path: ..., share: ..%, work: everything or [kinds] }")
         work = r.get("work", "everything")
         if work != "everything" and not (isinstance(work, list) and work and all(isinstance(k, str) for k in work)):
@@ -112,6 +112,7 @@ def cmd_check(a):
     document = budget_document()
     settings = budget(document)
     jira_settings(document)
+    jira_queries(document)
     return emit({"sound": True, **settings})
 
 
@@ -279,15 +280,7 @@ def cmd_jira_preview(a):
     if remaining is not None and remaining <= 0:
         holds.append("budget-spent")
 
-    if backlog["status"] == "read-only" and document["jira"].get("projects"):
-        route = {"status": "by-project"}
-    elif len(b["repos"]) == 1:
-        try:
-            route = {"status": "candidate", "path": main_checkout(b["repos"][0]["path"])}
-        except (OSError, IndexError, subprocess.SubprocessError):
-            route = {"status": "held", "reason": "checkout-unavailable"}
-    else:
-        route = {"status": "held", "reason": "multiple-configured-repositories"}
+    route = {"status": "by-jql"}
     return emit({"tracker": "jira", "jira_backlog": backlog, "route": route, "duplicate_check": "unchecked",
                  "budget": {"holds": holds, "remaining": remaining, "repo_policy": "unchecked"}})
 
@@ -299,10 +292,13 @@ def cmd_jira_verify(a):
     if settings is None:
         return emit({"verified": False, "why": "jira-not-configured"}, 1)
     try:
-        jira.candidates(settings)
+        queries = jira_queries(document)
+        if not queries:
+            return emit({"verified": False, "why": "no-repo-jql"}, 1)
+        jira.routed(settings, queries)
     except jira.Unavailable as error:
         return emit({"verified": False, "why": str(error)}, 1)
-    store(os.path.join(home(), "jira-verified.json"), jira.verification_stamp(settings))
+    store(os.path.join(home(), "jira-verified.json"), jira.verification_stamp(settings, queries))
     return emit({"verified": True})
 
 
