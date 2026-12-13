@@ -113,6 +113,19 @@ Tokens are read from Claude Code's transcripts on this machine. Where nothing ca
 
 ---
 
+### Jira Cloud backlog preview
+
+For a private installation, add a `jira` block to the existing host-local `~/.compound-engineering/afg/budget.yaml`. Enter the token directly in that file.
+
+```yaml
+jira:
+  api_token: "<scoped Jira service-account token>"
+  jql: 'project = TEAM AND status = "Ready"'
+  cloud_id: "<Jira Cloud site ID>"
+```
+
+The service account needs permission to read its own identity and search the issues in the queue. AFG shows the matching ticket IDs, keys, and summaries privately for review. Keep the filter narrow. AFG holds the preview if it cannot read the full result within ten pages. Jira tickets are for operator review at this stage. AFG still handles GitHub pull requests and CI. Leave out the `jira` block to use GitHub Issues.
+
 ## Motions
 
 | Motion | Work | Today |

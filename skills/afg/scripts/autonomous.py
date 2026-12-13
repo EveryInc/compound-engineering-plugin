@@ -50,6 +50,7 @@ except ImportError:
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import contract  # noqa: E402  the files beside this one
+import jira  # noqa: E402
 import page  # noqa: E402
 import upstream  # noqa: E402
 import usage  # noqa: E402
@@ -2144,8 +2145,10 @@ def cmd_observe(a, repo):
     state, failing, _ = checks_at(repo, repo.tip())
     prs = gh_json("pr", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
                   "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels")
-    issues = gh_json("issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
-                     "number,title,author,updatedAt,labels")
+    jira_backlog = jira.observe()
+    issues = [] if jira_backlog is not None else gh_json(
+        "issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
+        "number,title,author,updatedAt,labels")
     park, waits = parked(rows), waiting(repo, rows, state)
 
     def is_parked(item, updated):
@@ -2175,7 +2178,8 @@ def cmd_observe(a, repo):
     return emit({"repo": repo.name, "default_branch": repo.default, "landing_branch": repo.onto, "tip": repo.tip(), "main": state,
                  "main_failing": failing, "looked": looked_at(repo, rows), "prs": prs, "issues": issues, "unfinished_jobs": unfinished(rows),
                  "parked_other": [{**r, "waiting": True} if k in waits else r for k, r in park.items() if not k.startswith(("pr:", "issue:"))],
-                 "truncated": len(prs) >= 200 or len(issues) >= 200})
+                 "truncated": len(prs) >= 200 or len(issues) >= 200,
+                 **({"jira_backlog": jira_backlog} if jira_backlog is not None else {})})
 
 
 def handling(repo, policy, rows, p):
