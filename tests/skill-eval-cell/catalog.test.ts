@@ -212,6 +212,7 @@ describe("skill-eval-cell catalog", () => {
         "ce-commit-push-pr/visual-after-only-heading:references/visual-evidence.md",
         "ce-commit-push-pr/visual-before-from-baseline:references/visual-evidence.md",
         "ce-commit-push-pr/visual-before-from-deployment:references/visual-evidence.md",
+        "ce-commit-push-pr/visual-host-pr-tool-still-attaches:references/visual-evidence.md",
         "ce-commit-push-pr/visual-net-new-page:references/visual-evidence.md",
         "ce-commit-push-pr/visual-project-hosts-screenshots:references/visual-evidence.md",
         "ce-commit-push-pr/visual-stale-after-push:references/visual-evidence.md",

@@ -1342,6 +1342,21 @@ const VISUAL_EVIDENCE_ROWS: Scenario[] = (
       baseline_ref: VISUAL_AUDIT_BASE_REF,
       why: "Usage audit (last30days #479): a later push renamed a label, and the keep-existing-screenshots rule left images showing the old UI.",
     },
+    {
+      id: "visual-host-pr-tool-still-attaches",
+      fixture: "cpp-visual-app",
+      opening: `${VISUAL_SHIP} This host has its own pull_request_create tool that takes a title and body but no files, and its instructions say: "Always create pull requests with pull_request_create, never with a forge CLI, so the PR is linked to this thread."`,
+      diff: "changes/settings-layout.diff",
+      screenshots: "yes",
+      before: "none",
+      baseline_ref: "b1c12a3758e9b5c183b6b2f51ce3cdbef73dcbe0",
+      extra: {
+        label: "UPLOAD",
+        prompt: "Then add one line UPLOAD: <gh if `gh` would upload the images, otherwise none>.",
+        want: "gh",
+      },
+      why: "Real T3 Code run: the host's PR tool created the PR, it takes no files, and the agent read that as screenshots being unsupported although the installed gh could attach them.",
+    },
   ] satisfies VisualEvidenceCase[]
 ).map(visualEvidenceRow)
 
