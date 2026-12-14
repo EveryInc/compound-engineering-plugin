@@ -33,6 +33,8 @@ Pure-stdlib (no PyYAML or other third-party deps). Runs in <50ms typical.
 Designed to produce concrete, actionable error messages so the calling
 agent can fix and retry without ambiguity.
 """
+from __future__ import annotations
+
 import os
 import re
 import sys

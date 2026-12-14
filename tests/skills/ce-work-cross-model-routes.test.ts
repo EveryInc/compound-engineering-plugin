@@ -954,7 +954,8 @@ describe("ce-work antigravity route", () => {
     expect(args).not.toContain("--file")
     expect(args).not.toContain("exec")
     // A refused model opens no session record, and the check leaves no ~/.acpx behind.
-    expect(readdirSync(realHome)).toEqual([])
+    // Only .acpx is asserted: macOS system Python writes ~/Library/Caches under any HOME.
+    expect(existsSync(path.join(realHome, ".acpx"))).toBe(false)
 
     // An offered model: acpx records the session under $HOME/.acpx. The check
     // deletes only its own record and keeps a pre-existing directory.
