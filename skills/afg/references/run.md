@@ -63,6 +63,8 @@ Read `references/landing.md`. It covers `gate`, `test`, `review`, `rule`, `guard
 
 After a Jira job lands, use `jira-resolve --job <job> --token <token>` when `jira_backlog.resolution_enabled` is true. Report a held or uncertain transition privately to the operator.
 
+End a Jira job with `job-end --no-work` to release its claim once you verify its worker has stopped and produced no commit or PR. Keep the claim if the outcome is uncertain.
+
 ## Park
 
 Before parking a question, check `decisions`. One whose situation matches settles it: act on it within the item's level and cite its id. A near match is a recommendation, not an answer.

@@ -216,6 +216,21 @@ test("dispatch requires trusted GitHub approval and claims the stable origin onc
   expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
 })
 
+test("a confirmed no-work Jira job releases only its own claim", () => {
+  const { world, origin, start } = dispatchFixture()
+  const { job } = start().json
+  const end = (...flags: string[]) => world.run(["job-end", "--token", world.token, "--job", job,
+    "--why", "Worker stopped", ...flags]).json
+
+  expect(end()).toEqual({ ended: job })
+  expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
+  expect(end("--no-work")).toEqual({ ended: job })
+  expect(world.run(["observe"]).json.jira_backlog.tickets).toMatchObject([{ origin }])
+  expect(start().json.job).toEqual(expect.any(String))
+  expect(end("--no-work")).toEqual({ ended: job })
+  expect(start().json.reasons).toEqual(["jira-ticket-claimed"])
+})
+
 test("observation skips a Jira ticket only while its park still applies", () => {
   const { world, origin } = dispatchFixture()
   const park = (revision: string) => world.run(["park", "--token", world.token, "--item", origin,

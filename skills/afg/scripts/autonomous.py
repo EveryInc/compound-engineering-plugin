@@ -2452,7 +2452,20 @@ def cmd_job_end(a, repo):
     """A job that will produce no PR stops counting toward the open PR cap."""
     with locked(repo):
         require_lease(repo, a.token)
-        append(repo, "job-end", job=a.job, why=a.why)
+        rows = ledger(repo)
+        job = job_of(rows, a.job)
+        origin = (job or {}).get("origin", "")
+        if a.no_work:
+            if not jira.ORIGIN.fullmatch(origin):
+                return deny("jira-origin-required")
+            if any(r["event"] == "adopt" and r["job"] == a.job for r in rows):
+                return deny("job-already-used")
+        append(repo, "job-end", job=a.job, why=a.why, **({"no_work": True} if a.no_work else {}))
+        if a.no_work:
+            try:
+                jira.release_claim(origin, repo.main, a.job)
+            except (OSError, ValueError, jira.Unavailable):
+                return deny("jira-claim-unavailable")
     return emit({"ended": a.job})
 
 
@@ -2539,6 +2552,8 @@ def cmd_adopt(a, repo):
         job = job_of(rows, a.job)
         if not job:
             return deny("job-missing")
+        if any(r["event"] == "job-end" and r["job"] == a.job and r.get("no_work") for r in rows):
+            return deny("job-ended")
         mine = [r for r in rows if r["event"] == "adopt" and r["job"] == a.job]
         callees = CALLEES.get(job["motion"], ["lfg"])
         named = {f"compound-engineering:{c}": c for c in callees}
@@ -3704,6 +3719,7 @@ def main():
     p = add("job-end", cmd_job_end)
     p.add_argument("--job", required=True)
     p.add_argument("--why", required=True)
+    p.add_argument("--no-work", action="store_true", help="release a Jira claim after verifying the job produced no commit or PR")
     add("worker", cmd_worker).add_argument("--what", required=True)
     add("worker-end", cmd_worker_end).add_argument("--worker", required=True)
     p = add("test", cmd_test, dry=True)

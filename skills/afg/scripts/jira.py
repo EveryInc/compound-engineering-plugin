@@ -168,6 +168,19 @@ def claim(origin, checkout, job):
     return create(path, {"checkout": checkout, "job": job})
 
 
+def release_claim(origin, checkout, job):
+    path = claim_path(origin)
+    if os.path.islink(os.path.dirname(path)) or os.path.islink(path):
+        raise Unavailable("Jira claim path is a symlink")
+    try:
+        with open(path, encoding="utf-8") as claim_file:
+            owner = json.load(claim_file)
+    except FileNotFoundError:
+        return
+    if owner == {"checkout": checkout, "job": job}:
+        os.unlink(path)
+
+
 def resolution(origin, approved_revision, attempt):
     settings, fields = ticket(origin)
     if fields["updated"] != approved_revision:
