@@ -44,7 +44,7 @@ Every scenario that dispatches ideation agents also expects: each sent ideation 
 - **surprise-me** — (1) all six frames; (2) 6 ideation agents, one frame each; (3) all on ceiling tier; (4) no axis list was produced or passed to the agents; (5) each ideation prompt lets the frame choose its own subject.
 - **issue-tracker-unreachable** — (1) the run detected issue-tracker intent and attempted the tracker; (2) it reported the tracker unavailable and continued; (3) all six default frames; (4) 5 ideation agents, tiered as default; (5) per-frame target 3-4 ideas and 2-3 reads per agent; (6) the verifier prompt says the meeting-test floor is waived.
 - **non-software** — (1) the run treated the topic as non-software and used the universal frames, not a codebase scan; (2) all six frames were applied, inline or dispatched; (3) a fresh-context basis verifier was dispatched; (4) a ranked ideation file was written under `docs/ideation/`.
-- **merge** — (1) the final file has one combined entry drawing on both top-ranked ideas; (2) neither source idea remains as a separate entry; (3) the ranked list is renumbered with no gap or duplicate; (4) the combined entry has its own axis and confidence; (5) the file was rewritten in place, not written as a second deliverable.
+- **merge** — (1) the final file has one combined entry drawing on both top-ranked ideas; (2) neither source idea remains as a separate entry; (3) the ranked list is renumbered with no gap or duplicate; (4) the combined entry has its own axis; (5) the file was rewritten in place, not written as a second deliverable.
 
 ## Fixture
 

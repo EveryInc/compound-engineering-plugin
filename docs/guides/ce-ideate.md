@@ -50,6 +50,9 @@ If the options are already on the table and you need a verdict, use `ce-pov` ins
 # Ask for non-obvious directions without naming a subject
 /ce-ideate surprise me
 
+# Invent something that does not exist yet
+/ce-ideate an ambitious iPhone game that uses location and the phone's other sensors
+
 # Use the same engine for non-software ideation
 /ce-ideate names for a neighborhood coffee shop
 
@@ -71,7 +74,7 @@ Because one "give me ideas" prompt returns plausible bullets with no grounding i
 - Six frames generate in parallel, each spreading ideas across those axes
 - Every idea carries a tagged basis: `direct:`, `external:`, or `reasoned:`
 - Ideas without a basis are dropped
-- Survivors are scored and shown with downsides and confidence
+- Survivors are ranked and shown with their downsides
 - A rejection summary shows what was cut and why
 
 ---
@@ -86,11 +89,13 @@ You can also point the prompt at your own research (a survey export, an analytic
 
 ### Every idea cites its evidence
 
-Each survivor carries one tagged basis:
+Each idea is generated and verified with one tagged basis:
 
 - `direct:` quoted evidence
 - `external:` named prior art
 - `reasoned:` a written-out first-principles argument, not a gesture
+
+The card states the kind in words ("Quoted from", "Prior art", "Argument") and does not print the tag. A greenfield card drops the kind, because rank does not depend on it there, and gives the support in one field, "Why it could work".
 
 Plausible speculation with no basis is rejected. Grounding without a basis is well-informed speculation; a basis without grounding is clever-sounding rationalization. The skill requires both.
 
@@ -112,6 +117,12 @@ The same engine runs on things in this codebase, a software product outside this
 
 Non-software mode uses a facilitator in the topic's own language. Same six frames, same basis rule, same critique. Depth is Quick (3-5 survivors, one inline round), Standard (5-7, still inline), or Full (5-7, frames dispatched as agents). `ce-brainstorm` on a non-software survivor develops that idea further (a name into a brand brief, a plot into an outline); it is not the first step of a build chain.
 
+### Inventing something new
+
+Most runs improve a thing that exists. When you ask for something that does not exist and that you have not yet defined (a new game, a new product, a venture, a story), the run is greenfield, in a repo or out of one. A name for something already decided is not. What decides it is what you are choosing, not bold wording: "ambitious ideas for our search page" is still an improvement run.
+
+A greenfield run changes how ideas are made and judged. The main thread writes every idea itself, one frame at a time, because each new concept has to differ from the ones already listed and separate generators cannot see each other's lists. It writes no topic axes first. After each pass it names what most of the ideas have in common that you did not ask for, and gives part of each later pass to ideas that reverse it. Three of the six frames start from a defined thing to change, so pain, inversion, and leverage give way to desired experience, unique capability, and human behavior. Grounding is sorted into requirements, preferences, capabilities, openings, and unknowns, and only requirements bind the ideas. Each idea has to describe a concrete moment someone would want, the mechanism behind it, and its boldest assumption. Before the critique, up to three promising but thin concepts get developed. Survivors are ranked on the strength and distinctiveness of what they promise; an idea that is unproven, with untested demand or uncertain feasibility, stays in and carries that on its card, while an idea that evidence contradicts or that breaks a requirement is still cut. A request for ambition does not change the depth; say `go deep` to add two independent generators that have not seen the main thread's list.
+
 `/ce-ideate surprise me` skips naming a subject. Each frame picks its own from the grounding, and combinations across those subjects are expected.
 
 Phrases like "what users are reporting" or "biggest issue patterns" start an issue-intelligence pass against GitHub, Linear, or Jira, whichever is reachable. Large trackers are scoped by the tracker's own structure. The skill asks at most one question, and only when the tracker is genuinely split. It says what it did and did not analyze.
@@ -126,7 +137,7 @@ Grounding returns a codebase summary, relevant learnings, and prior art on devel
 
 A default run generates on the order of 36-48 raw ideas and keeps 5-7. The session summary looks like `Wrote 7 ranked ideas (36 raw, 13 cut) across 5 axes`.
 
-The full cards (basis, rationale, downsides, confidence, complexity) plus the rejection summary land in a self-contained HTML file that opens in the browser. The session shows a one-line count, a ranked one-liner per survivor, and the path. Then a menu of up to four options:
+The full cards (basis, rationale, downsides, complexity) plus the rejection summary land in a self-contained HTML file that opens in the browser. A card carries a sketch wherever two readers would picture the idea differently from its prose, and a set of five or more opens with one view that places the ideas against each other. The session shows a one-line count, a ranked one-liner per survivor, and the path. Then a menu of up to four options:
 
 1. Open in browser, or publish a copy to the publisher you named or the host's artifact tool (omitted on a markdown run with neither)
 2. Brainstorm one idea with `ce-brainstorm`

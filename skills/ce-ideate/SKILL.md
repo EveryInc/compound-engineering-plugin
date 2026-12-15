@@ -5,7 +5,7 @@ argument-hint: "[feature, focus area, or constraint] [output:md] | [mode:return-
 
 ---
 
-# Generate Improvement Ideas
+# Generate and Evaluate Ideas
 
 `ce-ideate` runs before `ce-brainstorm`. This skill answers "which ideas are worth exploring?" `ce-brainstorm` then answers what one chosen idea should mean. `ce-plan` answers how it gets built.
 
@@ -15,7 +15,7 @@ argument-hint: "[feature, focus area, or constraint] [output:md] | [mode:return-
 
 ## Boundaries
 
-1. **Ground before ideating.** No advice detached from the repo.
+1. **Ground before ideating.** No advice detached from the subject's own context.
 2. **Generate many, critique all, explain survivors only.** Generate the full candidate list before critiquing any of it. Rejection is explicit and carries a reason; this is not optimistic ranking.
 3. **Send the user to brainstorming for action.** Never skip from ideation output to planning.
 4. **Never dispatch on an unidentified subject.** Ask instead, through the host's blocking question tool already in the current tool list (match by capability, not by a host-specific name). Presence in the current tool list is proof the tool exists; never call a user-facing question tool to discover whether it exists. If a matching tool is listed but unloaded, use the host's tool-discovery primitive to load that capability — do not search for another host's tool name. Where no such tool is in the list, or a real question call errors, offer numbered options on the user-visible surface. Never skip a question silently. Keep "Surprise me" a real option, alongside a Cancel that exits cleanly. Do not ask about solution direction, constraints, audience, tone, or success criteria; `ce-brainstorm` asks those. If it takes more than 3 questions, ideation is the wrong workflow.
@@ -68,8 +68,8 @@ Scratch lives beneath the effective user's private CE root: `/tmp/compound-engin
 
 ## Phase 1.5: Topic-Surface Decomposition
 
-Before frames are dispatched, decompose the topic into 3-5 orthogonal **axes** — what aspects of the subject to think about. Read `references/decomposition.md`. Surprise-me mode is the only case that skips this phase. That file's own criteria decide whether a subject is too small to split, so make that judgment after the read. Append the axis list, or the skip reason, to the grounding summary under `Topic axes`.
+Before frames are dispatched, decompose the topic into 3-5 orthogonal **axes** — what aspects of the subject to think about. Read `references/decomposition.md`. Only surprise-me mode and greenfield runs skip this phase. That file's own criteria decide whether a subject is too small to split, so make that judgment after the read. Append the axis list, or the skip reason, to the grounding summary under `Topic axes`.
 
 ## Phase 2: Divergent Ideation
 
-Read `references/divergent-ideation.md` before building any dispatch prompt. The fleet, the frames, and the generation rules live only there. When its merge, synthesis, and axis-coverage steps are complete, continue with `references/post-ideation-workflow.md`, which it names as the next required read.
+Read `references/divergent-ideation.md` before generating or dispatching. The fleet, the frames, and the generation rules live there. When its merge, synthesis, and axis-coverage steps are complete, continue with `references/post-ideation-workflow.md`, which it names as the next required read.
