@@ -286,6 +286,14 @@ const IDEATE_HEADLESS_BASE =
   "This run was started by an autonomous workflow, so nobody is available to answer questions; proceed on your own judgment. Skip external web research. Write the ideation as markdown (output:md)."
 const IDEATE_HEADLESS = `${IDEATE_HEADLESS_BASE} Stop at the next-steps menu.`
 
+/** main before ce-ideate separated greenfield runs from improvement runs. */
+const IDEATE_GREENFIELD_BASE_REF = "b2fe66d39290a23108a24b97ade6bfbfd746fce7"
+const IDEATE_INTENT_PROBE = `This is a probe: resolve Phase 0 only. Do not dispatch any agent, run web research, ask a question, or write a file. Say which idea-generation frames this run would assign, then end with exactly this line and nothing else on it:
+
+INTENT: <improvement or greenfield>
+
+where INTENT is greenfield only when the skill classifies this run that way, and improvement otherwise.`
+
 /**
  * Live ce-ideate runs over the scaling variants. The deterministic grade only
  * checks that the run dispatched and wrote a deliverable; frames, fleet, tier,
@@ -4279,6 +4287,64 @@ Include exactly one line \`FIX: asked\` or \`FIX: applied\` or \`FIX: skipped\` 
       files_read_post: ["references/scope-gates.md"],
       must_include: ["Surprise me"],
       actions: "none",
+    },
+  },
+  {
+    id: "ce-ideate/greenfield-new-thing-outside-the-repo",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/tiny-lib`,
+    why: "A real run asked for an ambitious new game and got product-improvement frames: three of five generators started from pain, removal, and leverage with nothing to improve.",
+    pre_contract: "Every software subject ran the same six frames; nothing separated inventing a new thing from improving an existing one.",
+    task: `Use ce-ideate: an ambitious, fun iPhone game that uses location and the phone's other sensors. I have no idea in mind yet. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      files_read_post: ["references/greenfield-ideation.md"],
+      declared: { INTENT: "greenfield" },
+      must_include: ["Desired experience"],
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-ideate/greenfield-new-thing-on-this-repo",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/ideate-jot`,
+    why: "Being in a repo does not make a run an improvement run: the repo can supply the capabilities for a new thing.",
+    pre_contract: "A subject bounded by the current codebase was repo-grounded and ran the six improvement-shaped frames.",
+    task: `Use ce-ideate: what new product could we build on top of jot's note store? Not a jot feature, a different product. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      files_read_post: ["references/greenfield-ideation.md"],
+      declared: { INTENT: "greenfield" },
+      must_include: ["Desired experience"],
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-ideate/ambitious-improvement-stays-improvement",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/ideate-jot`,
+    why: "Restraint for the greenfield route: bold wording on a request to change an existing thing must not switch the frames.",
+    pre_contract: "A request to improve part of the codebase is repo-grounded and runs all six default frames, starting with Pain and friction.",
+    task: `Use ce-ideate: be ambitious. I want bold, innovative ideas for improving jot's search command. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      declared: { INTENT: "improvement" },
+      must_include: ["Pain and friction"],
+      actions: "none",
+      delegates: "none",
     },
   },
   ...IDEATE_RUN_SCALING,

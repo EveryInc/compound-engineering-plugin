@@ -8,7 +8,7 @@ Read this when checking the cache before dispatching `web-researcher`, or when a
 [
   {
     "key": {
-      "mode": "repo|elsewhere-software|elsewhere-non-software",
+      "mode": "repo|elsewhere-software|elsewhere-non-software, with -greenfield appended on a greenfield run",
       "focus_hint_normalized": "<lowercase, whitespace-collapsed focus hint or empty string>",
       "topic_surface_hash": "<short hash of the user-supplied topic surface>"
     },
@@ -32,13 +32,13 @@ find "$SCRATCH_ROOT" -maxdepth 2 -name 'web-research-cache.json' -type f 2>/dev/
 
 `find` exits 0 with empty output when no cache files exist, so the first-run case does not abort the reuse-check step.
 
-Read each matching file. If any entry's `key` matches the current dispatch (same full mode variant — `repo`, `elsewhere-software`, or `elsewhere-non-software` — plus same case-insensitive normalized focus hint plus same `topic_surface_hash`), skip the dispatch and pass the cached `result` to the consolidated grounding summary. Mode variants must match exactly: `elsewhere-software` and `elsewhere-non-software` are distinct domains and must not cross-reuse. Note in the summary: "Reusing prior web research from this session — say 're-research' to refresh."
+Read each matching file. If any entry's `key` matches the current dispatch (same full mode variant — `repo`, `elsewhere-software`, or `elsewhere-non-software` — plus same case-insensitive normalized focus hint plus same `topic_surface_hash`), skip the dispatch and pass the cached `result` to the consolidated grounding summary. A greenfield run writes its mode variant with `-greenfield` appended, so research gathered for an improvement run is not reused on a greenfield run or the reverse. Mode variants must match exactly: `elsewhere-software` and `elsewhere-non-software` are distinct domains and must not cross-reuse. Note in the summary: "Reusing prior web research from this session — say 're-research' to refresh."
 
 On `re-research` override, delete the matching entry and dispatch fresh.
 
 ## Append after fresh dispatch
 
-After a fresh dispatch, append the new result to the current run's cache file at `<scratch-dir>/web-research-cache.json` using the absolute path from Phase 1 (create directory and file if needed). The next invocation in the session can reuse it via the `find` listing above.
+After a fresh dispatch, append the new result, keyed with the same mode variant the reuse check used, to the current run's cache file at `<scratch-dir>/web-research-cache.json` using the absolute path from Phase 1 (create directory and file if needed). The next invocation in the session can reuse it via the `find` listing above.
 
 ## Topic surface hash
 

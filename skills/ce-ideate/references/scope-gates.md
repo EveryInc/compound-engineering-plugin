@@ -16,7 +16,7 @@ Before classifying mode or dispatching any grounding, check whether the subject 
 
 - Questions exist only to supply what sub-agents need to operate: an identifiable subject (this phase) and enough context to say something specific about it (0.4, elsewhere modes only). Nothing else.
 - Never ask about solution direction, constraints, audience, tone, or success criteria — those belong to `ce-brainstorm`.
-- Always keep "Surprise me" as a real option, not a fallback for a user who cannot name a subject. Ideation is allowed to be greenfield by design.
+- Always keep "Surprise me" as a real option, not a fallback for a user who cannot name a subject. Ideation is allowed to be open-ended by design.
 - Stop as soon as the subject is identifiable or the user has delegated to "Surprise me." More than 3 questions total across 0.2, 0.3, 0.4, and the Phase 1 issue-scoping question is a smell that ideation is not the right workflow — consider suggesting `ce-brainstorm`.
 
 **Detection — issue-tracker intent (repo mode only; subject-identifying).** Issue-tracker intent means the user asks about the reports already filed — the open issues, the themes across them, what users are reporting — as a body of material, whether or not a tracker is named. A bug named as the thing to improve is a focus hint on regular ideation, not this intent. `bug reports about checkout` is issue-tracker intent; `fix the login issue` is a focus hint. A bare `bugs` names neither and is a vague subject, handled by the identifiability check below. With intent detected, the subject is "issues in the tracker", against whichever tracker is reachable (GitHub, Linear, Jira, or another); do not require GitHub. Proceed to 0.3 with issue-tracker intent flagged.
@@ -49,7 +49,7 @@ Routing:
 
 | Phase | Delta |
 |---|---|
-| 0.3 mode | **Deterministic — skip Decision 1/2.** CWD inside a git repo → repo-grounded; otherwise elsewhere-software. Never elsewhere-non-software: with no subject there is no naming/narrative/personal intent to infer. No ambiguity-confirmation question. |
+| 0.3 mode | **Deterministic — skip Decisions 1-3; a surprise-me run is never greenfield.** CWD inside a git repo → repo-grounded; otherwise elsewhere-software. Never elsewhere-non-software: with no subject there is no naming/narrative/personal intent to infer. No ambiguity-confirmation question. |
 | 0.4 substance | Required, not optional, when routed to elsewhere-software: with no subject *and* no repo, Phase 1 has nothing to discover from. One ask; if the user still has no URL, description, or paste, end cleanly so they can re-invoke with material. |
 | Model tiers | Whole ideation fleet moves to the ceiling tier — subject discovery is judgment-heavy and is the mode's whole value. |
 | 1 grounding | Go deeper, because Phase 2 discovers subjects from what Phase 1 returns. Repo: sample representative files per top-level area and review recent PR/commit activity, bounded — representative, not exhaustive. Elsewhere: extract themes, recurring language, tensions, and omissions rather than restating the user's context; broaden web research to the domain's landscape. |
@@ -64,9 +64,9 @@ Do not resolve or create the artifact root before mode is classified — an else
 
 Classify the **subject of ideation** (settled in 0.2) into one of three modes for dispatch routing. A user inside any repo can ideate about something unrelated to that repo; a user in `/tmp` can ideate about code they hold in their head.
 
-**Surprise-me short-circuit.** In surprise-me mode, skip the two decisions below and the ambiguity-confirmation step; apply the 0.2 table's `0.3 mode` row. State the chosen mode in one sentence and proceed to 0.4.
+**Surprise-me short-circuit.** In surprise-me mode, skip the decisions below and the ambiguity-confirmation step; apply the 0.2 table's `0.3 mode` row. State the chosen mode in one sentence and proceed to 0.4.
 
-For specified subjects, make two sequential binary decisions:
+For specified subjects, make these decisions in order:
 
 **Decision 1 — repo-grounded vs elsewhere.** Weigh prompt content first, topic-repo coherence second, and CWD repo presence as supporting evidence only. **Repo-grounded** when the prompt references repo files, code, architecture, modules, tests, or workflows, or the topic is bounded by the current codebase; issue-tracker intent from 0.2 is always repo-grounded. **Elsewhere** when the prompt names things absent from the repo — pricing, naming, narrative, business model, personal decisions, brand, content, market positioning — or the topic is creative, business, or personal and involves no code.
 
@@ -74,11 +74,19 @@ For specified subjects, make two sequential binary decisions:
 
 Contrast pair: "Improve conversion on our sign-up page" → elsewhere-software (the subject is a page, even though the ideas may be copy or CRO); "Name my new coffee shop" → elsewhere-non-software (the subject is a brand, not a software artifact).
 
+**Decision 3 — improvement or greenfield.** Ask what each idea will be a candidate for. The run is **greenfield** when each idea is a whole concept for a thing that does not exist and that the user has not yet defined: a new game, product, venture, or story. It is **improvement** when each idea changes or extends a thing that is already defined, whether that thing is built or only specified, and however bold the change. A name or tagline for a thing already decided is improvement, because only its label is open. Decide from the outcome the user asked for. Three things do not decide it: where the session runs, the depth override, and words like `ambitious` or `innovative`. For example, a repo can supply the capabilities for a new thing, and a bold feature request is still an improvement. When the evidence is split, the run is improvement; do not ask. Surprise-me runs skip this decision.
+
+Contrast pairs: "Invent a game that uses location" and "What new product could we build on this repo's engine?" are greenfield; "Ambitious ways to improve our existing location game" and "Improve the checkout design in this unbuilt spec" are improvement.
+
+On a greenfield run, read `references/greenfield-ideation.md` now, before 0.4. It changes what grounding agents are asked for, so it has to be loaded before grounding is dispatched.
+
 State the inferred approach in one sentence, in plain language, adapting a domain word from the topic itself ("landing page", "onboarding flow", "naming", "career decision"). **Never print the internal taxonomy label** (`repo-grounded`, `elsewhere-software`, `elsewhere-non-software`) — those are for routing only.
 
 - **Repo-grounded:** "Treating this as a topic in this codebase — about X."
 - **Elsewhere-software:** "Treating this as a product/software topic outside this repo — about X."
 - **Elsewhere-non-software:** "Treating this as a [naming | narrative | business | personal] topic — about X."
+
+On a greenfield run, this sentence takes the place of the mode's sentence: "Treating this as inventing a new [game | product | venture | story] — about X."
 
 Do not prescribe correction phrases ("say X to switch"). State the mode and proceed; if the user disagrees they will correct in their own words, and you reclassify and re-run any affected routing.
 
@@ -131,5 +139,7 @@ Two symmetric depth overrides scale the run. Both are opt-in from the user's own
 Before dispatching Phase 1, tell the user in one short line which grounding and ideation agents this run will dispatch, plus the skip phrases (e.g. 'no external research', 'no slack'), so multi-agent cost is not invisible. Derive the line from the dispatch decisions already made; do not carry a memorized total. Leave out the web researcher when the user issued a skip phrase — that much is readable from the prompt right now.
 
 Say "conditional" for anything this phase cannot yet resolve; do not pre-subtract it. Where a number depends on a decision a later phase makes — web-research cache reuse, the issue cluster call only if that scan returns usable signal, a depth-dependent count — name the leg and say it is conditional. State a total only if you just derived it; reaching for the ordinary five-agent figure to fill a gap is the one answer certain to be wrong.
+
+On a greenfield run, a request for ambition is not a depth override, because the greenfield route already generates for ambition. That run dispatches no ideation agents at default depth, so the line names the grounding and verifier agents only and says that `go deep` adds two independent generators. When `go deep` is already active, the line names those two.
 
 The line is informational; users do not need to acknowledge it.
