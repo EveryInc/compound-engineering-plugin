@@ -141,8 +141,9 @@ function controlPrompt(workspace: string, task: string): string {
 }
 
 /**
- * Claude: CLAUDE_CONFIG_DIR is set on the claude process itself, so Claude Code authenticates and its
- * tool subprocesses see the fixture store. A project settings `env` entry does not work: Claude Code
+ * Claude: CLAUDE_CONFIG_DIR is set on the claude process itself, so its tool subprocesses see the
+ * fixture store. Claude Code 2.1.346 stores its keychain login per config dir, so this run is logged
+ * out ("Not logged in") until it is given an explicit credential. A project settings `env` entry does not work: Claude Code
  * drops that variable before tool subprocesses run (observed 2026-11-10). Claude's own session log
  * lands in the same store, where it is the current session.
  */
@@ -152,8 +153,8 @@ function sealClaude(cell: string): Record<string, string> {
 
 /**
  * A per-run HOME, so discovery cannot list the operator's ~/.agents/sessions, Cursor, Pi, or oh-my-pi
- * stores. Auth needs nothing in it: Claude reads the macOS keychain and Codex its private CODEX_HOME
- * (both observed 2026-11-10), and the cell's repos carry their own git identity. PI_CONFIG_DIR is a
+ * stores. Codex authenticates from its private CODEX_HOME, and the cell's repos carry their own git
+ * identity. Claude's keychain login follows its config dir, which a fresh HOME also moves. PI_CONFIG_DIR is a
  * folder name under HOME, and an empty PI_CODING_AGENT_SESSION_DIR counts as unset, so neither can
  * point discovery back at an operator store.
  */
