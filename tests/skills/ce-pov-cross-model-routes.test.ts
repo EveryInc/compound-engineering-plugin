@@ -850,6 +850,24 @@ describe("ce-pov acpx transport preflight and launch", () => {
 })
 
 const ANTIGRAVITY_BINS = ["agy_acp_server.par", "localharness_external"]
+function agyAcpStream(text: string, model = "gemini-4-neon", base = path.join(temp("pov-stream-"), "s")) {
+  const rpc = (body: Record<string, unknown>) => JSON.stringify({ jsonrpc: "2.0", ...body })
+  const sessionId = "stub-agy-session-1"
+  writeFileSync(`${base}.stdout`, [
+    rpc({ id: 0, method: "initialize", params: { protocolVersion: 1, clientInfo: { name: "acpx", version: ACPX_PIN } } }),
+    rpc({ id: 0, result: { protocolVersion: 1, agentInfo: { name: "Antigravity ACP Server", version: "1.5.23" }, authMethods: [] } }),
+    rpc({ id: 1, method: "session/new", params: { cwd: "/tmp/cwd", mcpServers: [] } }),
+    rpc({ id: 1, result: { sessionId, configOptions: [{ id: "model", type: "select", currentValue: model }] } }),
+    rpc({ id: 2, method: "session/set_config_option", params: { sessionId, configId: "thought_level", value: "high" } }),
+    rpc({ id: 2, result: { configOptions: [{ id: "model", type: "select", currentValue: model }] } }),
+    rpc({ id: 3, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "Review the subject." }] } }),
+    rpc({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Checking." } } } }),
+    rpc({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } }),
+    rpc({ id: 3, result: { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } } }),
+  ].join("\n") + "\n")
+  writeFileSync(`${base}.exit`, "0\n")
+  return base
+}
 // What acpx@0.19.4 prints when --model names a model the session did not
 // advertise: the session opens, then the run ends before any prompt is sent.
 function unadvertisedStream(model: string, available: string, base: string) {
@@ -916,12 +934,19 @@ describe("ce-pov codex account catalog (#2074)", () => {
 })
 
 describe("ce-pov antigravity route", () => {
-  test("--emit-adapter antigravity requests Argon read-only at thinking_level=high with a private GEMINI_HOME", () => {
-    const command = emit("antigravity")
+  test("--emit-adapter antigravity requests Argon read-only at thought_level=high with a private GEMINI_HOME (and thinking_level for legacy runtime)", () => {
+    const command = emit("antigravity", sandbox(["agy"]).env)
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
     expect(command).toStartWith("env -u GEMINI_API_KEY -u GOOGLE_API_KEY")
     expect(command).toContain("GEMINI_HOME=<gemini-home>")
-    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
+    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(command).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    const emptyPathCmd = emit("antigravity", sandbox([]).env)
+    expect(emptyPathCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(emptyPathCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    const legacyCmd = emit("antigravity", sandbox(ANTIGRAVITY_BINS).env)
+    expect(legacyCmd).toContain("ANTIGRAVITY_HARNESS_PATH=")
+    expect(legacyCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
   })
 
   test("Argon unoffered falls back to Flash, and the non-final retry reuses Flash without another Argon attempt", () => {
@@ -1006,6 +1031,22 @@ describe("ce-pov antigravity route", () => {
       expect(result.files.includes("pov-antigravity.json")).toBe(allowed)
       expect(calls(sb)).toBe(allowed ? 1 : 0)
     }
+  })
+
+  test("native agy falls back once to gemini-4-neon when Flash is absent and verifies model_actual", () => {
+    const base = path.join(temp("pov-stream-"), "s")
+    unadvertisedStream("gemini-4-argon", "gemini-4-neon, gemini-4-carbon", `${base}.1`)
+    agyAcpStream(pov(), "gemini-4-neon", `${base}.2`)
+    const sb = sandbox(["agy"], base)
+    const dir = runDir()
+    const result = run(["claude", "antigravity", payload(), dir], dir, sb.env)
+    expect(calls(sb)).toBe(2)
+    expect(result.stderr).toContain("falling back to gemini-4-neon")
+    expect(argv(sb)).toContain("thought_level=high")
+    const out = published(dir, "antigravity")
+    expect(out.model_requested).toBe("gemini-4-neon")
+    expect(out.model_actual).toBe("gemini-4-neon")
+    expect(out.independence_verified).toBe(true)
   })
 })
 

@@ -11,8 +11,9 @@ import re
 WHY = {"contract-human": "The contract says a person looks at this kind of work.", "hard-limit": "It touches something only a person may land.",
        "major-update": "It is a major update.", "not-listed": "The contract does not list this work.",
        "not-open-to-author": "The contract does not open this work to its author.", "author-not-trusted": "Its author is not on the trusted list.",
-       "origin-not-trusted": "Someone not on the trusted list asked for it or spoke on it.", "draft": "It is still a draft.",
-       "guard-failed": "It loosens a check."}
+       "origin-not-trusted": "AFG could not verify that all input to this work came from trusted sources.", "draft": "It is still a draft.",
+       "guard-failed": "It loosens a check.",
+       "target-merge-unpinned": "It lands on the approved branch, which only a person merges: GitHub pins a merge to the head commit, not to the base."}
 
 
 def build(core, repo, policy, rows, number, sha, shots):
@@ -24,8 +25,9 @@ def build(core, repo, policy, rows, number, sha, shots):
         title = core.gh_json("pr", "view", str(number), "-R", repo.name, "--json", "title")["title"]
         subject, url, promised = f"pr:{number}", facts["url"], facts.get("promised")
         kind, hard, author = facts.get("kind"), facts["hard_limits"], facts["author"]
+        by_hand = facts.get("landing_branch") if "target-merge-unpinned" in reasons else None
     else:
-        head, base, url, author = sha, repo.tip(), None, repo.login
+        head, base, url, author, by_hand = sha, repo.tip(), None, repo.login, None
         row = next((r for r in reversed(rows) if r["event"] == "adopt" and r.get("sha") == sha), None)
         if not row:
             return None, ["not-adopted"]
@@ -55,7 +57,7 @@ def build(core, repo, policy, rows, number, sha, shots):
     undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
             "why_you": [WHY[x] for x in reasons if x in WHY],
-            "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due,
+            "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
             "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
             else "This changes data or publishes something, so reverting the code does not undo it."}, []
@@ -69,6 +71,11 @@ def render(p):
     shots = "".join(f"<figure><img src='{e(s)}' alt=''><figcaption>{e(n)}</figcaption></figure>" for n, s in p["shots"])
     due = f"<p><b>By {e(p['due'][:10])}</b>{', then ' + e(p['late']) + ' is told' if p['late'] else ''}</p>" if p["due"] else ""
     link = f"<p><a href='{e(p['url'])}'>Open the pull request</a></p>" if p["url"] else ""
+    if p.get("by_hand"):
+        yes = (f"Yes: check that its base is still {e(p['by_hand'])}, then merge it yourself"
+               f"{' once the above is settled' if p['waiting_for'] else ''}. Nothing here merges it for you.")
+    else:
+        yes = f"Yes: say so in a session{', and it lands once the above is settled' if p['waiting_for'] else ' and it lands'}."
     return f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{e(p['title'])}</title>
 <style>:root{{color-scheme:light dark}}body{{font:17px/1.5 system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 20px}}h1{{font-size:27px;line-height:1.25;margin:0}}
 h2{{font-size:17px;margin:26px 0 6px}}.why{{background:#9ce5f5;color:#121212;padding:12px 16px;border-radius:8px;margin:18px 0}}.why ul{{margin:4px 0 0;padding-left:20px}}
@@ -82,7 +89,7 @@ figure{{margin:8px 0}}img{{max-width:100%;border:1px solid #8885;border-radius:8
 <h2>Files</h2><ul>{li(shown + ([f"and {len(p['files']) - 12} more"] if len(p['files']) > 12 else []))}</ul>
 <h2>If you are wrong</h2><p><code>{e(p['undo'])}</code></p>{link}
 {f"<h2>Still missing before it can land</h2><ul>{li(p['waiting_for'])}</ul>" if p['waiting_for'] else ""}
-<h2>Yes or no</h2><p>Yes: say so in a session{', and it lands once the above is settled' if p['waiting_for'] else ' and it lands'}. No: name the rule it misses. When no rule says it, write one, and it holds next time.</p>
+<h2>Yes or no</h2><p>{yes} No: name the rule it misses. When no rule says it, write one, and it holds next time.</p>
 """
 
 

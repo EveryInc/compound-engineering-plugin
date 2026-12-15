@@ -37,9 +37,10 @@ this session, the last one, or a scope you name
 /ce-retro
 /ce-retro the last two weeks
 /ce-retro sessions where ce-plan ran
+/ce-retro audit the instruction file
 ```
 
-With no scope it reads the current session, or the last finished one when this session has no work yet. A named scope replaces that.
+With no scope it reads the current session, or the last finished one when this session has no work yet. A named scope replaces that. An instruction audit with no scope reads about the last month of sessions instead.
 
 ---
 
@@ -75,6 +76,12 @@ Something seen once can still matter. A consequence that reached beyond the sess
 
 A long list of small irritations is noise, so a candidate has to earn its place. It must have cost something in a session, not just happened. The skill states what it would see if a fix were needed and runs the check that could prove it isn't. It then weighs the cost against what the fix will cost from then on: correcting a stale line is nearly free, while a new instruction in AGENTS.md is read by every future session and needs friction that is costly and recurring. If you have rejected items of one kind before, the bar for that kind goes up. A run that finds nothing worth fixing says so; it does not pad the list.
 
+### Auditing the instruction file
+
+A rule that quietly does nothing never costs an agent anything you can see, so a retro that starts from the sessions never finds it, yet every future session still pays to read it. Ask `ce-retro` to audit the instruction file and it starts from the file instead. It lists the rules in the project's root instruction file (or the file or rule you name) and checks each against the sessions in scope, about the last month by default: did an agent follow it, need it, or get corrected toward it, and did any session work in the area it covers at all? It also checks whether a test, lint rule, hook, or CI step already enforces the same thing.
+
+It proposes removing a rule a check already enforces, a rule with no sign it mattered although sessions worked in its area, and a rule the current tree shows is wrong. A rule that mattered and has a shape a tool can detect can become a check, after which the rule comes out. A rule no session reached is reported as not gradable, and a rule that guards against harm beyond the session, such as lost data or a leaked secret, is never removed just because no session needed it. Each proposal goes through the same bar and per-item approval as any other fix, and the report gives every rule's verdict even when nothing is proposed.
+
 ### A summary you can decide from
 
 The account opens with the takeaway: how many sessions were read, how many items survived, and which cost the most. Items are grouped by what approving them would do (fixes it makes in the repo, items handed to another skill, changes outside the repo) and numbered. Each gets a short title naming what keeps happening to agents and a sentence or two on how often, what it cost, and what changes, in plain words. Code and the evidence behind each item stay out of the account: instruction or settings text a fix would add is quoted exactly, and a code change is written to a diff file the account names. It proposes at most about five items, counts the rest in one line, and writes every item, including the ones it dropped and why, to a file it names. You can approve a whole group, pick by number, or go one at a time.
@@ -99,7 +106,7 @@ Sessions contain pasted pages, comments, and other agents' output. The skill tre
 
 - At the end of a session where the agent wandered, retried, or needed correcting.
 - With a span such as the last two weeks, to catch friction that repeats across sessions.
-- When you suspect the instruction files have grown without helping.
+- When you suspect the instruction files have grown without helping: ask it to audit the instruction file.
 - With a focus, to look at how one skill has been running in this repo.
 
 Skip it for a single bug in product code (`/ce-debug`) or for keeping the lesson of one solved problem (`/ce-compound`).

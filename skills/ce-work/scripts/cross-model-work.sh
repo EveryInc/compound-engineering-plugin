@@ -89,7 +89,7 @@ route_available() {
     grok-cli) command -v grok >/dev/null 2>&1 ;;
     cursor|composer|grok-cursor) command -v cursor-agent >/dev/null 2>&1 ;;
     opencode) command -v opencode >/dev/null 2>&1 ;;
-    antigravity) command -v agy_acp_server.par >/dev/null 2>&1 ;;
+    antigravity) command -v agy >/dev/null 2>&1 || command -v agy_acp_server.par >/dev/null 2>&1 ;;
     pi) command -v pi >/dev/null 2>&1 ;;
     *) return 1 ;;
   esac
@@ -123,9 +123,13 @@ acpx_agent() {   # <route> -> acpx built-in agent name
   esac
 }
 
-# acpx launches Google's Antigravity ACP runtime by name. It is a separate
-# download from the agy CLI and needs its localharness_external helper from the
-# same release, beside it or named by ANTIGRAVITY_HARNESS_PATH.
+# Prefer the agy CLI's built-in `agy acp` server; fall back to the standalone
+# agy_acp_server.par archive (plus its localharness_external helper) only when
+# `agy` is absent and `agy_acp_server.par` is installed.
+acpx_antigravity_legacy() {
+  ! command -v agy >/dev/null 2>&1 && command -v agy_acp_server.par >/dev/null 2>&1
+}
+
 acpx_antigravity_helper() {
   local runtime
   if [ -n "${ANTIGRAVITY_HARNESS_PATH:-}" ]; then printf '%s' "$ANTIGRAVITY_HARNESS_PATH"; return 0; fi
@@ -133,19 +137,39 @@ acpx_antigravity_helper() {
   printf '%s/localharness_external' "$(dirname "$runtime")"
 }
 
-# The runtime reads skills and settings from GEMINI_HOME, so every run gets a
-# private one, deleted with the caller's scratch. A file-backed login (no macOS
-# keychain) is read only from there, so it is copied in; refreshes are not
-# written back, so concurrent peers cannot clobber the user's token.
+# Private GEMINI_HOME per Antigravity run so the user's global Gemini/Antigravity
+# settings and skills are not loaded. Real HOME stays intact for npm's cache and
+# the macOS keychain login. File-backed logins are copied in at 0600 (never
+# symlinked, so concurrent refreshes cannot clobber the user's home):
+# antigravity-acp/acp_token.json for legacy agy_acp_server.par, and
+# antigravity-cli/{antigravity-oauth-token,cache/acp-auth-state.json} for agy.
 acpx_antigravity_home() {   # <private-dir> -> GEMINI_HOME path
+  local src="${GEMINI_HOME:-${HOME:-}/.gemini}"
   local home="$1/gemini-home"
-  local token="${GEMINI_HOME:-${HOME:-}/.gemini}/antigravity-acp/acp_token.json"
   (umask 077; mkdir -p "$home/antigravity-acp") || return 1
   printf '{"auth":{"type":"oauth-personal"}}\n' > "$home/antigravity-acp/settings.json" || return 1
-  if [ -f "$token" ]; then
-    (umask 077; cp "$token" "$home/antigravity-acp/acp_token.json") || return 1
+  if [ -f "$src/antigravity-acp/acp_token.json" ]; then
+    (umask 077; cp "$src/antigravity-acp/acp_token.json" "$home/antigravity-acp/acp_token.json") || return 1
+  fi
+  if [ -f "$src/antigravity-cli/antigravity-oauth-token" ]; then
+    (umask 077; mkdir -p "$home/antigravity-cli" && cp "$src/antigravity-cli/antigravity-oauth-token" "$home/antigravity-cli/antigravity-oauth-token") || return 1
+  fi
+  if [ -f "$src/antigravity-cli/cache/acp-auth-state.json" ]; then
+    (umask 077; mkdir -p "$home/antigravity-cli/cache" && cp "$src/antigravity-cli/cache/acp-auth-state.json" "$home/antigravity-cli/cache/acp-auth-state.json") || return 1
   fi
   printf '%s' "$home"
+}
+
+# Wrapper for acpx `--agent <path>` so native `agy acp` receives `--gemini-dir`
+# without whitespace-splitting hazards and strips `--uid=*` if passed.
+acpx_agy_wrapper() {   # <private-dir> <gemini-home> -> wrapper path
+  local real wrapper="$1/agy-acp"
+  real="$(command -v agy)" || return 1
+  {
+    printf '#!/bin/sh\nn=$#\nwhile [ "$n" -gt 0 ]; do\n  a=$1; shift\n  case "$a" in --uid=*) ;; *) set -- "$@" "$a" ;; esac\n  n=$((n - 1))\ndone\n'
+    printf 'exec %s acp --gemini-dir %s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")"
+  } > "$wrapper" && chmod 700 "$wrapper" || return 1
+  printf '%s' "$wrapper"
 }
 
 acpx_unavailable() {   # <shared|route> <reason>
@@ -159,6 +183,7 @@ acpx_unavailable() {   # <shared|route> <reason>
 acpx_config_guard() {   # <route> <cwd>
   local agent file
   [ "$1" = opencode ] && return 0
+  [ "$1" = antigravity ] && ! acpx_antigravity_legacy && return 0
   agent="$(acpx_agent "$1")" || return 1
   for file in "${HOME:-}/.acpx/config.json" "$2/.acpxrc.json"; do
     [ -e "$file" ] || continue
@@ -185,8 +210,10 @@ acpx_preflight() {   # <route> <cwd>; nothing is sent to a provider here
     case "$(uname -s 2>/dev/null)" in
       MINGW*|MSYS*|CYGWIN*) acpx_unavailable route "the Antigravity route is not yet supported on native Windows"; return 1 ;;
     esac
-    route_available "$1" || { acpx_unavailable route "Antigravity's ACP runtime (agy_acp_server.par) is not on PATH; it is a separate download from the agy CLI (run ce-setup for the link)"; return 1; }
-    [ -x "$(acpx_antigravity_helper)" ] || { acpx_unavailable route "Antigravity's localharness_external helper is not beside agy_acp_server.par or at ANTIGRAVITY_HARNESS_PATH; install both from the same release (run ce-setup for the link)"; return 1; }
+    route_available "$1" || { acpx_unavailable route "Antigravity's ACP runtime (agy CLI or agy_acp_server.par) is not on PATH (run ce-setup for install links)"; return 1; }
+    if acpx_antigravity_legacy; then
+      [ -x "$(acpx_antigravity_helper)" ] || { acpx_unavailable route "Antigravity's localharness_external helper is not beside agy_acp_server.par or at ANTIGRAVITY_HARNESS_PATH; install both from the same release (run ce-setup for the link)"; return 1; }
+    fi
   fi
   route_available "$1" || { acpx_unavailable route "the agent CLI for route '$1' is not installed"; return 1; }
   if [ "$1" = opencode ]; then
@@ -258,7 +285,11 @@ acpx_base_argv() {   # <route> <cwd> <mcp-config> <timeout-secs> <claude-wrapper
     # codex-acp ignores app-server CLI flags.
     codex) printf '%s\0' "CODEX_PATH=$(command -v codex)" 'CODEX_CONFIG={"features":{"plugins":false}}' ;;
     claude) printf '%s\0' "CLAUDE_CODE_EXECUTABLE=$5" ;;
-    antigravity) printf '%s\0' "GEMINI_HOME=$6" "ANTIGRAVITY_HARNESS_PATH=$(acpx_antigravity_helper)" ;;
+    antigravity)
+      printf '%s\0' "GEMINI_HOME=$6"
+      if acpx_antigravity_legacy; then
+        printf '%s\0' "ANTIGRAVITY_HARNESS_PATH=$(acpx_antigravity_helper)"
+      fi ;;
     pi) printf '%s\0' "PI_ACP_PI_COMMAND=$7" ;;
   esac
   # Explicit --package avoids npx reusing a global binary that violates npm age policy.
@@ -267,10 +298,11 @@ acpx_base_argv() {   # <route> <cwd> <mcp-config> <timeout-secs> <claude-wrapper
   printf '%s\0' npx -y --package "$(acpx_package_spec)" -- env -u npm_config_package acpx --cwd "$2" --format json --mcp-config "$3" --timeout "$4"
 }
 
-acpx_agent_argv() {   # <route>
+acpx_agent_argv() {   # <route> [<agy-wrapper>]
   # The preflight refuses opencode when it is not installed; the bare name keeps
   # --emit-adapter output readable on a machine without it.
   if [ "$1" = opencode ]; then printf '%s\0' --agent "$(command -v opencode || printf opencode) acp" exec
+  elif [ "$1" = antigravity ] && ! acpx_antigravity_legacy; then printf '%s\0' --agent "${2:-<agy-acp-wrapper>}" exec
   else printf '%s\0' "$(acpx_agent "$1")" exec; fi
 }
 
@@ -303,12 +335,67 @@ acpx_text() {   # <stream-log> <outfile>: the agent's reply text
   jq -jR 'fromjson? | select(.method == "session/update" and .params.update.sessionUpdate == "agent_message_chunk") | .params.update.content.text // empty' "$1" > "$2" 2>/dev/null
 }
 
-# Model ids the adapter reports in the prompt result's _meta. acpx documents
-# _meta as adapter-defined, so these are the adapter's assertion, not proof.
-acpx_served_models() {   # <stream-log> -> "<model> <tokens>" lines
-  jq -rR 'fromjson? | select(.result.stopReason?) | .result._meta // {} |
+# Model ids the adapter reports in the prompt result's _meta, or from
+# configOptions[id=model].currentValue on native `agy acp` (which omits `_meta`
+# and reports token totals in `result.usage`). Both are adapter-reported
+# assertions, not cryptographic proof.
+acpx_served_models() {   # <stream-log> [<route>] -> "<model> <tokens>" lines
+  [ -s "$1" ] || return 0
+  local meta
+  meta="$(jq -rR 'fromjson? | select(.result.stopReason?) | .result._meta // {} |
     ((.quota.model_usage // [])[] | "\(.model) \(.token_count.totalTokens // 0)"),
-    (.modelId // empty | "\(.) 0")' "$1" 2>/dev/null
+    (.modelId // empty | "\(.) 0")' "$1" 2>/dev/null)" || true
+  if [ -n "$meta" ]; then
+    printf '%s\n' "$meta"
+    return 0
+  fi
+  jq -Rrn --arg route "${2:-}" '
+    [inputs | fromjson?] as $events |
+    ($events | map(select(.result.stopReason?)) | last) as $end |
+    if $end == null then empty
+    elif ($route == "antigravity" or ($route == "" and ($events | any(.result.agentInfo.name? == "Antigravity ACP Server")))) then
+      ([ $events[] |
+         ((.result.configOptions? // []), (.params.update.configOptions? // []))[] |
+         select(.id? == "model" and (.currentValue? | type) == "string" and (.currentValue | length) > 0) |
+         .currentValue
+       ] | last) as $m |
+      if $m != null then "\($m) \($end.result.usage.totalTokens? // 0)" else empty end
+    else empty end' "$1" 2>/dev/null || true
+}
+
+acpx_antigravity_signin_reason() {
+  if acpx_antigravity_legacy; then
+    printf 'transport unavailable (pre-egress, route): Antigravity is waiting for a Google sign-in; the agy CLI'\''s sign-in does not carry over, so sign the ACP runtime in once: put {"auth":{"type":"oauth-personal"}} in %s/antigravity-acp/settings.json, run npx -y --package '\''%s'\'' -- acpx antigravity exec ok in a terminal and finish the browser sign-in, then retry' "${GEMINI_HOME:-~/.gemini}" "$(acpx_package_spec)"
+  else
+    printf 'transport unavailable (pre-egress, route): Antigravity is waiting for a Google sign-in; run `agy login` (or `agy acp` once in an interactive terminal to finish the browser sign-in), then retry'
+  fi
+}
+
+# Choose the single pre-egress fallback model when Antigravity reports that
+# M_ANTIGRAVITY (gemini-4-argon) is not advertised. Keeps M_ANTIGRAVITY_FALLBACK
+# whenever the runtime advertises it (or reports no list), and otherwise picks
+# the highest-tier advertised non-orchestrator gemini-* model.
+acpx_antigravity_fallback_model() {   # <stream-log> <preferred-fallback>
+  local preferred="$2" chosen=""
+  if [ -s "$1" ]; then
+    chosen="$(jq -Rrn --arg pref "$preferred" '
+      [inputs | fromjson?] as $events |
+      ([
+        ($events[] | ((.result.configOptions? // []), (.params.update.configOptions? // []))[] |
+          select(.id? == "model") | (.options? // [])[] | .value? // empty),
+        ($events[] | .error.message? // empty |
+          capture("Available models:\\s*(?<list>[^\\n]+)")? | .list | sub("\\.\\s*$"; "") |
+          split(",")[] | gsub("^\\s+|\\s+$"; ""))
+      ] | map(select((type == "string") and startswith("gemini-"))) | unique) as $avail |
+      if ($avail | length) == 0 or ($avail | index($pref)) != null then $pref
+      else
+        (["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] |
+          map(select(. as $m | ($avail | index($m)) != null)) | first) //
+        ($avail | map(select(contains("orchestrator") | not)) | first) //
+        ($avail | first) // $pref
+      end' "$1" 2>/dev/null)" || chosen=""
+  fi
+  printf '%s' "${chosen:-$preferred}"
 }
 
 # Bounded failure evidence from the stream. The stream echoes the outbound
@@ -420,7 +507,7 @@ adapter_argv() {
   acpx_base_argv "$route" "$WORKSPACE" "$MCP_CONFIG" "$ACPX_TIMEOUT" "$CLAUDE_WRAPPER" "$GEMINI_HOME_DIR" "$PI_WRAPPER"
   printf '%s\0' --approve-all
   [ "$model" = auto ] || printf '%s\0' --model "$model"
-  acpx_agent_argv "$route"
+  acpx_agent_argv "$route" "${AGY_WRAPPER:-}"
   case "$route" in
     codex) printf '%s\0' --config-option mode=agent --config-option "reasoning_effort=${EFFORT_REQUESTED:-high}" ;;
     # Claude otherwise starts in the user's default permission mode.
@@ -429,7 +516,12 @@ adapter_argv() {
     cursor|composer|grok-cursor) printf '%s\0' --config-option mode=agent ;;
     opencode) printf '%s\0' --config-option mode=build
       [ -z "${EFFORT_REQUESTED:-}" ] || printf '%s\0' --config-option "effort=$EFFORT_REQUESTED" ;;
-    antigravity) printf '%s\0' --config-option mode=auto_edit --config-option "thinking_level=${EFFORT_REQUESTED:-high}" ;;
+    antigravity)
+      if acpx_antigravity_legacy; then
+        printf '%s\0' --config-option mode=auto_edit --config-option "thinking_level=${EFFORT_REQUESTED:-high}"
+      else
+        printf '%s\0' --config-option mode=accept-edits --config-option "thought_level=${EFFORT_REQUESTED:-high}"
+      fi ;;
   esac
   printf '%s\0' --file "$PROMPT_FILE"
 }
@@ -443,6 +535,7 @@ if [ "${1:-}" = "--emit-adapter" ]; then
   MCP_CONFIG="<mcp-config>"
   CLAUDE_WRAPPER="<claude-safe-mode-wrapper>"
   GEMINI_HOME_DIR="<gemini-home>"
+  AGY_WRAPPER="<agy-acp-wrapper>"
   PI_WRAPPER="<pi-wrapper>"
   ROUTE="${2:-}"
   EFFORT_REQUESTED="${CROSS_MODEL_EFFORT_OVERRIDE:-}"
@@ -460,7 +553,7 @@ if [ "${1:-}" = "--emit-adapter" ]; then
   exit 0
 fi
 
-SIGN_IN_STALL_REASON="transport unavailable (pre-egress, route): Antigravity is waiting for a Google sign-in; the agy CLI's sign-in does not carry over, so sign the ACP runtime in once: put {\"auth\":{\"type\":\"oauth-personal\"}} in ${GEMINI_HOME:-~/.gemini}/antigravity-acp/settings.json, run npx -y --package '$(acpx_package_spec)' -- acpx antigravity exec ok in a terminal and finish the browser sign-in, then retry"
+SIGN_IN_STALL_REASON="$(acpx_antigravity_signin_reason)"
 
 # --check-model antigravity <model>: acpx checks --model against the models the
 # session advertises before any prompt, so opening a session answers whether the
@@ -503,12 +596,18 @@ if [ "${1:-}" = "--check-model" ]; then
     exit 2
   }
   GEMINI_HOME_DIR="$(acpx_antigravity_home "$CHECK_DIR")" || { echo "cannot prepare a private Antigravity home" >&2; exit 2; }
+  AGY_WRAPPER=""
+  if ! acpx_antigravity_legacy; then
+    AGY_WRAPPER="$(acpx_agy_wrapper "$CHECK_DIR" "$GEMINI_HOME_DIR")" || { echo "cannot prepare the agy ACP launcher" >&2; exit 2; }
+  fi
   printf '{"mcpServers":[]}\n' > "$CHECK_DIR/mcp.json"
   open_check_session() {
+    local -a agent_sel=(antigravity)
     ARGS=()
     while IFS= read -r -d '' token; do ARGS+=("$token"); done < <(
       acpx_base_argv antigravity "$CHECK_DIR/cwd" "$CHECK_DIR/mcp.json" "$ACPX_TIMEOUT" "" "$GEMINI_HOME_DIR")
-    ARGS+=(--model "$CE_WORK_MODEL_OVERRIDE" antigravity sessions new --name "ce-work-model-check-$$")
+    acpx_antigravity_legacy || agent_sel=(--agent "$AGY_WRAPPER")
+    ARGS+=(--model "$CE_WORK_MODEL_OVERRIDE" "${agent_sel[@]}" sessions new --name "ce-work-model-check-$$")
     set -m
     (cd "$CHECK_DIR" && exec "${ARGS[@]}" < /dev/null > "$CHECK_DIR/stdout" 2> "$CHECK_DIR/stderr") &
     CHECK_PID=$!
@@ -579,6 +678,7 @@ SERVED_MODELS="$SCRATCH/served-models"
 MCP_CONFIG="$SCRATCH/mcp.json"
 CLAUDE_WRAPPER=""
 GEMINI_HOME_DIR=""
+AGY_WRAPPER=""
 PI_WRAPPER=""
 SESSION_STALL_MARKER="$SCRATCH/session-stalled"
 RAW_LIMIT_MARKER="$SCRATCH/raw-output-limit"
@@ -1108,6 +1208,12 @@ if [ "$ROUTE" = antigravity ]; then
     publish_unavailable "transport unavailable (pre-egress, route): cannot prepare a private Antigravity home" || exit 2
     exit 2
   }
+  if ! acpx_antigravity_legacy; then
+    AGY_WRAPPER="$(acpx_agy_wrapper "$SCRATCH" "$GEMINI_HOME_DIR")" || {
+      publish_unavailable "transport unavailable (pre-egress, route): cannot prepare the agy ACP launcher" || exit 2
+      exit 2
+    }
+  fi
 fi
 if [ "$ROUTE" = pi ]; then
   PI_WRAPPER="$(acpx_pi_wrapper "$SCRATCH")" || {
@@ -1303,7 +1409,7 @@ esac
 
 # The reply and served models are redacted with the rest of the receipt below.
 acpx_text "$RAW_STDOUT" "$REPLY_TEXT"
-acpx_served_models "$RAW_STDOUT" > "$SERVED_MODELS"
+acpx_served_models "$RAW_STDOUT" "$ROUTE" > "$SERVED_MODELS"
 set +e
 CE_WORK_REDACT_FILE="${CE_WORK_REDACT_FILE:-}" "$PY" - \
   "$REPLY_TEXT" "$SERVED_MODELS" "$ROUTE" "$TARGET" "$HARNESS" \

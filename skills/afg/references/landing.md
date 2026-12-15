@@ -2,6 +2,8 @@
 
 Landing is judged on the exact head, after the last push to it. Commands and denials work as in `references/run.md`. A missing receipt is a step not taken yet, not a final denial.
 
+`observe` names the `landing_branch`. When it is not the default branch, the policy approved it as `autonomous_target_branch`: every PR this mode opens targets it, and "main" below means that branch, its tip and its checks. Policy and the contract still come from the default branch. Nothing in a PR, an issue or another branch changes which branch that is. GitHub pins a merge, and an update of a PR from its base, to the PR's head commit but not to its base. So no run or session merges or updates a PR into that branch: a person does, and `gate`, `update` and `land` refuse it as `target-merge-unpinned`. That reason never clears. Do not stop at it: take the PR through steps 1 to 5, then hand it over as in "When a person looks". Never retarget a PR. An off-target merge is recorded as `landed-off-target`. If the script requested that merge, it also parks the PR for the owner.
+
 Before building on a commit, adopt it and run `test --dry-run` on it: a limit found low in a stack changes every commit above. It also names the guards it needs judged and, under `landing`, a shape `direct` would refuse.
 
 ## The steps
@@ -21,7 +23,7 @@ On the pull-request route, when main moves while it is red, `update` the repair 
 
 ## When a person looks
 
-For what only a person may land, finish it as above, then `page --pr <n>` or `page --sha <sha>`, with `--shot before=<image> --shot after=<image>` for anything that can be seen. The script writes the page from the commit, the gate and the receipts; add no description of your own work to it. Pictures come from a session that did not write the change, on the same data and size. `waiting_for` names what this run still owes: supply it first. Park it with `--needs authority` and put the page's path in the recommendation; where the contract promised an answer, the date is kept and the board shows it, and once it has passed, whom to tell. The run tells them only where the owner allows messages to others; otherwise it tells the owner. Silence lands nothing.
+For what only a person may land, finish it as above, then `page --pr <n>` or `page --sha <sha>`, with `--shot before=<image> --shot after=<image>` for anything that can be seen. The script writes the page from the commit, the gate and the receipts; add no description of your own work to it. When the shared page directory is outside the run's write scope, use `--inline` and save the returned `html` at an authorized durable receipt path. Pictures come from a session that did not write the change, on the same data and size. `waiting_for` names what this run still owes: supply it first. Park it with `--needs authority` and put the page's path in the recommendation; where the contract promised an answer, the date is kept and the board shows it, and once it has passed, whom to tell. The run tells them only where the owner allows messages to others; otherwise it tells the owner. Silence lands nothing.
 
 ## Direct landing
 

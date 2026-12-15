@@ -1425,7 +1425,7 @@ describe("ce-setup check-health Antigravity peer", () => {
   const enabledAntigravity = "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: antigravity\n"
 
   async function runAntigravity(
-    opts: { config?: string; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
+    opts: { config?: string; agyCli?: boolean; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
   ): Promise<RunResult & { root: string }> {
     const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-agy-"))
     const stubBin = path.join(root, "stub-bin")
@@ -1434,6 +1434,7 @@ describe("ce-setup check-health Antigravity peer", () => {
       await writeFile(file, "#!/bin/sh\nexit 0\n")
       await chmod(file, 0o755)
     }
+    if (opts.agyCli) await writeExecutable(path.join(stubBin, "agy"))
     if (opts.runtime) await writeExecutable(path.join(stubBin, "agy_acp_server.par"))
     if (opts.helperBeside) await writeExecutable(path.join(stubBin, "localharness_external"))
     const extraEnv: Record<string, string> = {}
@@ -1487,6 +1488,14 @@ describe("ce-setup check-health Antigravity peer", () => {
     expect(result.stdout).toContain("🟡  antigravity -- unavailable: Gemini cross-model peer")
     expect(result.stdout).toContain("agy_acp_server.par not found on PATH")
     expect(result.stdout).toContain(registry)
+  })
+
+  test("agy CLI on PATH satisfies antigravity without agy_acp_server.par or localharness_external", async () => {
+    const result = await runAntigravity({ agyCli: true })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain("🟢  antigravity -- Gemini cross-model peer (agy acp found)")
+    expect(result.stdout).not.toContain(registry)
   })
 
   test("the runtime on PATH with no helper reports the missing helper", async () => {

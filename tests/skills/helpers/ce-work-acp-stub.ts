@@ -3,8 +3,9 @@ import path from "node:path"
 import { ACPX_PIN } from "../../helpers/acpx-pin"
 
 const STUB_NPX = path.join(process.cwd(), "tests/fixtures/acp-stub-npx.sh")
-// The Antigravity route needs its ACP runtime and the helper beside it.
-const AGENT_BINARIES = ["codex", "claude", "grok", "cursor-agent", "opencode", "pi", "agy_acp_server.par", "localharness_external"]
+// The Antigravity route prefers the agy CLI (`agy acp`), falling back to the
+// standalone ACP runtime and helper when agy is absent.
+const AGENT_BINARIES = ["codex", "claude", "grok", "cursor-agent", "opencode", "pi", "agy", "agy_acp_server.par", "localharness_external"]
 
 export const COMPLETED_RESULT =
   '{"terminal_status":"completed","summary":"implemented","changed_files":["result.txt"],"evidence":["focused test passed"],"scope_expansion":null}'

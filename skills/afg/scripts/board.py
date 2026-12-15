@@ -143,6 +143,8 @@ def waiting(path, rows):
         if not repo.upstream:
             # Main as last fetched: a board only reads, and `render` says so.
             repo._tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.default}").stdout.strip()
+            if repo.onto != repo.default:
+                repo._land_tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.onto}").stdout.strip()
         return autonomous.waiting(repo, rows)
     except (autonomous.Failure, OSError, KeyError, TypeError, ValueError, AttributeError):
         return set()

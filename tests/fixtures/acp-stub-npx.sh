@@ -45,6 +45,27 @@ if [ -n "${ACP_STUB_NPX_ENV_LOG:-}" ]; then
         "$(perl -e 'printf "%04o", (stat shift)[2] & 07777' "$GEMINI_HOME/antigravity-acp/acp_token.json")" \
         "$(perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)' "$GEMINI_HOME/antigravity-acp/acp_token.json")"
     fi
+    if [ -n "${GEMINI_HOME:-}" ] && [ -f "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token" ]; then
+      printf -- '--- GEMINI_HOME agy-cli-token %s sha256:%s ---\n' \
+        "$(perl -e 'printf "%04o", (stat shift)[2] & 07777' "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token")" \
+        "$(perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)' "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token")"
+    fi
+    if [ -n "${GEMINI_HOME:-}" ] && [ -f "$GEMINI_HOME/antigravity-cli/cache/acp-auth-state.json" ]; then
+      printf -- '--- GEMINI_HOME agy-cli-auth-state %s sha256:%s ---\n' \
+        "$(perl -e 'printf "%04o", (stat shift)[2] & 07777' "$GEMINI_HOME/antigravity-cli/cache/acp-auth-state.json")" \
+        "$(perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)' "$GEMINI_HOME/antigravity-cli/cache/acp-auth-state.json")"
+    fi
+    if [ -n "${GEMINI_HOME:-}" ] && [ -d "$GEMINI_HOME/antigravity-cli/brain" ]; then
+      printf 'GEMINI_HOME_HEAVY_BRAIN=present\n'
+    fi
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "--agent" ] && [ -f "$arg" ]; then
+        printf -- '--- AGENT_WRAPPER %s ---\n' "$(perl -e 'printf "%04o", (stat shift)[2] & 07777' "$arg")"
+        cat "$arg"
+      fi
+      prev="$arg"
+    done
     printf 'PWD=%s\n' "$(pwd -P)"
     if [ -n "${CLAUDE_CODE_EXECUTABLE:-}" ] && [ -f "$CLAUDE_CODE_EXECUTABLE" ]; then
       printf -- '--- CLAUDE_CODE_EXECUTABLE contents ---\n'

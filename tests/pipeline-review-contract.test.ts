@@ -38,15 +38,14 @@ describe("ce-work review contract", () => {
     expect(shipping).toContain("ce-simplify-code")
     expect(shipping).toContain("3. **Code Review**")
 
-    // Single portable path: ce-code-review self-sizes. Callers do not classify.
+    // The default portable review self-sizes. Callers do not classify.
     // The former Tier 1 (harness-native /review) / Tier 2 (escalation) split is gone,
     // along with harness-specific review detection.
     expect(shipping).toContain("ce-code-review")
-    expect(shipping).toContain("as the single path")
-    expect(shipping).toContain("Do not classify lite versus full")
+    expect(shipping).toContain("Let `ce-code-review` size the review")
     expect(shipping).not.toContain("**Tier 1 -- harness-native review")
     expect(shipping).not.toContain("(escalation only)")
-    // Skip only for a purely mechanical diff; everything else is reviewed
+    // Purely mechanical diffs retain the existing skip.
     expect(shipping).toContain("mechanical diff")
     // The one escalation signal ce-code-review cannot infer is passed explicitly
     expect(shipping).toContain("depth:full")
@@ -102,25 +101,30 @@ describe("ce-work review contract", () => {
 
     // Always-loaded body owns the gate (not only the lazy reference)
     expect(content).toContain("Code-review completion gate")
-    expect(content).toContain("not done")
-    expect(content).toContain("must not call a commit or shipping skill")
-    expect(content).toContain("actual completed `ce-code-review` receipt")
-    expect(content).toContain("exact authorized skip states")
-    expect(content).toContain("Never substitute")
+    expect(content).toContain("Code-review completion gate (standalone only)")
+    expect(content).toContain("completed `ce-code-review` receipt")
+    expect(content).toContain("project-declared review artifact")
+    expect(content).toContain("exact authorized skip backed by its required evidence")
+    expect(content).toContain("Stop before the handoff and name the missing review receipt")
     expect(content).toContain("mental self-review")
-    expect(content).toContain("does not apply in Return-to-Caller Mode")
 
     // Reference mirrors gate + ship-handoff bind + mechanical exclusions
     expect(shipping).toContain("Completion gate (standalone shipping)")
     expect(shipping).toContain("Ship-handoff gate")
-    expect(shipping).toContain('do not push "and review later."')
+    const handoff = sliceSection(shipping, "**Ship-handoff gate.**", "**Do not publish")
+    expect(handoff).toContain("`Missing review receipt`")
+    expect(handoff).toContain("re-check the declared artifact")
+    expect(shipping).toContain("Code review: project gate receipt (<path>)")
+    expect(shipping).toContain("this run did not write or edit")
+    // A reused project receipt's findings still go through fixes and the residual gate.
+    expect(shipping).toContain("reconcile any unresolved findings the receipt records through 3b and the Residual Work Gate")
     expect(shipping).toContain("applying external or prior review findings")
     expect(shipping).toContain("status: complete")
     expect(shipping).toContain("Code review: skipped (mechanical diff)")
     expect(shipping).toContain("Code review: skipped (ce-code-review unavailable)")
     expect(shipping).toContain("Code review: harness-native fallback")
     expect(shipping).toContain("multi-file mechanical-only")
-    expect(shipping).toContain("Never substitute")
+    expect(shipping).toContain("Mental self-review")
     // The caller decides only from the owning boundary: definition load or the
     // terminal top-level receipt. Internal review events cannot authorize fallback.
     expect(unavailableBranch).toContain("intermediate internal events never establish caller-owned unavailability")

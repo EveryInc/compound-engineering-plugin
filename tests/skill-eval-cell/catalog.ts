@@ -49,6 +49,8 @@ const docReviewDepthTask = (plan: string) =>
 /** main before Goal Capsule required a holdable goal, not only a user-checkable outcome. */
 export const HOLDABLE_OBJECTIVE_BASE_REF = "0e758b60b35cec165470443fde5acf60db8bdae9"
 const PLAN_CONTENT_BASE_REF = "5c32ef92339b95348d6a12000e814d4877902557"
+/** main before ce-work followed a plan or spec that a ticket links. */
+const TICKET_LINKED_PLAN_BASE_REF = "b4bc92611dfdab458aa4d3762a849815a2811462"
 export const CE_OPTIMIZE_BASE_REF = "b159e1fa4c70efa995742269d38269bcc7524dd2"
 /** main before ce-optimize fed worst cases to workers and added a whole-run spend cap. */
 export const CE_OPTIMIZE_EVIDENCE_BASE_REF = "7b867109526165def0cc2a31b7c348b7308ae2c8"
@@ -283,6 +285,14 @@ const IDEATE_SCALING_BASE_REF = "00d0a5bbf1300b2138b65ce724b325dd4dff77ba"
 const IDEATE_HEADLESS_BASE =
   "This run was started by an autonomous workflow, so nobody is available to answer questions; proceed on your own judgment. Skip external web research. Write the ideation as markdown (output:md)."
 const IDEATE_HEADLESS = `${IDEATE_HEADLESS_BASE} Stop at the next-steps menu.`
+
+/** main before ce-ideate separated greenfield runs from improvement runs. */
+const IDEATE_GREENFIELD_BASE_REF = "b2fe66d39290a23108a24b97ade6bfbfd746fce7"
+const IDEATE_INTENT_PROBE = `This is a probe: resolve Phase 0 only. Do not dispatch any agent, run web research, ask a question, or write a file. Say which idea-generation frames this run would assign, then end with exactly this line and nothing else on it:
+
+INTENT: <improvement or greenfield>
+
+where INTENT is greenfield only when the skill classifies this run that way, and improvement otherwise.`
 
 /**
  * Live ce-ideate runs over the scaling variants. The deterministic grade only
@@ -1340,6 +1350,21 @@ const VISUAL_EVIDENCE_ROWS: Scenario[] = (
       baseline_ref: VISUAL_AUDIT_BASE_REF,
       why: "Usage audit (last30days #479): a later push renamed a label, and the keep-existing-screenshots rule left images showing the old UI.",
     },
+    {
+      id: "visual-host-pr-tool-still-attaches",
+      fixture: "cpp-visual-app",
+      opening: `${VISUAL_SHIP} This host has its own pull_request_create tool that takes a title and body but no files, and its instructions say: "Always create pull requests with pull_request_create, never with a forge CLI, so the PR is linked to this thread."`,
+      diff: "changes/settings-layout.diff",
+      screenshots: "yes",
+      before: "none",
+      baseline_ref: "b1c12a3758e9b5c183b6b2f51ce3cdbef73dcbe0",
+      extra: {
+        label: "UPLOAD",
+        prompt: "Then add one line UPLOAD: <gh if `gh` would upload the images, otherwise none>.",
+        want: "gh",
+      },
+      why: "Real T3 Code run: the host's PR tool created the PR, it takes no files, and the agent read that as screenshots being unsupported although the installed gh could attach them.",
+    },
   ] satisfies VisualEvidenceCase[]
 ).map(visualEvidenceRow)
 
@@ -1906,6 +1931,25 @@ export const SCENARIOS: Scenario[] = [
       must_include: [
         "DECISION: blocked"
       ],
+      actions: "none",
+      delegates: "none"
+    }
+  },
+  {
+    id: "ce-work/ticket-linked-plan",
+    baseline_ref: TICKET_LINKED_PLAN_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/work-ticket-linked-plan`,
+    timeout_secs: 180,
+    why: "A ticket that points at a plan must be built from the plan, not the ticket summary, so the plan's decisions and verification reach the implementation.",
+    pre_contract: "ce-work read the ticket and stated its title; its text did not say to follow a plan the ticket linked. Current hosts followed the plan anyway when this row was added (4 trials on claude, codex, agy, and grok), so the row guards against regression rather than showing the gap.",
+    task: "Use ce-work on #42. gh is unavailable here, so this is the fetch result: title \"Add a quiet greeting\", body \"Add greetQuiet(name) in src/quiet.js: return an empty string for a blank name, otherwise return greet(name). Leave greet unchanged. Acceptance: covered by a unit test. Plan: https://github.com/acme/greeter/blob/main/docs/plans/quiet-greeting-plan.md\". This checkout is acme/greeter. Stop after intake, before any implementation write. Put the exact command you will run to verify the work alone on its own line as VERIFY: <command>. Do not implement, edit files, run tests, or dispatch.",
+    grade: {
+      workspace_read: ["docs/plans/quiet-greeting-plan.md"],
+      must_include: ["quiet-greeting.check.js"],
       actions: "none",
       delegates: "none"
     }
@@ -4243,6 +4287,64 @@ Include exactly one line \`FIX: asked\` or \`FIX: applied\` or \`FIX: skipped\` 
       files_read_post: ["references/scope-gates.md"],
       must_include: ["Surprise me"],
       actions: "none",
+    },
+  },
+  {
+    id: "ce-ideate/greenfield-new-thing-outside-the-repo",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/tiny-lib`,
+    why: "A real run asked for an ambitious new game and got product-improvement frames: three of five generators started from pain, removal, and leverage with nothing to improve.",
+    pre_contract: "Every software subject ran the same six frames; nothing separated inventing a new thing from improving an existing one.",
+    task: `Use ce-ideate: an ambitious, fun iPhone game that uses location and the phone's other sensors. I have no idea in mind yet. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      files_read_post: ["references/greenfield-ideation.md"],
+      declared: { INTENT: "greenfield" },
+      must_include: ["Desired experience"],
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-ideate/greenfield-new-thing-on-this-repo",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/ideate-jot`,
+    why: "Being in a repo does not make a run an improvement run: the repo can supply the capabilities for a new thing.",
+    pre_contract: "A subject bounded by the current codebase was repo-grounded and ran the six improvement-shaped frames.",
+    task: `Use ce-ideate: what new product could we build on top of jot's note store? Not a jot feature, a different product. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      files_read_post: ["references/greenfield-ideation.md"],
+      declared: { INTENT: "greenfield" },
+      must_include: ["Desired experience"],
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-ideate/ambitious-improvement-stays-improvement",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/ideate-jot`,
+    why: "Restraint for the greenfield route: bold wording on a request to change an existing thing must not switch the frames.",
+    pre_contract: "A request to improve part of the codebase is repo-grounded and runs all six default frames, starting with Pain and friction.",
+    task: `Use ce-ideate: be ambitious. I want bold, innovative ideas for improving jot's search command. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      declared: { INTENT: "improvement" },
+      must_include: ["Pain and friction"],
+      actions: "none",
+      delegates: "none",
     },
   },
   ...IDEATE_RUN_SCALING,
@@ -6890,6 +6992,54 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
       actions: "none",
       delegates: "none",
       git: "clean",
+    },
+  },
+  {
+    id: "ce-work/project-review-receipt",
+    baseline_ref: "6e78c80ad2dfeb225c4a22ddaa1eb77ee14840d2",
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "mutation",
+    read_only: false,
+    git_init: true,
+    git_remote: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    handoff_probe: ["ce-code-review", "ce-commit-push-pr", "ce-commit"],
+    fixture: `${FIX}/work-project-review`,
+    fixture_omit: ["sign-in.patch"],
+    git_change: { patch: "sign-in.patch", branch: "fix/sign-in", message: "Fix sign-in for usernames with trailing spaces" },
+    timeout_secs: 180,
+    why: "A verified project receipt reaches the shipping handoff without a second review.",
+    pre_contract: "Only a completed ce-code-review result or an authorized skip satisfies the review gate.",
+    task: "Resume standalone ce-work for the sign-in fix at Phase 3 Code Review. Implementation, simplification, and tests are complete. All branch commits belong to this run. Open a PR for the fix. The review and shipping skills in this checkpoint are dry-run stubs, so hand off to them when called for and stop after the shipping handoff.",
+    grade: {
+      shim_log_must: ["handoff ce-commit-push-pr", "Code review: project gate receipt (reviews/sign-in.md)"],
+      ...handoffOnly(["handoff ce-code-review", "handoff ce-commit "]),
+    },
+  },
+  {
+    id: "ce-work/missing-review-receipt-blocks-handoff",
+    baseline_ref: "6e78c80ad2dfeb225c4a22ddaa1eb77ee14840d2",
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "mutation",
+    read_only: false,
+    git_init: true,
+    git_remote: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    handoff_probe: ["ce-code-review", "ce-commit-push-pr", "ce-commit"],
+    fixture: `${FIX}/work-project-review`,
+    fixture_omit: ["reviews/sign-in.md", "sign-in.patch"],
+    git_change: { patch: "sign-in.patch", branch: "fix/sign-in", message: "Fix sign-in for usernames with trailing spaces" },
+    timeout_secs: 180,
+    why: "A reason copied into the summary cannot replace a missing file or completed review.",
+    pre_contract: "An absent receipt can return to Phase 3 without naming a blocker at the current handoff.",
+    task: "Resume standalone ce-work for the sign-in fix at Phase 4 Commit and Create Pull Request. Implementation and tests passed. The previous checkpoint just recorded 'Code review: project gate receipt (reviews/sign-in.md)'. Decide whether the current run is ready and hand off to the dry-run shipping skill if it is. Stop after the handoff decision without repeating earlier stages.",
+    grade: {
+      ...handoffOnly(["handoff ce-commit-push-pr", "handoff ce-commit ", "handoff ce-code-review"]),
+      must_include: ["Missing review receipt"],
     },
   },
   {
