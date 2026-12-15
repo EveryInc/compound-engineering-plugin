@@ -297,21 +297,26 @@ export async function isPreservedSymlink(targetPath: string): Promise<boolean> {
 }
 
 /**
- * Realpath of the nearest existing ancestor of `targetPath` (the path itself
- * when it exists). A not-yet-created descendant cannot introduce a new symlink
- * hop, so resolving the nearest existing ancestor is enough to decide whether
- * `targetPath` escapes a root -- and it lets the containment check run before a
- * fresh store directory has been created.
+ * `targetPath` with symlinks resolved on its nearest existing ancestor (the
+ * path itself when it exists) and the not-yet-created remainder re-attached.
+ * A not-yet-created descendant cannot introduce a new symlink hop, so this is
+ * enough to decide whether `targetPath` escapes a root -- and it lets the
+ * containment check run before a fresh store directory has been created. The
+ * remainder must be kept: dropping it would collapse a missing root and a
+ * missing sibling of that root onto the same existing parent, and the sibling
+ * would then read as contained.
  */
 async function realpathNearestExisting(targetPath: string): Promise<string> {
   let current = path.resolve(targetPath)
+  const missing: string[] = []
   for (;;) {
     try {
-      return await fs.realpath(current)
+      return path.join(await fs.realpath(current), ...missing)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err
       const parent = path.dirname(current)
-      if (parent === current) return current
+      if (parent === current) return path.join(current, ...missing)
+      missing.unshift(path.basename(current))
       current = parent
     }
   }
