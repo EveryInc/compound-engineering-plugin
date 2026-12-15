@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 
@@ -147,20 +148,26 @@ describe("Cursor ACP stream evidence", () => {
   ])("resolves the receipt from %s when requesting %s", (name, requested, actual, family, mismatch) => {
     const worker = WORKERS[0]
     const stream = fixture(name).replace(`"_meta":{"modelId":"${PRESET}"}`, `"_meta":{"modelId":"${actual}"}`)
-    const run = bash(["-c", [
-      block(worker, "pinned Cursor route"),
-      block(worker, "acpx transport"),
-      block(worker, "model-identity receipt"),
-      block(worker, "Cursor receipt family"),
-      'log() { printf "%s\\n" "$*" >&2; }',
-      'route_model() { printf "%s" "$REQUESTED"; }',
-      "PEERLOG=-",
-      "extract_model_receipt cursor-model",
-      'printf "%s\\n" "$MODEL_ACTUAL"',
-      'cursor_model_serving_family "$REQUESTED" "$MODEL_ACTUAL"',
-    ].join("\n")], { REQUESTED: requested }, stream)
-    expect(run.status, run.stderr).toBe(0)
-    expect(run.stdout).toBe(`${actual}\n${family}`)
-    expect(run.stderr.includes("WARNING: model mismatch")).toBe(mismatch)
+    const dir = mkdtempSync(path.join(tmpdir(), "cursor-receipt-"))
+    try {
+      const peerlog = path.join(dir, "stream.stdout")
+      writeFileSync(peerlog, stream)
+      const run = bash(["-c", [
+        block(worker, "pinned Cursor route"),
+        block(worker, "acpx transport"),
+        block(worker, "model-identity receipt"),
+        block(worker, "Cursor receipt family"),
+        'log() { printf "%s\\n" "$*" >&2; }',
+        'route_model() { printf "%s" "$REQUESTED"; }',
+        "extract_model_receipt cursor-model",
+        'printf "%s\\n" "$MODEL_ACTUAL"',
+        'cursor_model_serving_family "$REQUESTED" "$MODEL_ACTUAL"',
+      ].join("\n")], { REQUESTED: requested, PEERLOG: peerlog })
+      expect(run.status, run.stderr).toBe(0)
+      expect(run.stdout).toBe(`${actual}\n${family}`)
+      expect(run.stderr.includes("WARNING: model mismatch")).toBe(mismatch)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
