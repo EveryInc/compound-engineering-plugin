@@ -1417,6 +1417,20 @@ sys.exit(m.main())
       expect(links(out)).toEqual({ child: null, neighbor: null })
     })
 
+    test("the README example in the packs guide works as written", () => {
+      const guide = readFileSync(path.join(process.cwd(), "docs/guides/packs.md"), "utf8")
+      const [example, ...others] = [...guide.matchAll(/^```markdown\n([\s\S]*?)^```$/gm)]
+        .map((block) => block[1])
+        .filter((text) => /^extends:/m.test(text))
+      expect(others).toEqual([])
+      const dir = makeProject("uses:\n  - source: packs/every-frontier\n")
+      pack(path.join(dir, "packs"), "every-visual")
+      writeFileSync(path.join(pack(path.join(dir, "packs"), "every-frontier"), "README.md"), example)
+      const out: Out = resolve(dir)
+      clean(out)
+      expect(links(out)).toEqual({ "every-frontier": "every-visual", "every-visual": null })
+    })
+
     test("the key in a rule file does nothing", () => {
       const dir = makeProject("uses:\n  - source: packs/child\n")
       pack(path.join(dir, "packs"), "base")
