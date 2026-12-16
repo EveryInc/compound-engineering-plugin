@@ -939,7 +939,6 @@ for r in roots:
                     line += " -- cached resolution is behind upstream"
             except Exception:
                 pass  # offline or slow remote: silently skip the drift note
-    # An extended pack may be one that no entry names; this note says why it is listed.
     if r.get("extends"):
         line += " -- extends " + r["extends"]
     # Subdirectories are storage, so rule-shaped files there are a note on the

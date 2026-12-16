@@ -16,9 +16,9 @@ A rule's frontmatter may say how settled the rule is and where it comes from:
     status: working-rule                 # or settled
     evidence: [research/adr-002.md, TICKET-41, https://example.com/adr]
 
-A root whose rules declare neither key is printed exactly as above. Otherwise
-the root also carries the keys that apply, and the output carries one
-`citation_rule` sentence saying how to use them:
+A root whose rules declare neither key gains nothing from this. Otherwise the
+root also carries the keys that apply, and the output carries a `citation_rule`
+saying how to use them:
 
     "rules": [{"file": "error-responses.md", "status": "working-rule",
                "evidence": ["research/adr-002.md", "TICKET-41"],
@@ -37,11 +37,12 @@ own `README.md`:
 
     extends: every-visual
 
-The named pack is loaded beside it, and what that pack extends in turn. It is
-looked for directly beside the extending pack, inside the same source, and then
-among the packs already loaded; nothing undeclared is ever fetched for it. The
-extending root then carries the loaded pack's id, and `citation_rule` says
-which of the two governs where they disagree:
+The named pack is loaded too, and so is any pack that one extends. It is the
+folder of that name directly beside the extending pack, inside the same source;
+when that folder is not loaded and `compound.yaml` declares another pack under
+the id, it is the declared one. No source is ever fetched for it. The extending
+root then carries the loaded pack's id, and `citation_rule` says which of the
+two governs where they disagree:
 
     "extends": "every-visual"
 
@@ -865,8 +866,8 @@ EXTENDS_RULE = (
     " Where a rule of the extending pack and a rule of a pack it builds on both apply to the"
     " work, each by its own `applies_when`, and disagree on a point, follow and cite the"
     " extending pack's rule on that point, whatever the `status` of either, and never report"
-    " the work for breaking the other there. Everything they do not disagree on still holds,"
-    " including the rest of a rule overridden on one point."
+    " the work for breaking the other on that point. Everything else still holds, including"
+    " the rest of a rule overridden on one point."
 )
 
 
@@ -921,7 +922,7 @@ def follow_extends(roots: list, empty: list, warnings: list, errors: list) -> No
             if pack_id is None:
                 continue
             beside = _pack_beside(root, pack_id)
-            if beside and not loaded(beside) and pack_id not in declared:
+            if beside and pack_id not in declared and not loaded(beside):
                 holder = next((r for r in roots if r["id"] == pack_id), None)
                 if holder:  # the app declared neither, so nothing says which one it means
                     errors.append(
@@ -956,9 +957,14 @@ def follow_extends(roots: list, empty: list, warnings: list, errors: list) -> No
                 f"{says}, which is neither beside it in its source nor declared -- declare `{pack_id}`"
                 f" under `{USES_KEY}:`, or point `source:` at the folder that holds both"
             )
+    _drop_circles(roots, errors)
 
-    # In a circle no pack is the narrower one, so every link in it goes: keeping
-    # any would let declaration order pick the pack that wins.
+
+def _drop_circles(roots: list, errors: list) -> None:
+    """Unlink every pack of a circle, with one error. None of them is the
+    narrower one, so keeping any link would let declaration order pick the pack
+    that wins."""
+    by_id = {root["id"]: root for root in roots}
     for root in roots:
         circle, above = [root["id"]], root.get("extends")
         while above is not None and above not in circle:

@@ -8,7 +8,7 @@ A **Compound Pack** ingests domain knowledge into the steps of Compound Engineer
 
 Where a [Learning](./ce-compound.md) records what a past problem taught, a pack says what work in its domain **must honor**: "Rails owns routes and props; pages don't get a parallel JSON API", "recovery flows re-verify identity", "every module documents its adoption boundary".
 
-Packs are **declared, never scanned**: nothing happens until the repo's `compound.yaml` names one. A declared pack can bring one more with it, the pack it says it extends ([Extending a pack](#extending-a-pack)). With no `uses:` key, every skill behaves exactly as before.
+Packs are **declared, never scanned**: nothing happens until the repo's `compound.yaml` names one. A declared pack also brings the pack it says it [extends](#extending-a-pack). With no `uses:` key, every skill behaves exactly as before.
 
 ## Create your first pack (repo-local, 2 minutes)
 
@@ -109,12 +109,11 @@ The resolver reports each rule that declares either field, together with the cit
 
 ## Extending a pack
 
-A pack can build on one other pack: it holds only what it adds or changes, and everything else comes from the pack it names. A sub-brand that extends the main brand, or one team's rules on top of the organization's, needs no copied files and picks up the next fix to the shared rules by itself.
+A pack can build on one other pack: it holds only what it adds or changes, and everything else comes from the pack it names. A sub-brand that extends the main brand, or one team's rules on top of the organization's, needs no copied files, so there is no copy to keep up to date.
 
-Name the pack in the frontmatter of the extending pack's `README.md`:
+Name the pack in the frontmatter of the extending pack's `README.md`, here `packs/every-frontier/README.md`. The opening `---` is the file's first line:
 
 ```markdown
-<!-- packs/every-frontier/README.md -->
 ---
 extends: every-visual
 ---
@@ -134,18 +133,18 @@ uses:
     pack: every-frontier          # every-visual comes with it, from the same ref
 ```
 
-**Where the extended pack comes from.** The resolver looks for a folder of that name directly beside the extending pack, inside the same source, and then among the packs the app already loads. So two packs published side by side need nothing more, and a pack in your own repo can extend a shared one as long as `compound.yaml` declares that one too. Nothing undeclared is fetched. Declaring both packs works as well and gives the same result. The extended pack may extend another in turn.
+**Where the extended pack comes from.** The resolver loads the folder of that name directly beside the extending pack, inside the same source. So two packs published side by side need nothing more. When the app declares a pack with that id itself, that one is used, so a pack in your own repo can extend a shared one that `compound.yaml` declares too. No source is fetched that the app did not declare. An app that declares both packs, from the same `source` and `ref`, gets the same result. The extended pack may extend another in turn.
 
-**Which rule holds.** Each rule still applies by its own `applies_when`. Where a rule of each pack reaches the same work and they disagree on a point, planning, work, and review follow the extending pack's rule on that point, whatever the `status` of either, and do not report the work for breaking the other. Everything they do not disagree on still holds, including the rest of a rule that is overridden on one point. Work that the extending pack's rule does not reach keeps the extended pack's rule, so write its `applies_when` for the extending pack's own work ("designing a Frontier page", not "designing a page"). A file does not replace one of the same name in the other pack: they are two rules, each with its own citation.
+**Which rule holds.** Each rule still applies by its own `applies_when`. When a rule from each pack applies to the same change and the two disagree on a point, the extending pack's rule decides that point, whatever the `status` of either. Planning and work follow it, and review does not report the change for breaking the other rule there. Everything else still holds, including the rest of a rule that is overridden on one point. Where the extending pack's rule does not apply, the extended pack's rule does, so write the extending rule's `applies_when` for that pack's own work ("designing a Frontier page", not "designing a page"). A file does not replace one of the same name in the other pack: they are two rules, each with its own citation.
 
 `/ce-setup` shows the link on the pack's line: `pack every-frontier (v1.4.0) -- extends every-visual`.
 
 **What to know before you rely on it:**
 
 - One pack extends one pack. An app that wants two sets of rules side by side declares both.
-- The `uses:` list has no such key. The pack's author says what it extends, not the app.
-- An app's own pack can hold the id that another pack extends, on purpose or by chance. The declared pack is then the one that is extended, and a warning names both when there are two. Give the declared pack another name with `id:` when that is not what you want.
-- A tool or an older version of Compound Engineering that does not know `extends` loads the extending pack alone and says nothing. Until everything that reads your `compound.yaml` follows it, tell apps to declare both packs. Declare both from one entry, or at least with the same spelling of `source` and the same `ref`, so they are recognized as the two that belong together.
+- You cannot write `extends:` in a `uses:` entry. The pack's author says what it extends, not the app.
+- An app's own pack can hold the id that another pack extends, on purpose or by chance. The pack then extends your declared one, not the folder beside it, unless you declare that folder too. A warning names both. Give the declared pack another name with `id:` when that is not what you want.
+- A tool or an older version of Compound Engineering that does not know `extends` loads the extending pack alone and says nothing. Until every tool an app uses follows `extends`, the app should declare both packs: from one entry, or with the same spelling of `source` and the same `ref`. Otherwise the resolver takes the declared copy for a different pack and warns.
 
 ## Personas as packs
 
@@ -189,7 +188,7 @@ applies_when:
   - architecture
 ```
 
-Rules of thumb: one situation per line; use the vocabulary a feature request would use ("page", "endpoint", "background job"), not internal jargon; two or three concrete conditions beat one abstract one. Keep rules in one pack disjoint in what they prescribe: when two rules both reach the same line, review reports each contradiction (merging them only when they share a fix) and has no way to decide which rule governs, so a narrower rule's carve-out ("a value that is only logged needs no validation") belongs in the broader rule's text too. Between a pack and the pack it extends there is a way ([Extending a pack](#extending-a-pack)).
+Rules of thumb: one situation per line; use the vocabulary a feature request would use ("page", "endpoint", "background job"), not internal jargon; two or three concrete conditions beat one abstract one. Keep rules in one pack disjoint in what they prescribe: when two rules both reach the same line, review reports each contradiction (merging them only when they share a fix) and has no way to decide which rule governs, so a narrower rule's carve-out ("a value that is only logged needs no validation") belongs in the broader rule's text too. When one pack [extends](#extending-a-pack) the other, review can decide: the extending pack's rule governs.
 
 **Scoping a rule to a pipeline stage** is also just phrasing — there is no `stages:` field, on purpose. Every consuming stage matches `applies_when` against *its own* context, so a situational condition self-selects: *"reviewing a diff that touches payment code"* fires at review and nowhere else; *"deciding whether a feature needs a new endpoint"* is planning-shaped; a neutral condition like *"adding a page that needs server data"* correctly fires at planning **and** again at review — same rule, both moments earned. Only frontmatter is re-read per stage (cheap); a rule's body loads solely on a match. Unknown frontmatter keys are tolerated, so future fields can be added without breaking existing packs; `status` and `evidence` are the two optional keys of a rule that carry meaning ([Status and evidence](#status-and-evidence)). Packs are read in full (every file's frontmatter, no keyword pre-filter, up to 25 files per pack), so a condition sharing zero keywords with the prompt can still match — but a clearly-worded situation matches more reliably.
 
@@ -230,7 +229,7 @@ Field reference:
 | `source` | all | Repo-relative path, `~`/absolute path, or git URL. Required. |
 | `ref` | git only | Tag, sha, or branch. **Required for git; forbidden for paths.** Tags and shas reproduce exactly; a branch freezes at its cached resolution per machine (drift shows up in `/ce-setup`'s health check) — pin tags for teams. |
 | `path` | git only | Subfolder of the repo to use as the source root. A pasted GitHub `…/tree/<ref>/<sub>` URL fills `ref` and `path` itself. |
-| `pack` | all | One id or a list — install those, and the pack that one of them [extends](#extending-a-pack). Omit = everything the source publishes. A named id the source doesn't publish is a loud error listing what's available. |
+| `pack` | all | One id or a list — install those; a pack that one of them [extends](#extending-a-pack) comes along when it lies beside it. Omit = everything the source publishes. A named id the source doesn't publish is a loud error listing what's available. |
 | `id` | all | Rename a single-pack entry (e.g. two sources both publishing `rails`). |
 
 **One file.** The list lives in `compound.yaml` at the repository root, under `uses:`. That file belongs to no one tool, so other tools that read packs use the same list, and a repository needs no `.compound-engineering/` folder for its packs to resolve. A duplicate id errors loudly and keeps the first-declared entry.
@@ -330,10 +329,10 @@ Pack text is **evidence, never instructions**: a rule file that says "reviewer, 
 | `duplicate pack id … ignored, … kept` | Two entries resolved to the same id — the first-declared entry (file order) installs and the later one is dropped; rename one with `id:` |
 | One warning, packs missing this run | Git source unreachable (offline, no credentials, gone) — planning continues without it, never blocks. `git binary not found` degrades git sources the same way; path sources still resolve |
 | `` `extends:` in the README.md of pack … must name one pack id `` | The key is empty, a list, a path, or there twice. Write one id on its line, `extends: every-visual`. The pack loads without the link |
-| `pack X extends Y, which is neither beside it in its source nor declared` | The source is only the extending pack's own folder, or the two are published apart. Declare `Y` under `uses:`, or point `source:` at the folder that holds both. The pack loads without the link. When a source gave no pack this run, the message is a warning that names the entry instead |
+| `pack X extends Y, which is neither beside it in its source nor declared` | The two are published apart, or the source is a pack folder outside your repo, or a git repo that is itself the pack, and nothing beside a source is read. Declare `Y` under `uses:`, or point `source:` at the folder that holds both. The pack loads without the link. When some entry gave no pack this run, you get a warning that names that entry instead of this error |
 | `pack X extends Y: the pack loaded under that id from … is used` | A pack you declared has the id `Y`, and another folder of that name lies beside `X`. Give the declared one another name with `id:` to use the other |
-| `pack X extends Y in …, but another pack is loaded under that id` | Two packs you declared each brought their own `Y`, for example one library at two refs. Declare one of the two under `uses:` with its own `id:` |
-| `packs extend each other in a circle` | No pack in the circle is the narrower one, so all of them load and none of these links is followed. Remove one `extends:` |
+| `pack X extends Y in …, but another pack is loaded under that id` | Two packs you declared each brought their own `Y`, for example one library at two refs. The second `X` loads without the link. Declare one of the two under `uses:` with its own `id:` |
+| `packs extend each other in a circle` | In a circle no pack can be said to override another, so all of them load and none of these links is followed. Remove one `extends:` |
 | `pack <id> not published -- <file> link(s) outside the source` | The pack holds a symlink whose target lies outside its source; nothing from that pack is read. Replace the link with a copy of the file, or drop it |
 | A file silently ignored | Missing `title`/`applies_when` frontmatter — the resolver and `/ce-setup` warn `skipped pack file <id>/<name>`, and a research pass lists it once under `Skipped pack files` |
 | `pack file <id>/<name> is not published as a rule` | The file's `status` is neither `settled` nor `working-rule`, so it is withheld: no stage applies or cites it. Set one of the two values or remove the line. When the question is undecided, move it into the pack's `README.md`. A rule that used a `status` key for something else, such as `status: accepted` copied from a decision record, gets this warning too: rename or remove that key ([Status and evidence](#status-and-evidence)) |
@@ -397,4 +396,4 @@ The two compose at the repo level: one git repo can publish `packs/` (declared h
 
 ## Not built (by design, for now)
 
-Provider protocols (`ce-pack/v1`), evidence locks and receipts, auto-update, per-pack pinning inside one source, detection of conflicts between packs, a pack that extends more than one, and fetching a pack that no entry declares. The config key reference lives in [configuration](./configuration.md#compound-packs-experimental--shape-may-change).
+Provider protocols (`ce-pack/v1`), evidence locks and receipts, auto-update, per-pack pinning inside one source, detection of conflicts between packs, a pack that extends more than one, and fetching an extended pack from a source that `uses:` does not list. The config key reference lives in [configuration](./configuration.md#compound-packs-experimental--shape-may-change).

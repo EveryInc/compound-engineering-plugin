@@ -383,7 +383,7 @@ describe("what the resolver says about the packs reaches every agent that reads 
 
   test("a line is not reported for breaking a rule on a point citation_rule gives to another", () => {
     expect(read("skills/ce-code-review/references/personas/learnings-researcher.md")).toMatch(
-      /A line violates a rule only when[^\n]*`citation_rule` gives another pack's rule/,
+      /A line violates a rule only when[^\n]*`citation_rule` says that another pack's rule decides a point[^\n]*does not violate it/,
     )
   })
 

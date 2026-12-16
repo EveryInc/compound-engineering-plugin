@@ -28,7 +28,7 @@ Two other things make `docs_root` unlike the other settings:
 
 > Full guide — authoring rule files, publishing multi-pack repos, per-stage behavior, troubleshooting: [Compound Packs](./packs.md). This section is the reference for the `uses:` list. It lives in `compound.yaml` at the repository root, not in `.compound-engineering/config.yaml`: packs are read by more than one tool. A `packs:` list left in CE config is no longer read and is reported as an error.
 
-A **Compound Pack** is a folder of prescriptive domain knowledge that planning reads alongside `docs/solutions/` learnings. Where a learning records what a past problem taught, a pack says what work in its domain must honor — "Rails owns routes and props; pages do not get a parallel JSON API", "recovery flows re-verify identity". Packs are **declared, never scanned**: each pack participates because a `uses` entry in `compound.yaml` names it, or because a pack named there [extends](./packs.md#extending-a-pack) it.
+A **Compound Pack** is a folder of prescriptive domain knowledge that planning reads alongside `docs/solutions/` learnings. Where a learning records what a past problem taught, a pack says what work in its domain must honor — "Rails owns routes and props; pages do not get a parallel JSON API", "recovery flows re-verify identity". Packs are **declared, never scanned**: each pack participates because a `uses` entry in `compound.yaml` names it, or because another participating pack [extends](./packs.md#extending-a-pack) it.
 
 ```yaml
 uses:
@@ -40,7 +40,7 @@ uses:
   - source: https://github.com/org/stack/tree/v2/packs   # pasted tree URL = url + ref + path
 ```
 
-Entry fields: `source` (required — repo-relative path, `~`/absolute path, or git URL), `ref` (git only, required; a full commit sha reproduces exactly, a tag reproduces until upstream force-moves it, and a branch freezes at its cached resolution per machine and can drift — the `/ce-setup` health check notes when a cached tag or branch no longer matches upstream), `path` (git only — scope the source to a subfolder; a pasted GitHub `…/tree/<ref>/<sub>` URL sets `ref` and `path` itself), `pack` (select one id or a list; omit to install everything the source publishes; a pack that a selected one extends comes with it), and `id` (rename a single-pack entry).
+Entry fields: `source` (required — repo-relative path, `~`/absolute path, or git URL), `ref` (git only, required; a full commit sha reproduces exactly, a tag reproduces until upstream force-moves it, and a branch freezes at its cached resolution per machine and can drift — the `/ce-setup` health check notes when a cached tag or branch no longer matches upstream), `path` (git only — scope the source to a subfolder; a pasted GitHub `…/tree/<ref>/<sub>` URL sets `ref` and `path` itself), `pack` (select one id or a list; omit to install everything the source publishes; a pack that a selected one extends comes with it when it lies beside it), and `id` (rename a single-pack entry).
 
 A duplicate id across entries errors loudly and keeps the first-declared entry. A source publishes packs by convention: each immediate child directory holding valid knowledge files is a pack (directory name = id); a source directory holding knowledge files directly is itself a single pack; deeper nesting is pack content, not packs.
 
