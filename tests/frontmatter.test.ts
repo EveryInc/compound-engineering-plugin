@@ -37,6 +37,128 @@ describe("frontmatter", () => {
     expect(formatted).toContain("name: off")
   })
 
+  test("formatFrontmatter round trips strings with YAML comment markers", () => {
+    const values = [
+      "Use #1 tool for debugging",
+      "#leading hash",
+      "tab\t#comment",
+    ]
+    for (const value of values) {
+      const parsed = parseFrontmatter(formatFrontmatter({ description: value }, "body"))
+      expect(parsed.data.description, `${JSON.stringify(value)} corrupted on round-trip`).toBe(value)
+    }
+  })
+
+  test("formatFrontmatter round trips strings with leading or trailing whitespace", () => {
+    const values = [
+      " leading space",
+      "trailing space ",
+      "   ",
+      "\tleading tab",
+      "trailing tab\t",
+    ]
+    for (const value of values) {
+      const parsed = parseFrontmatter(formatFrontmatter({ description: value }, "body"))
+      expect(parsed.data.description, `${JSON.stringify(value)} corrupted on round-trip`).toBe(value)
+    }
+  })
+
+  test("formatFrontmatter round trips strings with leading or embedded quotes", () => {
+    const values = [
+      '"quoted" and more',
+      "'single' and more",
+      '"quoted"',
+      "'single'",
+    ]
+    for (const value of values) {
+      const parsed = parseFrontmatter(formatFrontmatter({ description: value }, "body"))
+      expect(parsed.data.description, `${JSON.stringify(value)} corrupted on round-trip`).toBe(value)
+    }
+  })
+
+  test("formatFrontmatter round trips strings starting with YAML indicator tokens", () => {
+    const values = [
+      "> greater than",
+      "| pipe",
+      "*star",
+      "&anchor",
+      "&anchor text",
+      "!tag",
+      "!!str foo",
+      "@handle",
+      "`backtick",
+      "%directive",
+      "- dash",
+      "? query",
+      ",comma",
+    ]
+    for (const value of values) {
+      const parsed = parseFrontmatter(formatFrontmatter({ description: value }, "body"))
+      expect(parsed.data.description, `${JSON.stringify(value)} corrupted on round-trip`).toBe(value)
+    }
+  })
+
+  test("formatFrontmatter round trips YAML arrays with tricky strings and empty arrays", () => {
+    const trickyItems = [
+      "Use #1 tool for debugging",
+      "#leading hash",
+      " leading space",
+      "trailing space ",
+      '"quoted" and more',
+      "'single' and more",
+      "> greater than",
+      "| pipe",
+      "*star",
+      "&anchor text",
+      "!tag",
+      "@handle",
+      "- dash",
+      "? query",
+      "null",
+      "123",
+      "",
+      "plain item",
+    ]
+    const parsed = parseFrontmatter(formatFrontmatter({ items: trickyItems, empty: [] }, "body"))
+    expect(parsed.data.items).toEqual(trickyItems)
+    expect(parsed.data.empty).toEqual([])
+  })
+
+  test("formatFrontmatter round trips multiline strings in scalars and arrays", () => {
+    const cases = [
+      "line 1\nline 2",
+      "line 1\nline 2\n",
+      "line 1\nline 2\n\n",
+      "\n",
+      "  indented\nline 2",
+      "before\n---\nafter",
+      "line 1\r\nline 2",
+    ]
+    for (const value of cases) {
+      const soloScalar = parseFrontmatter(formatFrontmatter({ description: value }, "body"))
+      expect(soloScalar.data.description, `solo scalar ${JSON.stringify(value)} corrupted`).toBe(value)
+      expect(soloScalar.body.trim()).toBe("body")
+
+      const scalarParsed = parseFrontmatter(
+        formatFrontmatter({ description: value, after: "ok" }, "body"),
+      )
+      expect(scalarParsed.data.description, `scalar ${JSON.stringify(value)} corrupted`).toBe(value)
+      expect(scalarParsed.data.after).toBe("ok")
+      expect(scalarParsed.body.trim()).toBe("body")
+
+      const soloArray = parseFrontmatter(formatFrontmatter({ items: [value] }, "body"))
+      expect(soloArray.data.items, `solo array ${JSON.stringify(value)} corrupted`).toEqual([value])
+      expect(soloArray.body.trim()).toBe("body")
+
+      const arrayParsed = parseFrontmatter(
+        formatFrontmatter({ items: [value, "plain"], after: "ok" }, "body"),
+      )
+      expect(arrayParsed.data.items, `array ${JSON.stringify(value)} corrupted`).toEqual([value, "plain"])
+      expect(arrayParsed.data.after).toBe("ok")
+      expect(arrayParsed.body.trim()).toBe("body")
+    }
+  })
+
 })
 
 /**
