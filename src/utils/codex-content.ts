@@ -1,4 +1,4 @@
-import { isReservedPathRoot } from "./slash-command"
+import { transformSlashCommands } from "./slash-command"
 
 export type CodexInvocationTargets = {
   promptTargets: Record<string, string>
@@ -53,7 +53,6 @@ export function transformContentForCodex(
   })
 
   const backtickedAgentPattern = /`([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*){1,2})`/gi
-  const slashCommandPattern = /(?<![:\w>}\]\)\/])\/([a-z][a-z0-9_:-]*?)(?=[\s,."')\]}`]|$)/gi
   const agentRefPattern = /(?<!\w)@([a-z][a-z0-9-]*-(?:agent|reviewer|researcher|analyst|specialist|oracle|sentinel|guardian|strategist))(?![\w-])/gi
   result = transformOutsideHttpUrls(result, (segment) => {
     let transformed = segment
@@ -61,9 +60,7 @@ export function transformContentForCodex(
       const agentTarget = resolveAgentTarget(agentName, agentTargets)
       return agentTarget ? `custom agent \`${agentTarget}\`` : match
     })
-    transformed = transformed.replace(slashCommandPattern, (match, commandName: string) => {
-      if (isReservedPathRoot(commandName)) return match
-
+    transformed = transformSlashCommands(transformed, (commandName) => {
       const normalizedName = normalizeCodexName(commandName)
       if (promptTargets[normalizedName]) {
         return `/prompts:${promptTargets[normalizedName]}`
@@ -72,7 +69,7 @@ export function transformContentForCodex(
         return `the ${skillTargets[normalizedName]} skill`
       }
       if (unknownSlashBehavior === "preserve") {
-        return match
+        return `/${commandName}`
       }
       return `/prompts:${normalizedName}`
     })

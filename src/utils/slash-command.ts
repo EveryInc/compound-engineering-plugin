@@ -24,18 +24,19 @@ export function isReservedPathRoot(commandName: string): boolean {
 
 /**
  * Detect `/command` references and hand each name to `format` for target-specific
- * rewriting. Reserved path roots and multi-segment paths are left verbatim.
- * copilot, droid and pi share this detector byte for byte; codex and kiro keep
- * their own (a target-map lookup and #1171's callback path-check respectively)
- * and call isReservedPathRoot directly.
+ * rewriting. Reserved path roots, multi-segment paths, relative/home/template path
+ * prefixes (`./`, `../`, `~/`, `//`, `<dir>/`, etc.), and root-relative filenames
+ * with extensions (`/README.md`) are left verbatim.
+ * copilot, droid, pi, and codex share this detector; kiro keeps its own
+ * (#1171's callback path-check) and calls isReservedPathRoot directly.
  */
 export function transformSlashCommands(
   body: string,
   format: (commandName: string) => string,
 ): string {
-  const slashCommandPattern = /(?<![:\w])\/([a-z][a-z0-9_:-]*?)(?=[\s,."')\]}`]|$)/gi
+  const slashCommandPattern =
+    /(?<![:\w.>}\]\)\/~])\/([a-z][a-z0-9_:-]*?)(?=[\s,"')\]}`]|\.(?!\w)|$)/gi
   return body.replace(slashCommandPattern, (match, commandName: string) => {
-    if (commandName.includes("/")) return match
     if (isReservedPathRoot(commandName)) return match
     return format(commandName)
   })
