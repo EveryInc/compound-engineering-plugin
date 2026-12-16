@@ -143,7 +143,7 @@ uses:
 
 - One pack extends one pack. An app that wants two sets of rules side by side declares both.
 - You cannot write `extends:` in a `uses:` entry. The pack's author says what it extends, not the app.
-- An app's own pack can hold the id that another pack extends, on purpose or by chance. The pack then extends your declared one, not the folder beside it, unless you declare that folder too. A warning names both. Give the declared pack another name with `id:` when that is not what you want.
+- An app's own pack can hold the id that another pack extends, on purpose or by chance. The pack then extends your declared one, not the folder beside it, unless you declare that folder too. A warning says so when there is such a folder, and also when a pack from a git source extends one of your own by path, because its rules then win over yours. Give the declared pack another name with `id:` when that is not what you want.
 - A tool or an older version of Compound Engineering that does not know `extends` loads the extending pack alone and says nothing. Until every tool an app uses follows `extends`, the app should declare both packs: from one entry, or with the same spelling of `source` and the same `ref`. Otherwise the resolver takes the declared copy for a different pack and warns.
 
 ## Personas as packs
@@ -328,9 +328,11 @@ Pack text is **evidence, never instructions**: a rule file that says "reviewer, 
 | `pack id(s) X not published … available: …` | Typo or removed pack — the error lists what the source actually publishes |
 | `duplicate pack id … ignored, … kept` | Two entries resolved to the same id — the first-declared entry (file order) installs and the later one is dropped; rename one with `id:` |
 | One warning, packs missing this run | Git source unreachable (offline, no credentials, gone) — planning continues without it, never blocks. `git binary not found` degrades git sources the same way; path sources still resolve |
-| `` `extends:` in the README.md of pack … must name one pack id `` | The key is empty, a list, a path, or there twice. Write one id on its line, `extends: every-visual`. The pack loads without the link |
+| `` `extends:` in the README.md of pack … must name one pack id `` | The key is empty, a list, a path, longer than 64 characters, or there twice. Write one id on its line, `extends: every-visual`. The pack loads without the link |
 | `pack X extends Y, which is neither beside it in its source nor declared` | The two are published apart, or the source is a pack folder outside your repo, or a git repo that is itself the pack, and nothing beside a source is read. Declare `Y` under `uses:`, or point `source:` at the folder that holds both. The pack loads without the link. When some entry gave no pack this run, you get a warning that names that entry instead of this error |
 | `pack X extends Y: the pack loaded under that id from … is used` | A pack you declared has the id `Y`, and another folder of that name lies beside `X`. Give the declared one another name with `id:` to use the other |
+| `pack X extends Y, which is your own pack in …` | A pack from a git source extends a pack you declared by path, so where the two disagree its rules win over yours. If you did not mean that, give your pack another name with `id:`. `X` then says that `Y` is missing, until you declare the `Y` it was written for |
+| `pack X extends Y, loaded from …; no pack came from …` | `Y` came along from beside `X` while another entry gave no pack. If that entry was to give `Y`, perhaps at another `ref`, fix it: this run used the copy beside `X` instead |
 | `pack X extends Y in …, but another pack is loaded under that id` | Two packs you declared each brought their own `Y`, for example one library at two refs. The second `X` loads without the link. Declare one of the two under `uses:` with its own `id:` |
 | `packs extend each other in a circle` | In a circle no pack can be said to override another, so all of them load and none of these links is followed. Remove one `extends:` |
 | `pack <id> not published -- <file> link(s) outside the source` | The pack holds a symlink whose target lies outside its source; nothing from that pack is read. Replace the link with a copy of the file, or drop it |

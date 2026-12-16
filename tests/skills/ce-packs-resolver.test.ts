@@ -1160,6 +1160,27 @@ describe("a pack that extends another", () => {
       expect(out.warnings[0]).toContain("/packs/every-visual -- rename the loaded one with `id:`")
     })
 
+    // No second folder is involved, so nothing else would tell the app that a fetched pack overrules its own rules.
+    test("a fetched pack that extends the app's own pack is linked, and one warning says whose rules win", () => {
+      const repo = repoOf((home) => void pack(home, "outside", "house"))
+      const dir = makeProject(`uses:\n${gitEntry(repo, "packs")}  - source: own/house\n`)
+      const own = pack(path.join(dir, "own"), "house")
+      const out: Out = resolve(dir)
+      expect(out.errors).toEqual([])
+      expect(links(out)).toEqual({ outside: "house", house: null })
+      expect(out.warnings).toEqual([
+        `compound.yaml:2: pack \`outside\` extends \`house\`, which is your own pack in ${realpathSync(own)}: where the two disagree, the rules of \`outside\` win over yours -- give your pack another \`id:\` if that is not what you want`,
+      ])
+    })
+
+    test("two fetched packs from different sources are linked without a warning", () => {
+      const shared = repoOf((home) => void pack(home, "house"))
+      const narrower = repoOf((home) => void pack(home, "team", "house"))
+      const out: Out = resolve(makeProject(`uses:\n${gitEntry(shared, "packs")}${gitEntry(narrower, "packs")}`))
+      clean(out)
+      expect(links(out)).toEqual({ team: "house", house: null })
+    })
+
     // The app named neither parent, so no choice of its own says which one the id means.
     test.each([
       ["v1", "v2"],
@@ -1283,6 +1304,16 @@ describe("a pack that extends another", () => {
       )
     })
 
+    test("a parent that is brought along while another entry gave no pack is a warning that names both", () => {
+      const lost = "  - source: file:///nonexistent/brand\n    ref: v2\n    pack: every-visual\n"
+      const out: Out = resolve(makeProject(`uses:\n${lost}${gitEntry(brand(), "packs\n    pack: every-frontier")}`))
+      expect(out.errors).toEqual([])
+      expect(links(out)).toEqual({ "every-frontier": "every-visual", "every-visual": null })
+      expect(out.warnings[out.warnings.length - 1]).toBe(
+        `compound.yaml:5: pack \`every-frontier\` extends \`every-visual\`, loaded from ${out.roots[1].dir}; no pack came from compound.yaml:2, so if that was to give \`every-visual\`, this one stands in for it`,
+      )
+    })
+
     test("an unexpected exception while following one link becomes that pack's error", () => {
       const dir = makeProject("uses:\n  - source: packs\n    pack: [boom, child]\n")
       pack(path.join(dir, "packs"), "base")
@@ -1354,6 +1385,7 @@ sys.exit(m.main())
       ["two keys", "extends: base\nextends: other\n"],
       ["a NUL byte", "extends: ba\0se\n"],
       ["an address", "extends: https://github.com/o/r\n"],
+      ["65 characters", `extends: ${"a".repeat(65)}\n`],
     ])("%s is one error, and every pack still loads", (_name, line) => {
       const out = readme(`---\n${line}---\n`)
       expect(links(out)).toEqual({ child: null, neighbor: null })

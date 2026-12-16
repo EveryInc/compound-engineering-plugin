@@ -394,7 +394,8 @@ describe("what the resolver says about the packs reaches every agent that reads 
       read("skills/ce-work/references/execution-strategy.md"),
       read("skills/ce-work/references/cross-model-execution.md"),
     ]) {
-      expect(text).toMatch(/`citation_rule`[^\n]*`extends`/)
+      // Of every pack, cited or not: a chain is unreadable without its middle link.
+      expect(text).toMatch(/`citation_rule`[^\n]*the `extends` of every (?:root|listed pack) that has one/)
     }
   })
 

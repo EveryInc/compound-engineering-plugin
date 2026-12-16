@@ -857,7 +857,8 @@ def publish_pack(pack_id: str, pack_dir: str, boundary: str, label: str, git_met
 # --- extending a pack --------------------------------------------------------
 
 # A pack id as `extends:` may name it. Only ever compared with a listed name.
-_PACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# The length is capped because messages repeat it whole.
+_PACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # How a consumer reads two packs of which one extends the other; printed in
 # `citation_rule` whenever a root carries `extends`. It is fixed text: the ids
 # stay in the roots, so no pack-authored text enters a sentence that is followed.
@@ -933,6 +934,11 @@ def follow_extends(roots: list, empty: list, warnings: list, errors: list) -> No
                 if not publish_pack(pack_id, beside, root["_boundary"], root["_label"],
                                     root["_git_meta"], roots, warnings, errors):
                     continue
+                if empty:  # one of those entries may be the app's own choice for this id
+                    warnings.append(
+                        f"{root['_label']}: pack `{root['id']}` extends `{pack_id}`, loaded from {beside}; no pack came"
+                        f" from {', '.join(empty)}, so if that was to give `{pack_id}`, this one stands in for it"
+                    )
             wanted.append((root, pack_id, beside))
         except Exception as exc:  # one pack's surprise is that pack's error, not everyone's
             errors.append(f"{root['_label']}: unexpected error following `extends` of pack `{root['id']}`: {exc}")
@@ -947,6 +953,11 @@ def follow_extends(roots: list, empty: list, warnings: list, errors: list) -> No
                 warnings.append(
                     f"{says}: the pack loaded under that id from {parent['dir']} is used, not the one beside it"
                     f" in {beside} -- rename the loaded one with `id:` to use the other"
+                )
+            elif root["_git_meta"] and not parent["_git_meta"]:
+                warnings.append(
+                    f"{says}, which is your own pack in {parent['dir']}: where the two disagree, the rules of"
+                    f" `{root['id']}` win over yours -- give your pack another `id:` if that is not what you want"
                 )
         if parent is not None:
             root["extends"] = parent["id"]
