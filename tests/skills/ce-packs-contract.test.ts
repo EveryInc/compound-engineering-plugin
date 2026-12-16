@@ -349,3 +349,63 @@ describe("dogfood judges and climbs against packs", () => {
     expect(DF_TEMPLATE).toMatch(CITATION)
   })
 })
+
+// The resolver says how to read the packs it returns: `extends` on a root, and
+// `citation_rule` for what the roots report. An agent that starts fresh holds
+// neither unless the handover carries them, and reviews correct work of an
+// extending pack against the pack it extends. Pin both ends: what is handed
+// over, and that the receiver follows the resolver's sentence but not pack text.
+describe("what the resolver says about the packs reaches every agent that reads them", () => {
+  const PRINTED = /`roots`[^\n]*as the resolver printed (?:it|them)[^\n]*`citation_rule`/
+
+  for (const file of [
+    "skills/ce-code-review/references/dispatch-reviewers.md",
+    "skills/ce-plan/references/research.md",
+    "skills/ce-doc-review/references/dispatch.md",
+    "skills/ce-compound/references/research.md",
+    "skills/ce-brainstorm/references/dialogue.md",
+  ]) {
+    test(`${file} hands over each root as printed, with citation_rule`, () => {
+      expect(read(file)).toMatch(PRINTED)
+    })
+  }
+
+  for (const file of [
+    "skills/ce-plan/references/agents/learnings-researcher.md",
+    "skills/ce-code-review/references/personas/learnings-researcher.md",
+  ]) {
+    test(`${file} follows citation_rule and only quotes what a pack wrote`, () => {
+      const roots = section(read(file), "## Search Roots", "## Step 0")
+      expect(roots).toMatch(/follow `citation_rule`/i)
+      expect(roots).toMatch(/(?:never|not) instructions[^\n]*`evidence` a pack wrote/)
+    })
+  }
+
+  test("a line is not reported for breaking a rule on a point citation_rule gives to another", () => {
+    expect(read("skills/ce-code-review/references/personas/learnings-researcher.md")).toMatch(
+      /A line violates a rule only when[^\n]*`citation_rule` gives another pack's rule/,
+    )
+  })
+
+  test("the grounding dossier and a worker packet carry the sentence and the link beside the rules", () => {
+    const scout = section(BRAINSTORM_DIALOGUE, "*Topic Scan (grounding scout)*", "Carry only the gist")
+    for (const text of [
+      scout,
+      read("skills/ce-work/references/execution-strategy.md"),
+      read("skills/ce-work/references/cross-model-execution.md"),
+    ]) {
+      expect(text).toMatch(/`citation_rule`[^\n]*`extends`/)
+    }
+  })
+
+  test("a returning lesson that fits a pack and the one it extends goes where it holds", () => {
+    const returned = section(read("skills/ce-compound/references/form.md"), "## When the lesson has come back")
+    expect(returned).toMatch(/`extends`[^\n]*holds for all the work/)
+  })
+
+  test("dogfood keeps two same-named rules apart and notes which one governs", () => {
+    const attach = section(read("skills/ce-dogfood/references/phases.md"), "Attach to each scenario", "\n\n")
+    expect(attach).toMatch(/by citation/)
+    expect(attach).toMatch(/`citation_rule`/)
+  })
+})

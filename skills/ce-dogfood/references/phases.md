@@ -98,7 +98,7 @@ Walk each flowchart and turn every node and branch into one or more test scenari
 
 Map changed files to concrete routes (views -> their pages, components -> pages rendering them, layouts -> all pages, stylesheets -> visual regression on key pages) and attach those routes to the flows that exercise them.
 
-Attach to each scenario the pack criteria from Phase 1 whose `applies_when` reaches it, by rule file name, so the matrix shows which rules this run will exercise before any browser work. A matched criterion no scenario exercises is recorded as such in the report's Pack Compliance section rather than dropped.
+Attach to each scenario the pack criteria from Phase 1 whose `applies_when` reaches it, by citation, so the matrix shows which rules this run will exercise before any browser work. A matched criterion no scenario exercises is recorded as such in the report's Pack Compliance section rather than dropped. When the resolver's `citation_rule` gives a point of one attached criterion to another pack's rule, note that beside the criterion, because the scenario is judged later from the matrix.
 
 **Load the matrix as a task list** (the harness's task tool, as above), one task per scenario, so progress is tracked and nothing is skipped. Order tasks by flow, following the flowcharts, not by file.
 
