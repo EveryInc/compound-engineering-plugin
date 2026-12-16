@@ -134,7 +134,7 @@ Considered and not built:
 
 ### Risks
 
-- **A third-party pack can name one of the app's own packs as its parent and win over it,** on purpose or because both use a common name such as `style`. It takes a pack the app declared, the exact id, and a rule that applies to the same work. The health check line shows the link, the warning of KTD3 names both folders when there are two, and an `id:` on either pack ends it. Refusing only the case with two folders would not close the deliberate one, and would leave an app that pins the parent at its own version without a link. The pull request discloses it.
+- **A third-party pack can name one of the app's own packs as its parent and win over it,** on purpose or because both use a common name such as `style`. It takes a pack the app declared, the exact id, and a rule that applies to the same work. The health check line shows the link, the warning of KTD3 names both folders when there are two, and an `id:` on the app's own pack ends it. Refusing only the case with two folders would not close the deliberate one, and would leave an app that pins the parent at its own version without a link. The pull request discloses it.
 - **Consumers apply R7 by judgment.** The resolver cannot tell that two rules disagree. The eval in the Verification Contract tests the path where a wrong reading costs most: a review whose finding is applied without a person.
 - **Older installs ignore the key.** The guide says to list both packs until every tool the app uses follows `extends` (R12).
 

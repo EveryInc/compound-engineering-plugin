@@ -4,7 +4,7 @@ import os from "os"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { ACPX_PIN, ACPX_RANGE } from "../helpers/acpx-pin"
-import { isolatedGitEnv, knowledgeFile, writeRuleFile } from "./helpers/packs-fixtures"
+import { isolatedGitEnv, knowledgeFile, writeKnowledgeFile, writeRuleFile } from "./helpers/packs-fixtures"
 
 // check-health cases spawn bash + git + the packs resolver; under full-suite load
 // they can cross the 5000ms default (AGENTS.md documents this flake mode).
@@ -1208,6 +1208,72 @@ describe("ce-setup check-health rule status", () => {
       expect(result.stdout).toContain("Project config healthy")
     } finally {
       await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+// A pack that extends another brings a pack the repo never declared, so its line
+// says which one, and a link that did not take is a config error like any other.
+describe("ce-setup check-health extended packs", () => {
+  let root: string
+  const health = async (uses: string, cache?: string) => {
+    await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+    await writeFile(path.join(root, "compound.yaml"), `uses:\n${uses}`)
+    return runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin", cache ? { CE_PACKS_CACHE_ROOT: cache } : undefined)
+  }
+  const writeBrand = async (home: string) => {
+    writeKnowledgeFile(path.join(home, "every-visual"), "type.md", "Headings use the brand face")
+    writeKnowledgeFile(path.join(home, "every-frontier"), "ground.md", "Pages sit on white")
+    await writeFile(path.join(home, "every-frontier", "README.md"), "---\nextends: every-visual\n---\n\n# Frontier\n")
+  }
+  const packLines = (stdout: string) => stdout.split("\n").filter((line) => line.includes("  pack "))
+  beforeAll(async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    await initGitRepo(root)
+    await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+    await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+    await writeBrand(path.join(root, "packs"))
+  })
+  afterAll(() => rm(root, { recursive: true, force: true }))
+
+  test("shows on the extending pack's line which pack it extends", async () => {
+    const result = await health("  - source: packs/every-frontier\n")
+    expect(packLines(result.stdout)).toEqual(["  🟢  pack every-frontier -- extends every-visual", "  🟢  pack every-visual"])
+    expect(result.stdout).toContain("Project config healthy")
+  })
+
+  test("shows it for a git source, beside the ref both packs came from", async () => {
+    const upstream = await mkdtemp(path.join(os.tmpdir(), "ce-packs-up-"))
+    const cache = await mkdtemp(path.join(os.tmpdir(), "ce-packs-cache-"))
+    const g = (...args: string[]) => Bun.$`git -C ${upstream} ${args}`.env(isolatedGitEnv).quiet()
+    try {
+      await Bun.$`git init -q ${upstream}`.env(isolatedGitEnv).quiet()
+      await writeBrand(path.join(upstream, "packs"))
+      await g("add", "-A")
+      await g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "p")
+      await g("tag", "v1")
+      const result = await health(`  - source: file://${upstream}\n    ref: v1\n    path: packs\n    pack: every-frontier\n`, cache)
+      expect(packLines(result.stdout)).toEqual([
+        "  🟢  pack every-frontier (v1) -- extends every-visual",
+        "  🟢  pack every-visual (v1)",
+      ])
+    } finally {
+      await rm(upstream, { recursive: true, force: true })
+      await rm(cache, { recursive: true, force: true })
+    }
+  })
+
+  test("reports a pack it cannot find as one config error and shows no link", async () => {
+    const alone = await mkdtemp(path.join(os.tmpdir(), "ce-packs-alone-"))
+    try {
+      await writeBrand(alone)
+      const result = await health(`  - source: ${alone}/every-frontier\n`)
+      expect(packLines(result.stdout)).toEqual(["  🟢  pack every-frontier"])
+      expect(result.stdout.match(/Pack config error:/g)?.length).toBe(1)
+      expect(result.stdout).toContain("pack `every-frontier` extends `every-visual`, which is neither beside it")
+      expect(result.stdout).toContain("1 project issue(s) found")
+    } finally {
+      await rm(alone, { recursive: true, force: true })
     }
   })
 })
