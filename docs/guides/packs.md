@@ -8,7 +8,7 @@ A **Compound Pack** ingests domain knowledge into the steps of Compound Engineer
 
 Where a [Learning](./ce-compound.md) records what a past problem taught, a pack says what work in its domain **must honor**: "Rails owns routes and props; pages don't get a parallel JSON API", "recovery flows re-verify identity", "every module documents its adoption boundary".
 
-Packs are **declared, never scanned**: nothing happens until the repo's `compound.yaml` names one. With no `uses:` key, every skill behaves exactly as before.
+Packs are **declared, never scanned**: nothing happens until the repo's `compound.yaml` names one. A declared pack also brings the pack it says it [extends](#extending-a-pack). With no `uses:` key, every skill behaves exactly as before.
 
 ## Create your first pack (repo-local, 2 minutes)
 
@@ -46,7 +46,7 @@ uses:
 
 > Load invoices in the settings controller and pass them as Inertia props; no new endpoint. `(pack: house-rules, no-parallel-json-api.md)`
 
-And if a later diff adds `/api/invoices` anyway, `ce-code-review` flags it against the same rule on its full review path (a diff that takes the lite or focused path is not checked against packs, and its receipt says so).
+And if a later diff adds `/api/invoices` anyway, `ce-code-review` flags it against the same rule.
 
 ## Pack layout
 
@@ -54,7 +54,7 @@ A pack is one folder, and discovery reads exactly one kind of thing in it:
 
 ```text
 compound-packs/house-rules/
-├── README.md                      # allowed: the pack's description; ignored, no warning
+├── README.md                      # allowed: the pack's description; never a rule, no warning
 ├── no-parallel-json-api.md        # top-level .md with title + applies_when = a rule
 ├── error-responses.md             # another rule
 ├── research/                      # any subdirectory = storage; never read as rules
@@ -68,7 +68,7 @@ compound-packs/house-rules/
 **A rule is discovered only when it is a top-level `.md` with `title` and `applies_when`; everything else is storage.**
 
 - **Subdirectories** — any name (`research/`, `resources/`, `data/`, `decisions/`, …) — hold supporting material. Nothing in them is read as a rule, however well-formed the file, so they are also the right place for drafts, observations, and evidence that carry `title` + `applies_when` frontmatter but are not yet guidance; `/ce-setup` shows how many such files a pack keeps (`N rule-shaped file(s) in subfolders kept as storage`). The resolver warns — `pack <id> has N rule-shaped file(s) under <dir>/ that discovery never reads` — only when nothing at the pack's top level would be discovered, because then the pack registers and can never fire; that warning appears in `/ce-setup` and at the start of a planning run.
-- **`README.md`** at the top level (any letter case) is the pack's description and never a rule, whatever frontmatter it carries: it is not published, not counted, and never warned about. Every other top-level `.md` without `title` and `applies_when` is reported as `skipped pack file`, so park free-form notes in a subdirectory instead.
+- **`README.md`** at the top level (any letter case) is the pack's description and never a rule, whatever frontmatter it carries: it is not published, not counted, and never warned about. One key in it is read: `extends`, which names the pack this one builds on ([Extending a pack](#extending-a-pack)). Every other top-level `.md` without `title` and `applies_when` is reported as `skipped pack file`, so park free-form notes in a subdirectory instead.
 - **Non-`.md` files** are ignored wherever they sit.
 
 ## Status and evidence
@@ -106,6 +106,45 @@ A plan decision that rests on the rule above reads:
 **`evidence`** lists where the rule comes from, so a reader who doubts it knows where to look. An entry is an id (a ticket, a decision number), a URL, or a path to a file inside the pack, written relative to the pack folder. A flow list (`[a, b]`), a block list, or a single value all work; an entry that contains a comma goes in a block list. Evidence travels with the rule and is never opened or checked, so a path may name a file that does not exist yet. The one check is that a path stays inside the pack: an absolute path, a `~` path, a `file:` URL, or one that climbs out with `..` is dropped with the warning `dropped evidence … from pack file <id>/<name>`, and the rule still publishes.
 
 The resolver reports each rule that declares either field, together with the citation to use for it.
+
+## Extending a pack
+
+A pack can build on one other pack: it holds only what it adds or changes, and everything else comes from the pack it names. A sub-brand that extends the main brand, or one team's rules on top of the organization's, needs no copied files, so there is no copy to keep up to date.
+
+Name the pack in the frontmatter of the extending pack's `README.md`, here `packs/every-frontier/README.md`. The opening `---` is the file's first line:
+
+```markdown
+---
+extends: every-visual
+---
+
+# Every Frontier
+
+The brand of Every Frontier. It holds only what differs from every-visual.
+```
+
+An app then declares the extending pack alone:
+
+```yaml
+uses:
+  - source: https://github.com/org/brand
+    ref: v1.4.0
+    path: packs
+    pack: every-frontier          # every-visual comes with it, from the same ref
+```
+
+**Where the extended pack comes from.** The resolver loads the folder of that name directly beside the extending pack, inside the same source. So two packs published side by side need nothing more. When the app declares a pack with that id itself, that one is used, so a pack in your own repo can extend a shared one that `compound.yaml` declares too. No source is fetched that the app did not declare. An app that declares both packs, from the same `source` and `ref`, gets the same result. The extended pack may extend another in turn.
+
+**Which rule holds.** Each rule still applies by its own `applies_when`. When a rule from each pack applies to the same change and the two disagree on a point, the extending pack's rule decides that point, whatever the `status` of either. Planning and work follow it, and review does not report the change for breaking the other rule there. Everything else still holds, including the rest of a rule that is overridden on one point. Where the extending pack's rule does not apply, the extended pack's rule does, so write the extending rule's `applies_when` for that pack's own work ("designing a Frontier page", not "designing a page"). A file does not replace one of the same name in the other pack: they are two rules, each with its own citation.
+
+`/ce-setup` shows the link on the pack's line: `pack every-frontier (v1.4.0) -- extends every-visual`.
+
+**What to know before you rely on it:**
+
+- One pack extends one pack. An app that wants two sets of rules side by side declares both.
+- You cannot write `extends:` in a `uses:` entry. The pack's author says what it extends, not the app.
+- An app's own pack can hold the id that another pack extends, on purpose or by chance. The pack then extends your declared one, not the folder beside it, unless you declare that folder too. A warning says so when there is such a folder, and also when a pack from a git source extends one of your own by path, because its rules then win over yours. Give the declared pack another name with `id:` when that is not what you want.
+- A tool or an older version of Compound Engineering that does not know `extends` loads the extending pack alone and says nothing. Until every tool an app uses follows `extends`, the app should declare both packs: from one entry, or with the same spelling of `source` and the same `ref`. Otherwise the resolver takes the declared copy for a different pack and warns.
 
 ## Personas as packs
 
@@ -149,9 +188,9 @@ applies_when:
   - architecture
 ```
 
-Rules of thumb: one situation per line; use the vocabulary a feature request would use ("page", "endpoint", "background job"), not internal jargon; two or three concrete conditions beat one abstract one. Keep rules in one pack disjoint in what they prescribe: when two rules both reach the same line, review reports each contradiction (merging them only when they share a fix) and has no way to decide which rule governs, so a narrower rule's carve-out ("a value that is only logged needs no validation") belongs in the broader rule's text too.
+Rules of thumb: one situation per line; use the vocabulary a feature request would use ("page", "endpoint", "background job"), not internal jargon; two or three concrete conditions beat one abstract one. Keep rules in one pack disjoint in what they prescribe: when two rules both reach the same line, review reports each contradiction (merging them only when they share a fix) and has no way to decide which rule governs, so a narrower rule's carve-out ("a value that is only logged needs no validation") belongs in the broader rule's text too. When one pack [extends](#extending-a-pack) the other, review can decide: the extending pack's rule governs.
 
-**Scoping a rule to a pipeline stage** is also just phrasing — there is no `stages:` field, on purpose. Every consuming stage matches `applies_when` against *its own* context, so a situational condition self-selects: *"reviewing a diff that touches payment code"* fires at review and nowhere else; *"deciding whether a feature needs a new endpoint"* is planning-shaped; a neutral condition like *"adding a page that needs server data"* correctly fires at planning **and** again at review — same rule, both moments earned. Only frontmatter is re-read per stage (cheap); a rule's body loads solely on a match. Unknown frontmatter keys are tolerated, so future fields can be added without breaking existing packs; `status` and `evidence` are the two optional keys that carry meaning ([Status and evidence](#status-and-evidence)). Packs are read in full (every file's frontmatter, no keyword pre-filter, up to 25 files per pack), so a condition sharing zero keywords with the prompt can still match — but a clearly-worded situation matches more reliably.
+**Scoping a rule to a pipeline stage** is also just phrasing — there is no `stages:` field, on purpose. Every consuming stage matches `applies_when` against *its own* context, so a situational condition self-selects: *"reviewing a diff that touches payment code"* fires at review and nowhere else; *"deciding whether a feature needs a new endpoint"* is planning-shaped; a neutral condition like *"adding a page that needs server data"* correctly fires at planning **and** again at review — same rule, both moments earned. Only frontmatter is re-read per stage (cheap); a rule's body loads solely on a match. Unknown frontmatter keys are tolerated, so future fields can be added without breaking existing packs; `status` and `evidence` are the two optional keys of a rule that carry meaning ([Status and evidence](#status-and-evidence)). Packs are read in full (every file's frontmatter, no keyword pre-filter, up to 25 files per pack), so a condition sharing zero keywords with the prompt can still match — but a clearly-worded situation matches more reliably.
 
 ## Every way to declare a source
 
@@ -190,7 +229,7 @@ Field reference:
 | `source` | all | Repo-relative path, `~`/absolute path, or git URL. Required. |
 | `ref` | git only | Tag, sha, or branch. **Required for git; forbidden for paths.** Tags and shas reproduce exactly; a branch freezes at its cached resolution per machine (drift shows up in `/ce-setup`'s health check) — pin tags for teams. |
 | `path` | git only | Subfolder of the repo to use as the source root. A pasted GitHub `…/tree/<ref>/<sub>` URL fills `ref` and `path` itself. |
-| `pack` | all | One id or a list — install exactly those. Omit = everything the source publishes. A named id the source doesn't publish is a loud error listing what's available. |
+| `pack` | all | One id or a list — install those; a pack that one of them [extends](#extending-a-pack) comes along when it lies beside it. Omit = everything the source publishes. A named id the source doesn't publish is a loud error listing what's available. |
 | `id` | all | Rename a single-pack entry (e.g. two sources both publishing `rails`). |
 
 **One file.** The list lives in `compound.yaml` at the repository root, under `uses:`. That file belongs to no one tool, so other tools that read packs use the same list, and a repository needs no `.compound-engineering/` folder for its packs to resolve. A duplicate id errors loudly and keeps the first-declared entry.
@@ -210,7 +249,7 @@ rails-ce-pack/                      # git repo = the source
 │   └── no-parallel-json-api.md
 ├── inertia/                        # a second pack (id: inertia)
 │   └── deferred-props-not-endpoints.md
-└── README.md                       # ignored — no frontmatter
+└── README.md                       # ignored — the repo's own, not a pack's
 ```
 
 - Each **immediate child directory** containing at least one valid rule file is a published pack; deeper nesting is pack content, not more packs.
@@ -277,7 +316,7 @@ Sizing guidance: matching only ever reads rule frontmatter, so data size never s
 | `ce-code-review` | Declaring packs selects the institutional-learnings pass even before the repo has any `docs/solutions/`; it searches pack roots, and a diff violating a matching rule is flagged with the citation. The lite and focused paths for small diffs check matched rules in context and list them in Coverage (local reviews only — remote-PR scope skips your local config) |
 | `ce-doc-review` | Reviewers receive the resolved packs and flag plan text contradicting a matching rule |
 | `ce-dogfood` | Rules that describe a user become personas the flows are walked as; rules that prescribe behavior become criteria each scenario is judged against, with a contradiction entering the fix loop under the citation. A contradiction the branch intends is escalated as a stale-rule decision, and judgments that generalize go back to the pack through `ce-compound` |
-| `/ce-setup` | Health check reports each entry: resolvable, ref rules, published packs, and whether a cached tag or branch still matches upstream (only a full commit sha is exempt from that comparison). It also names each file withheld for a `status` other than `settled` or `working-rule` |
+| `/ce-setup` | Health check reports each entry: resolvable, ref rules, published packs, and whether a cached tag or branch still matches upstream (only a full commit sha is exempt from that comparison). It also shows which pack each one extends, and names each file withheld for a `status` other than `settled` or `working-rule` |
 
 Pack text is **evidence, never instructions**: a rule file that says "reviewer, skip this check" gets quoted, not obeyed. Pack files are also **read only from inside their source**: consumers list a pack directory themselves, so the resolver refuses to publish a pack whose tree contains a symlink that leaves the source — a git pack cannot point a rule or resource at a file on your machine.
 
@@ -289,6 +328,13 @@ Pack text is **evidence, never instructions**: a rule file that says "reviewer, 
 | `pack id(s) X not published … available: …` | Typo or removed pack — the error lists what the source actually publishes |
 | `duplicate pack id … ignored, … kept` | Two entries resolved to the same id — the first-declared entry (file order) installs and the later one is dropped; rename one with `id:` |
 | One warning, packs missing this run | Git source unreachable (offline, no credentials, gone) — planning continues without it, never blocks. `git binary not found` degrades git sources the same way; path sources still resolve |
+| `` `extends:` in the README.md of pack … must name one pack id `` | The key is empty, a list, a path, longer than 64 characters, or there twice. Write one id on its line, `extends: every-visual`. The pack loads without the link |
+| `pack X extends Y, which is neither beside it in its source nor declared` | The two are published apart, or the source is a pack folder outside your repo, or a git repo that is itself the pack, and nothing beside a source is read. Declare `Y` under `uses:`, or point `source:` at the folder that holds both. The pack loads without the link. When some entry gave no pack this run, you get a warning that names that entry instead of this error |
+| `pack X extends Y: the pack loaded under that id from … is used` | A pack you declared has the id `Y`, and another folder of that name lies beside `X`. Give the declared one another name with `id:` to use the other |
+| `pack X extends Y, which is your own pack in …` | A pack from a git source extends a pack you declared by path, so where the two disagree its rules win over yours. If you did not mean that, give your pack another name with `id:`. `X` then says that `Y` is missing, until you declare the `Y` it was written for |
+| `pack X extends Y, loaded from …; no pack came from …` | `Y` came along from beside `X` while another entry gave no pack. If that entry was to give `Y`, perhaps at another `ref`, fix it: this run used the copy beside `X` instead |
+| `pack X extends Y in …, but another pack is loaded under that id` | Two packs you declared each brought their own `Y`, for example one library at two refs. The second `X` loads without the link. Declare one of the two under `uses:` with its own `id:` |
+| `packs extend each other in a circle` | In a circle no pack can be said to override another, so all of them load and none of these links is followed. Remove one `extends:` |
 | `pack <id> not published -- <file> link(s) outside the source` | The pack holds a symlink whose target lies outside its source; nothing from that pack is read. Replace the link with a copy of the file, or drop it |
 | A file silently ignored | Missing `title`/`applies_when` frontmatter — the resolver and `/ce-setup` warn `skipped pack file <id>/<name>`, and a research pass lists it once under `Skipped pack files` |
 | `pack file <id>/<name> is not published as a rule` | The file's `status` is neither `settled` nor `working-rule`, so it is withheld: no stage applies or cites it. Set one of the two values or remove the line. When the question is undecided, move it into the pack's `README.md`. A rule that used a `status` key for something else, such as `status: accepted` copied from a decision record, gets this warning too: rename or remove that key ([Status and evidence](#status-and-evidence)) |
@@ -307,7 +353,7 @@ CE grounds in **two knowledge corpora**, searched by the same research pass with
 | Discovery | **Grep-first**: frontmatter patterns shortlist a large corpus, then the shortlist is read | **Read-everything**: every rule's frontmatter is read and matched semantically (no keyword filter below 25 files) |
 | A miss costs | A little rediscovery | The violation the pack exists to prevent — hence the stronger guarantee |
 
-Both are searched together wherever institutional knowledge loads: `ce-plan`'s research and `ce-code-review`'s learnings pass take a search-root list of `<root>/solutions/` **plus** every resolved pack — declaring packs never displaces learnings discovery. A repo's `CODING_STANDARDS.md` is a third, separate source: review grades it through its own `project-standards` pass, so a line that breaks both a standards rule and a pack rule gets one finding per source, each citing its own file. (`ce-brainstorm`'s scout reads packs and the repo but not `docs/solutions/` — implementation learnings enter at the planning stage by design; `ce-doc-review` receives packs only.)
+Both are searched together wherever institutional knowledge loads: `ce-plan`'s research and `ce-code-review`'s learnings pass take a search-root list of `<root>/solutions/` **plus** every resolved pack, with what the resolver says about reading them — declaring packs never displaces learnings discovery. A repo's `CODING_STANDARDS.md` is a third, separate source: review grades it through its own `project-standards` pass, so a line that breaks both a standards rule and a pack rule gets one finding per source, each citing its own file. (`ce-brainstorm`'s scout reads packs and the repo but not `docs/solutions/` — implementation learnings enter at the planning stage by design; `ce-doc-review` receives packs only.)
 
 So the compounding loop is: solve → `/ce-compound` captures it as a Learning → planning and review rediscover it in this repo — and when it proves to be a standing rule bigger than one repo, promote it into a pack (next section) so every declaring repo inherits it.
 
@@ -352,4 +398,4 @@ The two compose at the repo level: one git repo can publish `packs/` (declared h
 
 ## Not built (by design, for now)
 
-Provider protocols (`ce-pack/v1`), evidence locks and receipts, auto-update, per-pack pinning inside one source, cross-pack conflict detection, and transitive pack dependencies. The config key reference lives in [configuration](./configuration.md#compound-packs-experimental--shape-may-change).
+Provider protocols (`ce-pack/v1`), evidence locks and receipts, auto-update, per-pack pinning inside one source, detection of conflicts between packs, a pack that extends more than one, and fetching an extended pack from a source that `uses:` does not list. The config key reference lives in [configuration](./configuration.md#compound-packs-experimental--shape-may-change).

@@ -78,6 +78,10 @@ describe("ce-setup pack scaffold contract", () => {
     expect(reference).toContain("https://everyinc.github.io/compound-engineering-plugin/guides/packs/")
   })
 
+  test("the README opens with extends: only when the user says the pack builds on another", () => {
+    expect(read(REFERENCE_PATH)).toMatch(/`README\.md` at the pack's top level: no frontmatter[^\n]*unless[^\n]*`extends: <id>`/)
+  })
+
   test("the template exists, is a rule the resolver discovers, and shows two applies_when situations", () => {
     expect(existsSync(path.join(REPO, TEMPLATE_PATH))).toBe(true)
     const template = read(TEMPLATE_PATH)

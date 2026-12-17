@@ -939,6 +939,8 @@ for r in roots:
                     line += " -- cached resolution is behind upstream"
             except Exception:
                 pass  # offline or slow remote: silently skip the drift note
+    if r.get("extends"):
+        line += " -- extends " + r["extends"]
     # Subdirectories are storage, so rule-shaped files there are a note on the
     # OK line, never a warning: the author may keep drafts and evidence with frontmatter.
     nested = r.get("nested_rule_shaped", 0)

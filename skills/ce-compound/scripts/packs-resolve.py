@@ -16,9 +16,9 @@ A rule's frontmatter may say how settled the rule is and where it comes from:
     status: working-rule                 # or settled
     evidence: [research/adr-002.md, TICKET-41, https://example.com/adr]
 
-A root whose rules declare neither key is printed exactly as above. Otherwise
-the root also carries the keys that apply, and the output carries one
-`citation_rule` sentence saying how to use them:
+A root whose rules declare neither key gains nothing from this. Otherwise the
+root also carries the keys that apply, and the output carries a `citation_rule`
+saying how to use them:
 
     "rules": [{"file": "error-responses.md", "status": "working-rule",
                "evidence": ["research/adr-002.md", "TICKET-41"],
@@ -31,6 +31,20 @@ each rule-shaped file whose `status` is any other value: it is not published as
 a rule, and a warning names it. Evidence is passed through as written and never
 opened; an entry shaped like a path is dropped, with a warning, when it is
 absolute or resolves outside the pack.
+
+A pack may build on one other pack, named in the frontmatter that opens its
+own `README.md`:
+
+    extends: every-visual
+
+The named pack is loaded too, and so is any pack that one extends. It is the
+folder of that name directly beside the extending pack, inside the same source;
+when that folder is not loaded and `compound.yaml` declares another pack under
+the id, it is the declared one. No source is ever fetched for it. The extending
+root then carries the loaded pack's id, and `citation_rule` says which of the
+two governs where they disagree:
+
+    "extends": "every-visual"
 
 Exit 0 whenever resolution ran (per-entry failures are data in `errors` /
 `warnings`); non-zero only when the resolver itself cannot run. Consumers treat
@@ -391,7 +405,8 @@ def resolve_git_source(url: str, ref: str, warnings: list, label: str) -> str | 
 _FRONTMATTER_KEYS = ("title:", "applies_when:")
 _FRONTMATTER_CAP = 64 * 1024  # frontmatter must close within this many characters
 # A pack's README is its description, never a rule, whatever frontmatter it
-# carries: it is not published, not reported as skipped, and not counted.
+# carries: it is not published, not reported as skipped, and not counted. The
+# one key read from it is `extends:`.
 _README = "readme.md"
 
 
@@ -535,7 +550,7 @@ def nested_rules_warning(pack_id: str, pack_dir: str, boundary: str) -> str | No
 _STATUS_CITATION = {"settled": "", "working-rule": ", working rule"}
 _QUOTE_CAP = 40  # characters of pack-authored text quoted inside one warning
 # The one statement of how a consumer cites and applies what `rules` and
-# `withheld` report; printed with the output whenever a root carries either.
+# `withheld` report; printed as `citation_rule` whenever a root carries either.
 CITATION_RULE = (
     "Cite a rule listed under `rules` by its `citation`: follow a working rule as"
     " current practice and say that it is one, state a settled rule flatly, and"
@@ -803,29 +818,176 @@ def resolve_entry(entry: dict, repo_root: str, roots: list, warnings: list, erro
         selected = {str(override): next(iter(selected.values()))}
 
     for pack_id, pack_dir in selected.items():
-        # Consumers list the pack directory themselves, so a link that leaves
-        # the source anywhere inside it would let pack content read files off
-        # the user's machine: refuse the whole pack. (Top-level escapes were
-        # already named as skipped during enumeration.)
-        leaks = _escaping_links(pack_dir, boundary)
-        if leaks:
-            names = ", ".join(f"`{os.path.relpath(p, pack_dir)}`" for p in leaks)
-            errors.append(f"{label}: pack `{pack_id}` not published -- {names} link(s) outside the source")
-            continue
-        for child in _contained_md_files(pack_dir, boundary, []):
-            name = os.path.basename(child)
-            if os.path.isfile(child) and not _is_knowledge_file(child):
+        publish_pack(pack_id, pack_dir, boundary, label, git_meta, roots, warnings, errors)
+
+
+def publish_pack(pack_id: str, pack_dir: str, boundary: str, label: str, git_meta: dict | None,
+                 roots: list, warnings: list, errors: list) -> bool:
+    """Append one pack's root, or refuse the pack with one error. True when it
+    was published. `git_meta` is the `url` and `ref` of a git source."""
+    # Consumers list the pack directory themselves, so a link that leaves
+    # the source anywhere inside it would let pack content read files off
+    # the user's machine: refuse the whole pack. (Top-level escapes were
+    # already named as skipped during enumeration.)
+    leaks = _escaping_links(pack_dir, boundary)
+    if leaks:
+        names = ", ".join(f"`{os.path.relpath(p, pack_dir)}`" for p in leaks)
+        refusal = f"{label}: pack `{pack_id}` not published -- {names} link(s) outside the source"
+        if refusal not in errors:  # one entry can reach a pack by name and through `extends`
+            errors.append(refusal)
+        return False
+    for child in _contained_md_files(pack_dir, boundary, []):
+        name = os.path.basename(child)
+        if os.path.isfile(child) and not _is_knowledge_file(child):
+            warnings.append(
+                f"{label}: skipped pack file `{pack_id}/{name}` (missing `title`/`applies_when` frontmatter)"
+            )
+    # A published pack has a rule at its top level, so rule-shaped files in
+    # its subdirectories are storage: counted for the health report, not warned.
+    nested_total, _ = nested_rule_shaped(pack_dir, boundary)
+    root = {"id": pack_id, "dir": pack_dir, "nested_rule_shaped": nested_total,
+            "_label": label, "_boundary": boundary, "_git_meta": git_meta}
+    if git_meta:
+        root.update(git_meta)
+    root.update(rule_report(pack_id, pack_dir, boundary, label, warnings))
+    roots.append(root)
+    return True
+
+
+# --- extending a pack --------------------------------------------------------
+
+# A pack id as `extends:` may name it. Only ever compared with a listed name.
+# The length is capped because messages repeat it whole.
+_PACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# How a consumer reads two packs of which one extends the other; printed in
+# `citation_rule` whenever a root carries `extends`. It is fixed text: the ids
+# stay in the roots, so no pack-authored text enters a sentence that is followed.
+EXTENDS_RULE = (
+    "A root's `extends` names the pack it builds on, which may itself build on another."
+    " Where a rule of the extending pack and a rule of a pack it builds on both apply to the"
+    " work, each by its own `applies_when`, and disagree on a point, follow and cite the"
+    " extending pack's rule on that point, whatever the `status` of either, and never report"
+    " the work for breaking the other on that point. Everything else still holds, including"
+    " the rest of a rule overridden on one point."
+)
+
+
+def _extended_id(root: dict, errors: list) -> str | None:
+    """The pack id that `extends:` names in the frontmatter of a pack's README.
+    None when the key is absent, and when it names anything but one id, which
+    is an error."""
+    pack_dir = root["dir"]
+    readme = next((name for name in sorted(os.listdir(pack_dir)) if name.lower() == _README), None)
+    lines = _frontmatter(os.path.join(pack_dir, readme)) if readme else None
+    keys = [_TOP_LEVEL_KEY.match(_strip_comment(line)) for line in lines or ()]
+    named = [_text(key.group(2) or "") for key in keys if key and key.group(1) == "extends"]
+    if not named:
+        return None
+    if len(named) == 1 and _PACK_ID.fullmatch(named[0]):
+        return named[0]
+    errors.append(
+        f"{root['_label']}: `extends:` in the README.md of pack `{root['id']}` must name one pack id"
+        f" on its line (got `{_one_line(', '.join(named))}`)"
+    )
+    return None
+
+
+def _pack_beside(root: dict, pack_id: str) -> str | None:
+    """The pack folder named `pack_id` directly beside `root`'s own folder.
+    Only a folder inside the source is listed: the one around a source that is
+    itself a pack holds whatever else the machine keeps there."""
+    home, boundary = os.path.dirname(root["dir"]), root["_boundary"]
+    if not _within(os.path.realpath(home), boundary):
+        return None
+    for name, child in _contained_child_dirs(home, boundary, []):
+        if name == pack_id and _has_knowledge_files(child, boundary, []):
+            return child
+    return None
+
+
+def follow_extends(roots: list, empty: list, warnings: list, errors: list) -> None:
+    """Load the pack each root extends when it lies beside it, then set
+    `extends` on the root to the id of the pack it is linked to. Loading comes
+    first for every root, so a parent that a later root brings along is found
+    too. `empty` names the entries that resolved to no pack this run. A pack
+    whose link cannot be followed stays loaded without it, and one message says
+    why."""
+    def loaded(directory):
+        real = os.path.realpath(directory)
+        return next((r for r in roots if os.path.realpath(r["dir"]) == real), None)
+
+    declared, wanted = {root["id"] for root in roots}, []
+    for root in roots:  # grows: a pack that is brought along is followed in turn
+        try:
+            pack_id = _extended_id(root, errors)
+            if pack_id is None:
+                continue
+            beside = _pack_beside(root, pack_id)
+            if beside and pack_id not in declared and not loaded(beside):
+                holder = next((r for r in roots if r["id"] == pack_id), None)
+                if holder:  # the app declared neither, so nothing says which one it means
+                    errors.append(
+                        f"{root['_label']}: pack `{root['id']}` extends `{pack_id}` in {beside}, but another pack"
+                        f" is loaded under that id from {holder['dir']} -- declare one of the two with its own `id:`"
+                    )
+                    continue
+                if not publish_pack(pack_id, beside, root["_boundary"], root["_label"],
+                                    root["_git_meta"], roots, warnings, errors):
+                    continue
+                if empty:  # one of those entries may be the app's own choice for this id
+                    warnings.append(
+                        f"{root['_label']}: pack `{root['id']}` extends `{pack_id}`, loaded from {beside}; no pack came"
+                        f" from {', '.join(empty)}, so if that was to give `{pack_id}`, this one stands in for it"
+                    )
+            wanted.append((root, pack_id, beside))
+        except Exception as exc:  # one pack's surprise is that pack's error, not everyone's
+            errors.append(f"{root['_label']}: unexpected error following `extends` of pack `{root['id']}`: {exc}")
+
+    by_id = {root["id"]: root for root in roots}
+    for root, pack_id, beside in wanted:
+        says = f"{root['_label']}: pack `{root['id']}` extends `{pack_id}`"
+        parent = loaded(beside) if beside else None
+        if parent is None and pack_id in by_id:
+            parent = by_id[pack_id]
+            if beside:
                 warnings.append(
-                    f"{label}: skipped pack file `{pack_id}/{name}` (missing `title`/`applies_when` frontmatter)"
+                    f"{says}: the pack loaded under that id from {parent['dir']} is used, not the one beside it"
+                    f" in {beside} -- rename the loaded one with `id:` to use the other"
                 )
-        # A published pack has a rule at its top level, so rule-shaped files in
-        # its subdirectories are storage: counted for the health report, not warned.
-        nested_total, _ = nested_rule_shaped(pack_dir, boundary)
-        root = {"id": pack_id, "dir": pack_dir, "nested_rule_shaped": nested_total, "_label": label}
-        if git_meta:
-            root.update(git_meta)
-        root.update(rule_report(pack_id, pack_dir, boundary, label, warnings))
-        roots.append(root)
+            elif root["_git_meta"] and not parent["_git_meta"]:
+                warnings.append(
+                    f"{says}, which is your own pack in {parent['dir']}: where the two disagree, the rules of"
+                    f" `{root['id']}` win over yours -- give your pack another `id:` if that is not what you want"
+                )
+        if parent is not None:
+            root["extends"] = parent["id"]
+        elif empty:
+            warnings.append(f"{says}, which is not loaded this run; no pack came from {', '.join(empty)}")
+        else:
+            errors.append(
+                f"{says}, which is neither beside it in its source nor declared -- declare `{pack_id}`"
+                f" under `{USES_KEY}:`, or point `source:` at the folder that holds both"
+            )
+    _drop_circles(roots, errors)
+
+
+def _drop_circles(roots: list, errors: list) -> None:
+    """Unlink every pack of a circle, with one error. None of them is the
+    narrower one, so keeping any link would let declaration order pick the pack
+    that wins."""
+    by_id = {root["id"]: root for root in roots}
+    for root in roots:
+        circle, above = [root["id"]], root.get("extends")
+        while above is not None and above not in circle:
+            circle.append(above)
+            above = by_id[above].get("extends")
+        if above == root["id"]:
+            errors.append(
+                f"{root['_label']}: packs extend each other in a circle"
+                f" ({' -> '.join(f'`{pack_id}`' for pack_id in [*circle, above])}); none of these links is followed"
+            )
+            for pack_id in circle:
+                del by_id[pack_id]["extends"]
 
 
 def _emit(declared_only: bool, entries: list, roots: list, warnings: list, errors: list,
@@ -834,8 +996,11 @@ def _emit(declared_only: bool, entries: list, roots: list, warnings: list, error
         print(json.dumps({"declared": declared, "entries": len(entries), "errors": errors}))
     else:
         out = {"roots": [{k: v for k, v in r.items() if not k.startswith("_")} for r in roots]}
-        if any("rules" in r or "withheld" in r for r in roots):
-            out["citation_rule"] = CITATION_RULE
+        guidance = [CITATION_RULE] if any("rules" in r or "withheld" in r for r in roots) else []
+        if any("extends" in r for r in roots):
+            guidance.append(EXTENDS_RULE)
+        if guidance:
+            out["citation_rule"] = " ".join(guidance)
         out.update({"warnings": warnings, "errors": errors, "entries": len(entries)})
         print(json.dumps(out))
     return 0
@@ -891,11 +1056,15 @@ def _main(argv: list) -> int:
             _entry_shape_ok(entry, _entry_label(entry), errors)
         return _emit(True, entries, roots, warnings, errors, declared=bool(entries or errors))
 
+    empty = []  # entries that resolved to no pack
     for entry in entries:
+        before = len(roots)
         try:
             resolve_entry(entry, repo_root, roots, warnings, errors)
         except Exception as exc:  # one entry's surprise is that entry's error, not everyone's
             errors.append(f"{_entry_label(entry)}: unexpected error resolving entry: {exc}")
+        if len(roots) == before:
+            empty.append(_entry_label(entry))
 
     by_id = {}
     final = []
@@ -909,6 +1078,7 @@ def _main(argv: list) -> int:
             continue
         by_id[root["id"]] = root
         final.append(root)
+    follow_extends(final, empty, warnings, errors)
     return _emit(False, entries, final, warnings, errors)
 
 
