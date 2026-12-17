@@ -340,7 +340,8 @@ describe("what can never happen", () => {
     const list = [...src.match(/ALLOWED = \{([^}]+)\}/)![1]!.matchAll(/"([\w-]+)"/g)].map((m) => m[1]!)
     expect(list.filter((c) => !all.includes(c))).toEqual([])
     // A new one is refused until someone decides it belongs here.
-    expect(all.filter((c) => !list.includes(c)).sort()).toEqual(["close", "direct", "drop", "gate", "guard", "land", "looked", "page", "update"])
+    expect(all.filter((c) => !list.includes(c)).sort()).toEqual(["close", "direct", "drop", "gate", "guard", "jira-resolve", "land", "looked", "page", "update"])
+    expect(w.t("jira-resolve", "--job", "example").json.reasons).toEqual(["upstream-mode"])
   })
 
   test("a job cannot open a PR, and the upstream commands need the mode", () => {

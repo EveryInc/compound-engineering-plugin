@@ -57,6 +57,7 @@ if a[0] == "api":
         if m and w["prs"][m[1]].get("updated_head"): w["prs"][m[1]]["headRefOid"] = w["prs"][m[1]]["updated_head"]
         if m and w.get("view_fails_after_update"): w["view_fails"] = True
         json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
+    if u == "repos/o/r/issues/comments/42": out(w.get("jira_approval", {}))
     if u == "repos/o/r": out(w.get("repo_facts", {"allow_squash_merge": True}))
     if "/collaborators/" in u: out({"permission": w.get("permission", "none")})
     if u == "repos/o/r/pulls?state=open&per_page=100" and "--paginate" in a:

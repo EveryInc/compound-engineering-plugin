@@ -2,7 +2,9 @@
 
 Interactive only. This is the payer's own setup, once, on one machine: how many tokens to spend, on which repositories, and when. It changes no repository and decides nothing that happens inside one. A repository's own settings are `references/welcome.md`.
 
-Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.compound-engineering/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
+Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.compound-engineering/afg/budget.yaml` present, show the safe settings from `allocate.py check` and ask only about what the user wants to change. Offer choices based on the repositories, their contracts, and the host's schedules.
+
+The budget file may contain a Jira credential. Keep the raw file out of the conversation and preserve its Jira block when editing the budget. If an edit requires reading the credential, have the operator edit the file directly.
 
 ## Questions
 
