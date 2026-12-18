@@ -107,7 +107,6 @@ function sandbox(providers: string[], stream = acpStream({ text: review() }), ex
     home,
     logs,
     env: {
-      ...process.env,
       PATH: bin,
       HOME: home,
       // The omp session file names the serving family; never inherit the developer's real one.
@@ -1124,6 +1123,22 @@ describe("cross-model-doc-review antigravity route", () => {
     expect(out.serving_family).toBe("gemini")
     expect(resolvePeers("gemini", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS)).not.toContain("antigravity")
     expect(resolvePeers("claude", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).not.toContain("antigravity")
+  })
+
+  test("native agy diagnostics add a chunk summary and keep the usual skip evidence", () => {
+    const sb = sandbox(["agy"], agyAcpStream("Bad Gateway: Failed to connect to backend API PRIVATE_MARKER"))
+    const runDir = makeRunDir()
+    const result = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+      ...sb.env,
+      CROSS_MODEL_ACP_DIAGNOSTICS: "1",
+      CROSS_MODEL_MODEL_OVERRIDE_TARGET: "antigravity",
+      CROSS_MODEL_MODEL_OVERRIDE: "gemini-4-neon",
+    })
+    expect(result.code).toBe(0)
+    expect(result.stderr).toContain("backend=agy outcome=end_turn exit=0 chunks=1")
+    expect(result.stderr).toContain("backend_502=true")
+    expect(result.stderr).toMatch(/peer skip evidence \(reply\):.*PRIVATE_MARKER/)
+    expect(existsSync(path.join(runDir, "adversarial-antigravity.json"))).toBe(false)
   })
 
   test("native agy falls back once to gemini-4-neon when Flash is absent and verifies model_actual", () => {
