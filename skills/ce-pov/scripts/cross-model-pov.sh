@@ -909,6 +909,10 @@ build_cmd() {
 # so it adds no latency to a fast run. Keep this block byte-identical across
 # the peer worker scripts (lifecycle parity).
 _HEARTBEAT_PID=""
+agy_diagnostics() {
+  [ "$PEER_ROUTE" = antigravity ] && [ "${CROSS_MODEL_ACP_DIAGNOSTICS:-0}" = 1 ]
+}
+
 start_heartbeat() {
   local every="${CROSS_MODEL_HEARTBEAT_SECS:-60}" parent_pid="$$"
   # Floor to 1s: a non-numeric or 0 value would make `sleep` return instantly and
@@ -944,10 +948,6 @@ stop_heartbeat() {
     wait "$_HEARTBEAT_PID" 2>/dev/null || true
   fi
   _HEARTBEAT_PID=""
-}
-
-agy_diagnostics() {
-  [ "$PEER_ROUTE" = antigravity ] && [ "${CROSS_MODEL_ACP_DIAGNOSTICS:-0}" = 1 ]
 }
 
 run_peer_cmd() {   # CMD already built for PEER_ROUTE; streams to PEERLOG, diagnostics to PEERERR
@@ -1201,19 +1201,14 @@ run_fixed_route() {
   # voice with skip evidence -- no route hopping.
   nonfinal_position=""
   if [ "$RUN_SUCCEEDED" = true ] && ! out_missing_or_invalid && ! out_final; then
-    position=""
-    position_excerpt=""
-    if ! agy_diagnostics; then
-      position="$(jq -r '.position' "$RAW_OUT" 2>/dev/null)"
-      position_excerpt=" (\"${position:0:120}\")"
-    fi
+    position="$(jq -r '.position' "$RAW_OUT" 2>/dev/null)"
     remaining=$(( HARD_SECS - ( $(date +%s) - ROUTE_STARTED_AT ) ))
     if [ "$remaining" -lt "$RETRY_MIN_SECS" ]; then
-      log "peer returned a non-final position${position_excerpt} with ${remaining}s of the ${HARD_SECS}s window left; not retrying"
+      log "peer returned a non-final position (\"${position:0:120}\") with ${remaining}s of the ${HARD_SECS}s window left; not retrying"
       nonfinal_position="$position"
       rm -f "$RAW_OUT"
     else
-      log "peer returned a non-final position${position_excerpt}; retrying once on the same route with a final-answer requirement (${remaining}s left)"
+      log "peer returned a non-final position (\"${position:0:120}\"); retrying once on the same route with a final-answer requirement (${remaining}s left)"
       printf '\n\nYour previous response set final to false. This response is the final one: inspect the subject and shared working tree now, then return the settled position with its evidence and final set to true.\n' >> "$PROMPT_FILE"
       HARD_SECS="$remaining"
       attempt_route "$provider" "$FIXED_ROUTE"
@@ -1277,26 +1272,22 @@ run_fixed_route() {
     log "wrote peer POV to $OUT (voice peer-$provider)"
   else
     log "provider $provider produced no usable schema-shaped output; skipping fold-in"
-    if agy_diagnostics; then
-      log "  peer skip evidence: see ACP summary; reply and stderr excerpts suppressed"
-    else
-      [ -n "$nonfinal_position" ] && log "  peer skip evidence: non-final position: ${nonfinal_position:0:200}"
-      # Surface bounded, actionable peer evidence so the orchestrator can
-      # reason about WHY it was skipped (quota/usage-limit exhaustion vs an ordinary
-      # empty review) and, in a repeated-pass session, deprioritize an exhausted
-      # route. Provider errors arrive as ACP error messages or as reply text on
-      # stdout; npm and adapter diagnostics on stderr.
-      _pt="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
-      [ -n "$_pt" ] || _pt="$(acpx_failure_evidence "$PEERLOG")"
-      [ -n "$_pt" ] && log "  peer skip evidence: $_pt"
-      _pr="$(acpx_reply_evidence "$PEERLOG")"
-      [ -n "$_pr" ] && log "  peer skip evidence (reply): $_pr"
-      _pm="$(acpx_advertised_models "$PEERLOG")"
-      [ -n "$_pm" ] && log "  peer skip evidence (advertised models): $_pm"
-      if [ -s "$PEERERR" ]; then
-        _pe="$(bounded_failure_evidence "$PEERERR")"
-        log "  peer skip evidence (stderr): $_pe"
-      fi
+    [ -n "$nonfinal_position" ] && log "  peer skip evidence: non-final position: ${nonfinal_position:0:200}"
+    # Surface bounded, actionable peer evidence so the orchestrator can
+    # reason about WHY it was skipped (quota/usage-limit exhaustion vs an ordinary
+    # empty review) and, in a repeated-pass session, deprioritize an exhausted
+    # route. Provider errors arrive as ACP error messages or as reply text on
+    # stdout; npm and adapter diagnostics on stderr.
+    _pt="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
+    [ -n "$_pt" ] || _pt="$(acpx_failure_evidence "$PEERLOG")"
+    [ -n "$_pt" ] && log "  peer skip evidence: $_pt"
+    _pr="$(acpx_reply_evidence "$PEERLOG")"
+    [ -n "$_pr" ] && log "  peer skip evidence (reply): $_pr"
+    _pm="$(acpx_advertised_models "$PEERLOG")"
+    [ -n "$_pm" ] && log "  peer skip evidence (advertised models): $_pm"
+    if [ -s "$PEERERR" ]; then
+      _pe="$(bounded_failure_evidence "$PEERERR")"
+      log "  peer skip evidence (stderr): $_pe"
     fi
     rm -f "$OUT" "$RAW_OUT"
   fi

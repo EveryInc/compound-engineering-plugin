@@ -158,9 +158,9 @@ The prerequisite is a peer agent CLI. The pass drives a read-only agent CLI (`co
 
 ### Antigravity session isolation and diagnostics
 
-Native `agy acp` runs each session in a separate process with a private Gemini directory. Review and POV peers also disable default customizations. Use `agy acp --help` to check support. No separate launcher installation is needed. For long turns prefer native `agy`: the standalone Python runtime can report a 502 after a 300-second read timeout even if the outer worker allows more time.
+Native `agy acp` runs each session in a separate process with a private Gemini directory. Review and POV peers also disable default customizations. Use `agy acp --help` to check support. No separate launcher installation is needed. If the peer is skipped with `flags provided but not defined`, run `agy update`; the skip happens before anything is sent. For long turns prefer native `agy`: the standalone runtime has been observed to report a backend 502 on long turns even when the outer worker allows more time.
 
-Set `CROSS_MODEL_ACP_DIAGNOSTICS=1` before starting `ce-code-review`, `ce-doc-review`, or `ce-pov` to log the Antigravity backend, prompt outcome, acpx exit code, message chunk count and whether a chunk contained the standalone backend error phrase. This replaces rejected reply and stderr excerpts with a summary. It does not redact other logs or review artifacts. `end_turn` alone does not mean the review passed validation. `CROSS_MODEL_IDLE_SECS` and `CROSS_MODEL_HARD_SECS` control the worker, not the provider's internal timeouts.
+Set `CROSS_MODEL_ACP_DIAGNOSTICS=1` before starting `ce-code-review`, `ce-doc-review`, or `ce-pov` to log one extra summary line for the Antigravity peer: the backend, prompt outcome, acpx exit code, message chunk count, and whether a chunk contained the standalone backend error phrase. The usual skip evidence is still logged. `end_turn` alone does not mean the review passed validation. `CROSS_MODEL_IDLE_SECS` and `CROSS_MODEL_HARD_SECS` control the worker, not the provider's internal timeouts.
 
 ### Requirements and trust boundary
 

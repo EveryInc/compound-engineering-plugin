@@ -1031,6 +1031,10 @@ build_cmd() {
 # so it adds no latency to a fast run. Keep this block byte-identical across
 # cross-model-adversarial-review.sh and cross-model-doc-review.sh (kernel parity).
 _HEARTBEAT_PID=""
+agy_diagnostics() {
+  [ "$PEER_ROUTE" = antigravity ] && [ "${CROSS_MODEL_ACP_DIAGNOSTICS:-0}" = 1 ]
+}
+
 start_heartbeat() {
   local every="${CROSS_MODEL_HEARTBEAT_SECS:-60}" parent_pid="$$"
   # Floor to 1s: a non-numeric or 0 value would make `sleep` return instantly and
@@ -1066,10 +1070,6 @@ stop_heartbeat() {
     wait "$_HEARTBEAT_PID" 2>/dev/null || true
   fi
   _HEARTBEAT_PID=""
-}
-
-agy_diagnostics() {
-  [ "$PEER_ROUTE" = antigravity ] && [ "${CROSS_MODEL_ACP_DIAGNOSTICS:-0}" = 1 ]
 }
 
 run_peer_cmd() {   # CMD already built for PEER_ROUTE; streams to PEERLOG, diagnostics to PEERERR
@@ -1456,26 +1456,22 @@ run_provider() {   # <provider>
     log "wrote $n finding(s) to $OUT (reviewer $REVIEWER_NAME-$provider)"
   else
     log "provider $provider produced no usable schema-shaped output; skipping fold-in"
-    if agy_diagnostics; then
-      log "  peer skip evidence: see ACP summary; reply and stderr excerpts suppressed"
-    else
-      # Surface bounded peer output so the orchestrator can
-      # reason about WHY it was skipped (quota/usage-limit exhaustion vs an ordinary
-      # empty review) and, in a repeated-pass session, deprioritize an exhausted
-      # route. Harness-agnostic: the agent classifies from the text; this only makes
-      # the evidence visible in out.log. Provider errors arrive as ACP error
-      # messages or as reply text on stdout; npm and adapter diagnostics on stderr.
-      _pt="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
-      [ -n "$_pt" ] || _pt="$(acpx_failure_evidence "$PEERLOG")"
-      [ -n "$_pt" ] && log "  peer skip evidence: $_pt"
-      _pr="$(acpx_reply_evidence "$PEERLOG")"
-      [ -n "$_pr" ] && log "  peer skip evidence (reply): $_pr"
-      _pm="$(acpx_advertised_models "$PEERLOG")"
-      [ -n "$_pm" ] && log "  peer skip evidence (advertised models): $_pm"
-      if [ -s "$PEERERR" ]; then
-        _pe="$(bounded_failure_evidence "$PEERERR")"
-        log "  peer skip evidence (stderr): $_pe"
-      fi
+    # Surface bounded peer output so the orchestrator can
+    # reason about WHY it was skipped (quota/usage-limit exhaustion vs an ordinary
+    # empty review) and, in a repeated-pass session, deprioritize an exhausted
+    # route. Harness-agnostic: the agent classifies from the text; this only makes
+    # the evidence visible in out.log. Provider errors arrive as ACP error
+    # messages or as reply text on stdout; npm and adapter diagnostics on stderr.
+    _pt="$(acpx_permission_cancel_reason "$PEERLOG" "$PEER_EXIT")"
+    [ -n "$_pt" ] || _pt="$(acpx_failure_evidence "$PEERLOG")"
+    [ -n "$_pt" ] && log "  peer skip evidence: $_pt"
+    _pr="$(acpx_reply_evidence "$PEERLOG")"
+    [ -n "$_pr" ] && log "  peer skip evidence (reply): $_pr"
+    _pm="$(acpx_advertised_models "$PEERLOG")"
+    [ -n "$_pm" ] && log "  peer skip evidence (advertised models): $_pm"
+    if [ -s "$PEERERR" ]; then
+      _pe="$(bounded_failure_evidence "$PEERERR")"
+      log "  peer skip evidence (stderr): $_pe"
     fi
     rm -f "$OUT" "$RAW_OUT"
   fi

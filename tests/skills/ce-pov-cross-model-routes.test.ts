@@ -933,9 +933,9 @@ describe("ce-pov codex account catalog (#2074)", () => {
 })
 
 describe("ce-pov antigravity route", () => {
-  test.each([1, 2])("native agy diagnostics suppress non-final text across %i attempt(s)", (attempts) => {
+  test("native agy diagnostics log one summary per attempt and keep the non-final excerpt", () => {
     const base = path.join(temp("pov-stream-"), "s")
-    agyAcpStream(pov({ position: "PRIVATE_MARKER", final: false }), "gemini-4-argon", `${base}.1`)
+    agyAcpStream(pov({ position: "NONFINAL_MARKER", final: false }), "gemini-4-argon", `${base}.1`)
     agyAcpStream(pov(), "gemini-4-argon", `${base}.2`)
     const sb = sandbox(["agy"], base)
     const dir = runDir()
@@ -943,12 +943,12 @@ describe("ce-pov antigravity route", () => {
       ...sb.env,
       CROSS_MODEL_ACP_DIAGNOSTICS: "1",
       CROSS_MODEL_HARD_SECS: "60",
-      CROSS_MODEL_RETRY_MIN_SECS: attempts === 1 ? "61" : "1",
+      CROSS_MODEL_RETRY_MIN_SECS: "1",
     })
-    expect(calls(sb)).toBe(attempts)
-    expect(result.files.includes("pov-antigravity.json")).toBe(attempts === 2)
-    expect(result.stderr).toContain("non-final position")
-    expect(result.stderr).not.toContain("PRIVATE_MARKER")
+    expect(calls(sb)).toBe(2)
+    expect(result.files).toContain("pov-antigravity.json")
+    expect(result.stderr.match(/ACP backend=agy outcome=end_turn exit=0 chunks=\d+ backend_502=false/g)).toHaveLength(2)
+    expect(result.stderr).toContain("NONFINAL_MARKER")
   })
 
   test("--emit-adapter antigravity requests Argon read-only at thought_level=high with a private GEMINI_HOME (and thinking_level for legacy runtime)", () => {

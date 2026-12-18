@@ -1125,7 +1125,7 @@ describe("cross-model-doc-review antigravity route", () => {
     expect(resolvePeers("claude", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).not.toContain("antigravity")
   })
 
-  test("native agy diagnostics count message chunks without echoing a rejected reply", () => {
+  test("native agy diagnostics add a chunk summary and keep the usual skip evidence", () => {
     const sb = sandbox(["agy"], agyAcpStream("Bad Gateway: Failed to connect to backend API PRIVATE_MARKER"))
     const runDir = makeRunDir()
     const result = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
@@ -1137,7 +1137,7 @@ describe("cross-model-doc-review antigravity route", () => {
     expect(result.code).toBe(0)
     expect(result.stderr).toContain("backend=agy outcome=end_turn exit=0 chunks=1")
     expect(result.stderr).toContain("backend_502=true")
-    expect(result.stderr).not.toContain("PRIVATE_MARKER")
+    expect(result.stderr).toMatch(/peer skip evidence \(reply\):.*PRIVATE_MARKER/)
     expect(existsSync(path.join(runDir, "adversarial-antigravity.json"))).toBe(false)
   })
 
