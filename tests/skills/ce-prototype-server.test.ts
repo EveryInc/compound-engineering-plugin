@@ -1170,17 +1170,63 @@ describe("ce-prototype light-webserver.js", () => {
     expect(prologuedHtml).toBe(`<!doctype html>\n${annotateBootFrom(prologuedHtml, origin, "/003-screen.html")}\n${prologued}`)
     expect(prologuedHtml).not.toContain("CE local web")
 
-    // A Host header that cannot be reflected safely falls back to the listen address.
+    // A Host header that cannot be reflected safely is refused, not reflected.
     const odd = await fetch(String(info.url), { headers: { ...NAVIGATE, host: 'evil"><script>' } })
-    expect(odd.status).toBe(200)
-    const oddHtml = await odd.text()
-    expect(oddHtml).toContain(annotateBootFrom(oddHtml, `http://localhost:${info.port}`, "/003-screen.html"))
-    expect(oddHtml).not.toContain('evil"')
+    expect(odd.status).toBe(421)
+    expect(await odd.text()).not.toContain('evil"')
 
     const overlay = await fs.readFile(path.join(import.meta.dir, "..", "..", "skills", "ce-prototype", "assets", "annotate.js"), "utf8")
     expect(overlay).toContain('new URL("/__ce-annotate/annotate.css", document.currentScript?.src || window.location.origin)')
     expect(overlay).toContain('document.createElement("ce-annotate-host")')
     expect(overlay).not.toContain("getRandomValues")
+  })
+
+  test("a request naming the server by a DNS name it was not started with is refused", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "ce-prototype-host-"))
+    const info = await startServer(root, ["--annotate"])
+    await fs.writeFile(path.join(String(info.screen_dir), "001-screen.html"), "<h1>Pin me</h1>")
+    const origin = `http://localhost:${info.port}`
+    const rebound = `attacker.example:${info.port}`
+
+    // A page whose own name now resolves to loopback gets no screen and no session cookie.
+    const page = await fetch(`${origin}/`, { headers: { ...NAVIGATE, host: rebound } })
+    expect(page.status).toBe(421)
+    expect(page.headers.get("set-cookie")).toBeNull()
+    expect(await page.text()).not.toContain("Pin me")
+    expect((await fetch(`${origin}/001-screen.html`, { headers: { host: rebound } })).status).toBe(421)
+    const posted = await fetch(`${origin}/annotation?token=${info.token}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", host: rebound, origin: `http://${rebound}` },
+      body: JSON.stringify({ comment: "injected", selector: "h1" }),
+    })
+    expect(posted.status).toBe(421)
+
+    // Loopback names and IP literals still reach it.
+    for (const host of [`localhost:${info.port}`, `127.0.0.1:${info.port}`, `app.localhost:${info.port}`]) {
+      const ok = await fetch(`${origin}/`, { headers: { ...NAVIGATE, host } })
+      expect(ok.status, host).toBe(200)
+      expect(ok.headers.get("set-cookie"), host).toContain(`ce-light-web-${info.port}=`)
+    }
+  })
+
+  test("state-changing routes refuse a browser request from another origin", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "ce-prototype-origin-"))
+    const info = await startServer(root, ["--annotate"])
+    await fs.writeFile(path.join(String(info.screen_dir), "001-screen.html"), "<h1>Pin me</h1>")
+    const origin = `http://localhost:${info.port}`
+    const body = JSON.stringify({ comment: "from another local app", selector: "h1" })
+    const json = { "Content-Type": "application/json" }
+
+    // Another local port is same-site, so the cookie alone would not stop it.
+    const foreign = { ...json, origin: "http://localhost:3000" }
+    expect((await fetch(`${origin}/annotation?token=${info.token}`, { method: "POST", headers: foreign, body })).status).toBe(403)
+    expect((await fetch(`${origin}/session/flush?token=${info.token}`, { method: "POST", headers: foreign })).status).toBe(403)
+    expect((await fetch(`${origin}/session/end?token=${info.token}`, { method: "POST", headers: foreign })).status).toBe(403)
+    expect((await fetch(`${origin}/annotation?token=${info.token}`, { method: "POST", headers: { ...json, origin: "null" }, body })).status).toBe(403)
+
+    // The page's own origin, and callers that send no Origin, still post.
+    expect((await fetch(`${origin}/annotation?token=${info.token}`, { method: "POST", headers: { ...json, origin }, body })).status).toBe(200)
+    expect((await fetch(`${origin}/session/flush?token=${info.token}`, { method: "POST" })).status).toBe(200)
   })
 
   test("idle shutdown ends the session instead of hanging on an open change stream", async () => {

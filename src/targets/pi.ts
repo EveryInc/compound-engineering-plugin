@@ -2,6 +2,7 @@ import fs from "fs/promises"
 import path from "path"
 import {
   backupFile,
+  assertSafeFlattenedNames,
   copySkillDir,
   ensureDir,
   isSafeManagedPath,
@@ -57,6 +58,9 @@ type PiPaths = {
 }
 
 export async function writePiBundle(outputRoot: string, bundle: PiBundle): Promise<void> {
+  assertSafeFlattenedNames("Pi skill", [...bundle.skillDirs, ...bundle.generatedSkills].map((skill) => skill.name))
+  assertSafeFlattenedNames("Pi prompt", bundle.prompts.map((prompt) => prompt.name))
+  assertSafeFlattenedNames("Pi agent", bundle.agents.map((agent) => agent.name))
   const pluginName = bundle.pluginName ? sanitizeCodexPathComponent(bundle.pluginName) : undefined
   const paths = resolvePiPaths(outputRoot, pluginName)
   const manifest = pluginName

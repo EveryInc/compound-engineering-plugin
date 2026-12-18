@@ -86,6 +86,43 @@ export function sanitizePathName(name: string): string {
 }
 
 /**
+ * True when `segment` names exactly one entry directly inside a directory:
+ * a non-empty string that is not `.` or `..` and holds no path separator,
+ * NUL, or colon (a Windows drive prefix or stream name). Names that reach the
+ * filesystem come from plugin frontmatter and manifests, which an installed
+ * third-party plugin controls, so a name must never be able to climb out of
+ * or reach across the directory it is joined onto.
+ */
+export function isSafePathSegment(segment: unknown): segment is string {
+  if (typeof segment !== "string" || segment.length === 0) return false
+  if (segment === "." || segment === "..") return false
+  return !/[\\/:\0]/.test(segment)
+}
+
+/**
+ * Throws unless `segment` is a safe single path segment (see
+ * `isSafePathSegment`). `label` names the value in the error, e.g.
+ * `skill "foo" (path/to/SKILL.md)`.
+ */
+export function assertSafePathSegment(segment: unknown, label: string): asserts segment is string {
+  if (!isSafePathSegment(segment)) {
+    throw new Error(`Refusing unsafe name for ${label}: ${JSON.stringify(segment)} must be a single path segment`)
+  }
+}
+
+/**
+ * Throws unless every name, once colon-flattened by `sanitizePathName`, is a
+ * safe single path segment. Target writers call this before writing anything,
+ * so a bundle whose names did not come through the parser's validation still
+ * cannot write outside the directory each name is joined onto.
+ */
+export function assertSafeFlattenedNames(kind: string, names: Iterable<string>): void {
+  for (const name of names) {
+    assertSafePathSegment(typeof name === "string" ? sanitizePathName(name) : name, kind)
+  }
+}
+
+/**
  * Validate that a manifest-supplied relative path is safe to join against a
  * managed root before deleting or moving anything at that location.
  *

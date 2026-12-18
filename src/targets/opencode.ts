@@ -1,5 +1,5 @@
 import path from "path"
-import { backupFile, commandNameToRelativePath, copySkillDir, ensureDir, pathExists, readJson, readText, sanitizePathName, writeJson, writeText } from "../utils/files"
+import { assertSafeFlattenedNames, assertSafePathSegment, backupFile, commandNameToRelativePath, copySkillDir, ensureDir, pathExists, readJson, readText, sanitizePathName, writeJson, writeText } from "../utils/files"
 import { transformSkillContentForOpenCode } from "../converters/claude-to-opencode"
 import type { OpenCodeBundle, OpenCodeConfig } from "../types/opencode"
 import { getLegacyOpenCodeArtifacts } from "../data/plugin-legacy-artifacts"
@@ -100,6 +100,12 @@ export async function writeOpenCodeBundle(
   bundle: OpenCodeBundle,
   scope?: string,
 ): Promise<void> {
+  assertSafeFlattenedNames("OpenCode skill", bundle.skillDirs.map((skill) => skill.name))
+  assertSafeFlattenedNames("OpenCode agent", bundle.agents.map((agent) => agent.name))
+  assertSafeFlattenedNames("OpenCode plugin", bundle.plugins.map((plugin) => plugin.name))
+  for (const commandFile of bundle.commandFiles) {
+    for (const part of commandFile.name.split(":")) assertSafePathSegment(part, "OpenCode command")
+  }
   const pluginName = bundle.pluginName ? sanitizeManagedPluginName(bundle.pluginName) : undefined
   const openCodePaths = resolveOpenCodePaths(outputRoot, pluginName, scope)
   const manifest = pluginName

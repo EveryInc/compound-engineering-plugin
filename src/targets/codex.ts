@@ -1,6 +1,6 @@
 import fs from "fs/promises"
 import path from "path"
-import { backupFile, copyDir, copySkillDir, ensureDir, isSafeManagedPath, pathExists, sanitizePathName, writeJson, writeText, writeTextSecure } from "../utils/files"
+import { assertSafeFlattenedNames, backupFile, copyDir, copySkillDir, ensureDir, isSafeManagedPath, pathExists, sanitizePathName, writeJson, writeText, writeTextSecure } from "../utils/files"
 import type { CodexBundle } from "../types/codex"
 import type { ClaudeMcpServer } from "../types/claude"
 import { transformContentForCodex } from "../utils/codex-content"
@@ -33,6 +33,9 @@ export async function writeCodexBundle(
   bundle: CodexBundle,
   options: CodexWriteOptions = {},
 ): Promise<void> {
+  assertSafeFlattenedNames("Codex skill", [...bundle.skillDirs, ...bundle.generatedSkills].map((skill) => skill.name))
+  assertSafeFlattenedNames("Codex prompt", bundle.prompts.map((prompt) => prompt.name))
+  assertSafeFlattenedNames("Codex agent", (bundle.agents ?? []).map((agent) => agent.name))
   const codexRoot = resolveCodexRoot(outputRoot, options)
   await ensureDir(codexRoot)
 
