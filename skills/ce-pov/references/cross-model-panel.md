@@ -1,10 +1,8 @@
 # Cross-Model POV Panel
 
-This protocol obtains independent peer POVs, reconciles material disagreement,
-and returns one ce-pov decision. ce-pov remains the decision-maker: peers are
-cross-checks, never substitutes or votes. The panel is read-only and
-non-blocking; every branch ends in a panel POV, a solo POV with an availability
-note, or the ordinary POV's explicit blocked-on-missing-context result.
+ce-pov owns the decision and reconciles material peer disagreement. This
+read-only panel returns a panel POV, a solo POV with an availability note, or
+an explicit missing-context result.
 
 ## 1. Resolve the subject, host, and participants
 
@@ -16,20 +14,14 @@ materially change the POV and context cannot distinguish them.
 Keep four identities separate for the host and every peer:
 
 - **target** — the user-facing choice (`codex`, `claude`, `grok`, `cursor`,
-  `composer`, `opencode`, `antigravity`, or `pi`);
+  a pinned Cursor target such as `cursor-gemini-4-neon`, `composer`,
+  `opencode`, `antigravity`, or `pi`);
 - **harness/intermediary route** — the CLI or intermediary that runs it;
 - **requested model** — an explicit model or the route's declared default; and
 - **served model** — the model the worker's receipt (the route's adapter
   reporting which model answered) names, otherwise `unverified`.
 
-The requested model is a fact about the request and is always known; the served
-model is a claim about the backend and is known only from a receipt. `unverified`
-means no receipt exists, not that the model is unknown. In anything the user
-reads, name a peer by its target and requested model. Add a serving caveat only
-when a receipt disagrees with the request, or when the route requested no model
-(Cursor default/Auto, OpenCode auto). A receipt-less route with a requested model
-carries `model_actual: unverified` in the panel record and needs no caveat in
-the chat note.
+Use Section 6 to report peer identity and any serving caveat.
 
 Attest the host from host-provided markers and serving evidence, never from
 another installed CLI or home directory. Set `independence_verified: true` only
@@ -83,21 +75,27 @@ Section 4 passes `XHOST_FAMILY` as the worker's first argument and
 `anthropic`, `openai`, or `xai` in either slot makes the worker refuse the
 job and produce no artifact.
 
-`Cursor` and `Composer` are distinct targets:
-
 - `cursor` uses `cursor-agent` with no forced model, allowing Cursor's configured
   default/Auto choice. No model was requested, so unless a receipt identifies it,
   report `Cursor default/Auto; serving model unverified` and
   `independence_verified: false`.
+- Choose `cursor-model` only when the user gives a specific Cursor model id or
+  names a specific model via Cursor. Set `CROSS_MODEL_MODEL_OVERRIDE_TARGET=cursor-model`
+  and `CROSS_MODEL_MODEL_OVERRIDE` to the exact id. If `CROSS_MODEL_PEERS` is set,
+  it must include the literal token `cursor-model`. The worker verifies
+  independence only for a matching base-id receipt and a different serving
+  family from the host's. Count voices sharing the Cursor intermediary as at
+  most one independent confirmation because their results may be correlated.
 - `composer` requests the current compatible Composer model through
   `cursor-agent`.
 - `grok` prefers the native Grok CLI; Grok through Cursor is a different route
   and recipient. Section 3 binds which token.
 - `antigravity` runs a Gemini model through Google Antigravity's ACP runtime,
-  and its serving family is `gemini`. A request for a Gemini peer binds this
-  target. `CROSS_MODEL_PEERS` sanctions it only through the literal token
-  `antigravity`, so a skip there names that token. It is never a peer when the
-  host's serving family is `gemini` or its harness is `antigravity`.
+  and its serving family is `gemini`. A request for a Gemini peer without a
+  named Cursor model binds `antigravity`. `CROSS_MODEL_PEERS` sanctions it only
+  through the literal token `antigravity`, so a skip there names that token.
+  It is never a peer when the host's serving family is `gemini` or its harness
+  is `antigravity`.
 - `pi` runs the Pi coding agent on its own configured model unless a
   `provider/model` pin names one. Pi serves any provider, so its serving family
   is unknown and its POV is never independent. It is never a peer when the
@@ -117,9 +115,8 @@ when the request never says `oracle`. A request for ce-pov's take alone does not
 - **Bare `oracle`:** select up to two reachable, attestably different-model
   targets using conversation preference, local configuration, active project
   conventions, then the default order `codex -> claude -> grok -> antigravity`;
-  announce the selection and run
-  it. Invoking `oracle` authorizes this ordinary read-only consultation against
-  the current project.
+  announce the selection and run it. Invoking `oracle` authorizes read-only
+  consultation.
 - **Explicit unnamed cross-check:** skip the correction-cost check and use the
   count rule below; announce the selected peers and run them.
 - **No explicit cross-check:** after ce-pov independently forms its POV, offer
@@ -133,6 +130,7 @@ or more auto-selected peers means one concise progress line naming the selected
 targets before dispatch.
 Cursor default and Composer are never selected automatically; they run when
 named or configured as a preference.
+Pinned Cursor targets never enter automatic discovery, including bare `oracle`.
 
 **Prior-opinion subjects.** When the subject is an already-formed position —
 ce-pov's own prior POV or the user's stated view — that position is the subject
@@ -213,6 +211,7 @@ refuses anything else (including route-shaped guesses like `codex-cli`):
 | `claude` | `claude` |
 | `grok` | `grok-cli` (native CLI) or `grok-cursor` (via Cursor intermediary) |
 | `cursor` | `cursor` |
+| Per-model Cursor target | `cursor-model` |
 | `composer` | `composer` |
 | `opencode` | `opencode` |
 | `antigravity` | `antigravity` |
@@ -302,12 +301,6 @@ export cannot undercut the derivation. Do not re-export a *resolved*
 `CROSS_MODEL_HARD_SECS` onto the worker's command line: that converts a
 fallback into an override and strips the worker of its own default.
 
-Each worker writes `<run-dir>/pov-<target>.json`, where `<target>` is the resolved
-route target with `grok-cli`/`grok-cursor` collapsing to `grok`. Pass exactly that
-path as `--result-path` to `peer-job-runner.py start`, so `done` is keyed to the
-artifact and `result <job-id>` reads it without guessing the filename or the
-host's provider key.
-
 **Runner prefix.** Every runner call below starts with these two lines, in the
 *same* tool call as the command, because each tool call is a fresh shell. Set
 `SKILL_DIR` to the absolute directory of **this** skill's `SKILL.md`; the shell's
@@ -320,6 +313,13 @@ probes execution rather than presence.
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
 ```
+
+Resolve the target before starting the job with
+`bash "$SKILL_DIR/scripts/cross-model-pov.sh" --emit-target "<fixed-route>" "<model-id>"`.
+Use an empty model id for unpinned routes. If target resolution fails, report
+the reason and skip the job. Report repeated targets as duplicates and launch
+at most one job per target per round. Use the returned target for `--label` and
+pass `<run-dir>/pov-<target>.json` as `--result-path`.
 
 **Host command-sandbox boundary.** The detached worker inherits the permission
 context of the `start` call that launches it. Before executing that exact call,
@@ -360,9 +360,7 @@ CE_PEER_HARD_SECS= "$PY" "$SKILL_DIR/scripts/peer-job-runner.py" start --skill c
   or `unknown`; `<host-harness>` is `codex`, `claude`, `grok`, `cursor`,
   `opencode`, `antigravity`, `omp`, `pi`, or `unknown`. Both are the Section 1 attestation,
   not a provider name.
-- `<fixed-route>` is the sanctioned route token from Section 3's table;
-  `<target>` is its resolved target, with `grok-cli` and `grok-cursor`
-  collapsing to `grok`.
+- `<fixed-route>` is the sanctioned route token from Section 3's table.
 - `<payload-path>` is this round's mode-600 payload and `<run-dir>` the
   pre-created round output directory; `<scratch-dir>` is the Phase 1 scratch
   root, and `<run-id>` its basename.
@@ -370,7 +368,8 @@ CE_PEER_HARD_SECS= "$PY" "$SKILL_DIR/scripts/peer-job-runner.py" start --skill c
   actual repository root containing it.
 - Add `CROSS_MODEL_INCLUDE_PATHS` / `CROSS_MODEL_EXCLUDE_PATHS` only when
   Section 2 resolved patterns, and `CROSS_MODEL_MODEL_OVERRIDE_TARGET` /
-  `CROSS_MODEL_MODEL_OVERRIDE` only for a Section 3 same-family substitution.
+  `CROSS_MODEL_MODEL_OVERRIDE` for a named Cursor model or a Section 3
+  same-family substitution.
 
 Record every job id. Then wait for all of them with the runner prefix and this
 command, which polls for up to 30 seconds per call:
@@ -455,7 +454,8 @@ the route is still usable. If the worker ran its own default model rather than
 one the user named, start one new job for that voice on the same route, with
 no new recipient. Give it Section 3's closest same-family substitute, picked
 from `peer skip evidence (advertised models):` when that line is present. The
-note says which model was rejected. A model the user named is never swapped.
+note says which model was rejected. For a refused named model, report the
+refusal and any advertised ids the worker listed. Keep the original pin.
 
 If a job yields no usable artifact, use bounded `peer skip evidence`
 from its log to state an observed quota, authentication, or route failure; never
@@ -581,6 +581,10 @@ dispatch scripts themselves fail unexpectedly — a crash, a non-zero exit befor
 any job starts, an unresolved script path — do not drop that peer on the first
 error. Attempt the same resolved route by hand, holding the selected target and
 model, the normalized read scope, and the round's independence rules fixed.
+For `cursor-model`, retry through the same worker and only after the first job is
+confirmed stopped with no usable result. Give the retry a fresh private output
+directory under this run and collect the same target's result from there. Do not
+clear the old claim or retry while the first job could still publish.
 Keep attempting only while each failure is a new, plausibly recoverable one and
 the panel's aggregate deadline has not passed; stop and fall to the solo POV
 once a failure repeats or the deadline is spent. A hand recovery may not
@@ -598,6 +602,5 @@ and project context must not outlive their use.
 ## Participation, announcement, and disclosure (relocated from the body)
 
 A summons (a panel request) is an **affirmative** request to consult or reconcile peers, detected by reasoning over the invocation context — the user's wording or a calling skill's args. Wording that declines consultation ("solo POV, do not cross-check") or merely recounts a past cross-check names the same terms without asking for one, and is not a summons: peers are not dispatched and no project context leaves the run. For an affirmative request, a caller's paraphrase in one channel never cancels a summons still present in another; only a summons erased from every readable channel upstream is unrecoverable here.
-Invoking a named peer, an explicit cross-check, or `oracle` authorizes the panel protocol's normal read-only consultation against this project. Announce the selected peers before dispatch; ask only when a retry adds an unexpected recipient or intermediary, or an active instruction requires separate approval. Peers inspect the shared working tree directly and are told not to edit it. The panel protocol preserves an unbiased initial round, bounds evidence-based reconciliation while honoring user-supplied pass limits, and attributes only receipt-supported independence.
+Invoking a named peer, an explicit cross-check, or `oracle` authorizes the panel protocol's normal read-only consultation against this project. Announce the selected peers before dispatch. Ask only when a retry adds an unexpected recipient or intermediary, or an active instruction requires separate approval.
 Any POV delivered after a summons states which peers ran, or that none did and the observed reason; if no panel runs after a summons, keep the verdict content unchanged but add that panel-status line rather than shipping a bare solo verdict. A POV with no summons keeps the solo result unchanged with no panel note.
-Keep the host's own frozen position out of an independent peer's initial context; expose it only when the requested task is to critique that position or when a later reconciliation round compares already-formed views.
