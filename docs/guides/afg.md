@@ -81,7 +81,7 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 
 **What it chose, and whether that holds up.** A run records the choices its other records miss, such as an approach it dropped or a step it cut short, with the reason and the commit or pull request that shows it. Before it ends, the script checks that each of those exists and which adopted work has a passing test and a review on record, and a reader that took no part in the work lists what you should look at. The reader stays within your limit on models and providers; when none can run, the report says nothing was read and why. `digest` shows this for one repository and `board.py --all` for every one, including work no audit covered. None of it allows or blocks a landing.
 
-**It decides before it parks.** Parking records what only you can supply and what the run tried first. Parking a pull request for your approval is refused when nothing but its own unfinished steps holds it back.
+**It decides before it parks.** Parking records what only you can supply and what the run tried first. Parking a pull request for your approval is refused when nothing but its own unfinished steps holds it back. When you answer, each parked item comes with what changed since it was parked: new commits or a rewritten head, checks that flipped, review, mergeability and state changes, who commented or reviewed (counts and links, not the text), and what landed on main.
 
 ---
 
