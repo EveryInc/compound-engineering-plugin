@@ -1141,6 +1141,117 @@ test("park and observe read main under the same settings", () => {
   expect(w.run(["observe"]).json).toMatchObject({ main: "green", prs: [{ parked: true }] })
 })
 
+describe("what changed since a park", () => {
+  const later = () => new Date(Date.now() + 60_000).toISOString().slice(0, 19) + "Z"
+  const park = (w: World, item: string, ...more: string[]) =>
+    w.run(["park", "--token", w.token, "--item", item, "--why", "x", "--recommend", "merge it", "--needs", "fact", "--tried", "z", ...more]).json
+  const parkedPr = () => {
+    const w = new World().begin()
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: "stranger" }, { statusCheckRollup: [{ name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }] })
+    expect(park(w, "pr:7", "--updated", w.w.prs[7].updatedAt).parked).toBe("pr:7")
+    return { w, head, since: () => w.run(["since", "--item", "pr:7"]).json }
+  }
+
+  test("an untouched PR has nothing to show", () => {
+    const { since } = parkedPr()
+    expect(since()).toMatchObject({ snapshot: "taken", changed: false, head: { moved: false }, checks: [], transitions: {}, landed: [],
+      talk: { comments: { count: 0 }, reviews: { count: 0 }, review_comments: { count: 0 } }, parked: { recommend: "merge it" } })
+  })
+
+  test("a new commit is listed after the parked head", () => {
+    const { w, head, since } = parkedPr()
+    w.w.prs[7].headRefOid = "b".repeat(40)
+    w.w.prs[7].api_commits.push({ sha: "b".repeat(40), author: { login: "stranger" } })
+    w.w.prs[7].updatedAt = later()
+    w.save()
+    expect(since()).toMatchObject({ changed: true, head: { moved: true, was: head, rewritten: false, new_commits: [{ sha: "b".repeat(40), author: "stranger" }] } })
+  })
+
+  test("a force-push that drops the parked head is rewritten", () => {
+    const { w, since } = parkedPr()
+    w.w.prs[7].headRefOid = "c".repeat(40)
+    w.w.prs[7].api_commits = [{ sha: "c".repeat(40), author: { login: "stranger" } }]
+    w.save()
+    const s = since()
+    expect(s.head).toMatchObject({ moved: true, rewritten: true })
+    expect(s.head.new_commits).toBeUndefined()
+  })
+
+  test("a check that flips shows even though observe still sees the item as parked", () => {
+    const { w, since } = parkedPr()
+    w.w.prs[7].statusCheckRollup = [{ name: "ci", status: "COMPLETED", conclusion: "FAILURE" }, { name: "lint", status: "IN_PROGRESS" }]
+    w.save()
+    expect(w.run(["observe"]).json.prs[0].parked).toBe(true)
+    expect(since()).toMatchObject({ changed: true, head: { moved: false },
+      checks: [{ check: "ci", was: "SUCCESS", now: "FAILURE" }, { check: "lint", was: null, now: "IN_PROGRESS" }] })
+  })
+
+  test("comments, reviews and review comments since the park are counted, with authors and links only", () => {
+    const { w, since } = parkedPr()
+    w.w.comments = { 7: [{ user: { login: "stranger" }, created_at: "2026-01-01T00:00:00Z", html_url: "old", body: "before" },
+      { user: { login: "Stranger" }, created_at: later(), html_url: "c1", body: "secret plan" }] }
+    w.w.prs[7].api_reviews = [{ user: { login: "reviewer" }, submitted_at: later(), html_url: "r1", body: "no" }, { user: { login: "drafty" }, state: "PENDING" }]
+    w.w.prs[7].api_comments = [{ user: { login: "app/dependabot" }, created_at: later(), html_url: "rc1", body: "x" }]
+    w.w.prs[7].reviewDecision = "CHANGES_REQUESTED"
+    w.save()
+    const s = since()
+    expect(s).toMatchObject({ changed: true, transitions: { review: { was: "", now: "CHANGES_REQUESTED" } }, talk: {
+      comments: { count: 1, authors: ["stranger"], links: ["c1"] },
+      reviews: { count: 1, authors: ["reviewer"], links: ["r1"] },
+      review_comments: { count: 1, authors: ["dependabot[bot]"], links: ["rc1"] } } })
+    expect(JSON.stringify(s)).not.toContain("secret plan")
+  })
+
+  test("an issue shows its state and comment count, and an idea what landed since", () => {
+    const w = new World().begin()
+    w.w.issues["3"] = { number: 3, user: { login: "stranger" }, state: "open", comments: 0, updated_at: "2026-01-01T00:00:00Z" }
+    w.save()
+    park(w, "issue:3", "--updated", "2026-01-01T00:00:00Z")
+    Object.assign(w.w.issues["3"], { state: "closed", comments: 2, updated_at: later() })
+    w.save()
+    expect(w.run(["since", "--item", "issue:3"]).json).toMatchObject({ snapshot: "taken", changed: true,
+      transitions: { state: { was: "open", now: "closed" }, comments: { was: 0, now: 2 } } })
+    expect(w.run(["since", "--item", "issue:3"]).json.head).toBeUndefined()
+
+    park(w, "idea:x", "--needs", "later")
+    const quiet = w.run(["since", "--item", "idea:x"]).json
+    expect(quiet).toMatchObject({ snapshot: "none", changed: false, landed: [] })
+    expect(quiet.talk).toBeUndefined()
+    const sha = w.git(w.repo, "rev-parse", "origin/main")
+    appendFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"),
+      JSON.stringify({ event: "land", at: later(), sha, pr: 9, motion: "stack", by: "run" }) + "\n")
+    expect(w.run(["since", "--item", "idea:x"]).json).toMatchObject({ changed: true, landed: [{ pr: 9, sha: sha.slice(0, 12), motion: "stack" }] })
+    expect(w.run(["since", "--item", "idea:y"]).json.reasons).toEqual(["not-parked"])
+  })
+
+  test("a parked commit says when main has moved past it", () => {
+    const w = new World().begin()
+    w.git(w.repo, "checkout", "-q", "-b", "work")
+    w.write("app.rb", "two\n")
+    const sha = w.commit("work", ["app.rb"])
+    w.git(w.repo, "checkout", "-q", "main")
+    expect(park(w, `commit:${sha}`, "--needs", "later").parked).toBe(`commit:${sha}`)
+    expect(w.run(["since", "--item", `commit:${sha}`]).json).toMatchObject({ behind: false, changed: false })
+    w.write("other.rb", "x\n")
+    w.commit("main moves", ["other.rb"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    const tip = w.git(w.repo, "rev-parse", "origin/main")
+    expect(w.run(["since", "--item", `commit:${sha}`]).json).toMatchObject({ behind: true, changed: true, main: { tip: { now: tip } } })
+  })
+
+  test("a park recorded before snapshots falls back to when and where it was parked", () => {
+    const w = new World().begin()
+    w.pr(7, { "app.rb": "two\n" }, { login: "stranger" })
+    const tip = w.git(w.repo, "rev-parse", "origin/main")
+    appendFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), JSON.stringify({ event: "park",
+      at: new Date().toISOString().slice(0, 19) + "Z", item: "pr:7", updated: "2025-12-01T00:00:00Z", main: "green", tip, needs: "fact", why: "x", recommend: "y", tried: "z" }) + "\n")
+    const s = w.run(["since", "--item", "pr:7"]).json
+    expect(s).toMatchObject({ snapshot: "none", changed: true, updated: { was: "2025-12-01T00:00:00Z", now: w.w.prs[7].updatedAt },
+      main: { tip: { was: tip, now: tip }, state: { was: "green", now: "green" } }, talk: { comments: { count: 0 } } })
+    for (const k of ["head", "checks", "transitions"]) expect(s[k]).toBeUndefined()
+  })
+})
+
 describe("a finished parked item", () => {
   const park = (w: World, item: string, needs: string) =>
     w.run(["park", "--token", w.token, "--item", item, "--why", "x", "--recommend", "y", "--needs", needs, "--tried", "z"])

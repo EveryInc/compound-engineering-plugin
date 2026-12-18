@@ -2089,6 +2089,20 @@ def wait_facts(repo, number):
     return p, [p["state"], p["headRefOid"], p["updatedAt"], p.get("mergeable"), p.get("reviewDecision"), checks]
 
 
+def check_states(p):
+    return {c.get("name") or c.get("context") or "?": c.get("conclusion") or c.get("state") or c.get("status")
+            for c in p.get("statusCheckRollup") or []}
+
+
+def snapshot_of(repo, kind, number, issue):
+    """What `since` compares with: the facts a person deciding the item would ask about."""
+    if kind == "issue":
+        return {"state": issue.get("state"), "comments": issue.get("comments")}
+    p = wait_facts(repo, number)[0]
+    return {"state": p["state"], "head": p["headRefOid"], "mergeable": p.get("mergeable"), "review": p.get("reviewDecision"),
+            "checks": check_states(p), "comments": issue.get("comments")}
+
+
 def still_to_come(repo, until):
     m = UNTIL.fullmatch(str(until))
     return bool(m) and (m[1] > iso(now())[:10] if m[1] else wait_facts(repo, m[2])[0]["state"] == "OPEN")
@@ -3204,11 +3218,18 @@ def cmd_park(a, repo):
     kind, _, number = a.item.partition(":")
     if kind not in ITEM_KINDS:
         return deny("item-invalid")
-    updated = None
+    updated = snapshot = None
     if kind in ("pr", "issue"):
-        updated = gh_json("api", f"repos/{repo.name}/issues/{number}")["updated_at"]
+        issue = gh_json("api", f"repos/{repo.name}/issues/{number}")
+        updated = issue["updated_at"]
     if updated is not None and a.updated != updated:
         return deny("item-moved", updated=updated)
+    if updated is not None:
+        try:
+            snapshot = snapshot_of(repo, kind, number, issue)
+        except UNREADABLE:
+            # Parking is the safe direction; `since` says what it can without a snapshot.
+            snapshot = None
     began = wait_began(repo, ledger(repo), a.item) if a.until is not None else None
     facts = until_facts(repo, a, kind, number, began) if began else []
     if facts is None:
@@ -3244,8 +3265,76 @@ def cmd_park(a, repo):
         before = next((r for r in reversed(ledger(repo)) if r["event"] == "answer" and r["item"] == a.item or r["event"] == "park" and r["item"] == a.item and r.get("due")), None)
         due = promised and {"due": (before or {}).get("due") or iso(now() + timedelta(days=promised["days"])), "promised": promised}
         append(repo, "park", item=a.item, updated=updated, main=state, tip=repo.tip(), why=a.why, **(due or {}), recommend=a.recommend,
-               needs=a.needs, tried=a.tried, instruction=a.instruction, **({"until": a.until, "since": began, "facts": facts} if a.until else {}))
+               needs=a.needs, tried=a.tried, instruction=a.instruction, **({"until": a.until, "since": began, "facts": facts} if a.until else {}),
+               **({"snapshot": snapshot} if snapshot else {}))
     return emit({"parked": a.item})
+
+
+def talk_since(repo, kind, number, at):
+    """Who wrote on the item after it was parked: counts, authors and links, never what they wrote."""
+    lists = [("comments", "issues", "comments")] + ([("reviews", "pulls", "reviews"), ("review_comments", "pulls", "comments")] if kind == "pr" else [])
+    out = {}
+    for name, where, what in lists:
+        new = [c for c in gh_list(repo.name, where, number, what)
+               if (c.get("submitted_at") or c.get("created_at")) and parse_iso(c.get("submitted_at") or c["created_at"]) > parse_iso(at)]
+        out[name] = {"count": len(new), "authors": sorted({canonical(c.get("user") or {}) for c in new}),
+                     "links": [c["html_url"] for c in new if c.get("html_url")]}
+    return out
+
+
+def head_since(repo, number, was, now_head):
+    if was == now_head:
+        return {"moved": False}
+    commits = gh_list(repo.name, "pulls", number, "commits")
+    shas = [c.get("sha") for c in commits]
+    if was not in shas:
+        # GitHub lists at most 250 commits of a PR, so beyond that a missing head proves nothing.
+        return {"moved": True, "was": was, "now": now_head, "rewritten": True if len(commits) < 250 else "unknown"}
+    new = commits[shas.index(was) + 1:]
+    return {"moved": True, "was": was, "now": now_head, "rewritten": False,
+            "new_commits": [{"sha": c["sha"], "author": canonical(c.get("author") or {})} for c in new]}
+
+
+def cmd_since(a, repo):
+    """What changed about a parked item since it was parked, for the person about to decide it. Reads only."""
+    rows = ledger(repo)
+    p = parked(rows).get(a.item)
+    if not p:
+        return deny("not-parked")
+    kind, _, number = a.item.partition(":")
+    snap = p.get("snapshot")
+    out = {"item": a.item, "parked": {k: p.get(k) for k in ("at", "needs", "why", "recommend")}, "snapshot": "taken" if snap else "none"}
+    if kind in ("pr", "issue"):
+        issue = gh_json("api", f"repos/{repo.name}/issues/{number}")
+        out["updated"] = {"was": p.get("updated"), "now": issue["updated_at"]}
+        if snap:
+            if kind == "pr":
+                pr = wait_facts(repo, number)[0]
+                out["head"] = head_since(repo, number, snap["head"], pr["headRefOid"])
+                was_checks, now_checks = snap.get("checks") or {}, check_states(pr)
+                out["checks"] = [{"check": n, "was": was_checks.get(n), "now": now_checks.get(n)}
+                                 for n in sorted(set(was_checks) | set(now_checks)) if was_checks.get(n) != now_checks.get(n)]
+                fields = {"state": pr["state"], "mergeable": pr.get("mergeable"), "review": pr.get("reviewDecision"), "comments": issue.get("comments")}
+            else:
+                fields = {"state": issue.get("state"), "comments": issue.get("comments")}
+            out["transitions"] = {k: {"was": snap.get(k), "now": v} for k, v in fields.items() if snap.get(k) != v}
+        out["talk"] = talk_since(repo, kind, number, p["at"])
+    # Read under the same settings as park, or the two name one main differently.
+    load_policy(repo)
+    tip = repo.tip()
+    out["main"] = {"tip": {"was": p.get("tip"), "now": tip}, "state": {"was": p.get("main"), "now": checks_at(repo, tip)[0]}}
+    at = next(n for n, r in enumerate(rows) if r is p)
+    out["landed"] = [{"at": r["at"], "pr": r.get("pr"), "sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH], "motion": r.get("motion")}
+                     for r in rows[at + 1:] if r["event"] == "land"]
+    if kind == "commit":
+        out["behind"] = {0: False, 1: True}.get(git("merge-base", "--is-ancestor", tip, number, check=False).returncode)
+    out["changed"] = any([
+        "updated" in out and out["updated"]["was"] != out["updated"]["now"],
+        out.get("head", {}).get("moved"), out.get("checks"), out.get("transitions"),
+        any(t["count"] for t in out.get("talk", {}).values()),
+        any(v["was"] != v["now"] for v in out["main"].values()), out["landed"], out.get("behind"),
+    ])
+    return emit(out)
 
 
 def cmd_drop(a, repo):
@@ -3667,6 +3756,7 @@ def main():
     p.add_argument("--until", help="with later, for an idea or another author's PR: date:<YYYY-MM-DD>, at most 30 days after this wait began, or pr:<n> while that PR is open")
     p.add_argument("--tried", required=True, help="how this run tried to settle it, and what that showed")
     p.add_argument("--instruction", help="with authority: the project instruction, quoted, that reserves this for a person")
+    add("since", cmd_since, token=False).add_argument("--item", required=True)
     p = add("answer", cmd_answer, token=False)
     p.add_argument("--item", required=True)
     p.add_argument("--situation", required=True)
