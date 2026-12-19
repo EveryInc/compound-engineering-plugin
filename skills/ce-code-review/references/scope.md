@@ -144,7 +144,7 @@ Candidates are `CODING_STANDARDS.md`, `CLAUDE.md`, and `AGENTS.md` at any depth.
 
 **Done** when no changed file could be graded against two kinds of criteria. A changed file that no criteria file governs is a complete result, not a gap. A search failure or uncertain scope is recorded as exactly that, never as an empty result; the Review depth gate and Stage 3b each state what it means for them.
 
-Create the review run directory now. Every path, lite or full, writes its artifacts there:
+Every path, lite or full, writes to a private run directory outside the worktree. For `run_dir:` use the caller's existing absolute, user-owned, mode 0700 directory and its basename as run ID instead of the creation block. Require an empty directory for a fresh run and a dedicated prior run for retry. Never chmod a caller path. Otherwise create the usual directory:
 
 ```bash
 SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
@@ -162,11 +162,14 @@ echo "$RUN_DIR";
 
 ### Stage log
 
+Before any run output, validate scratch with `check` below. Pass `SCOPE_ID` as the caller's fingerprint (empty when absent), and set `RETRY_REVIEWERS` to the supplied `retry_reviewers:` value (empty for a fresh run). Use the resolved directory it prints. On failure return the helper's error as the mode's failure reason without dispatch or fallback. No missing IDs are known at this point.
+
 Every run records what each stage cost, so the thresholds this skill uses can be set from measured runs. The record is `<run-dir>/stages.jsonl`, written only by the bundled script below; the receipt writer folds it into `metadata.json` at the end (`summarize`, named where each path writes its receipt). Open the scope stage now, in the same shell call that printed the run directory when you can:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
+RUN_DIR=$("$PY" "$SKILL_DIR/scripts/review-artifact.py" "$RUN_DIR" check --scope-id="$SCOPE_ID" ${RETRY_REVIEWERS:+--retry}) || exit 1;
 "$PY" "$SKILL_DIR/scripts/run-log.py" event --run-dir "$RUN_DIR" --start scope
 ```
 

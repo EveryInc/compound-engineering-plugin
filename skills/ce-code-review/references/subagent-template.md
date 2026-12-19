@@ -22,25 +22,20 @@ Find significant problems that affect the requested outcome. Do not seek complet
 </scope-rules>
 
 <output-contract>
-You produce up to two outputs depending on whether a run ID was provided:
+Deliver one complete JSON object, without fences or commentary:
 
-1. **Artifact file (when run ID is present).** If a Run ID appears in <review-context> below, WRITE your full analysis (all schema fields, including why_it_matters, evidence, and suggested_fix) as JSON to:
-   {run_dir}/{reviewer_name}.json
-   This is the ONE write operation you are permitted to make. Use the platform's file-write tool.
-   If the write fails, continue -- the compact return still provides everything the merge needs.
-   If no Run ID is provided (the field is empty or absent), skip this step entirely -- do not attempt any file write.
+```json
+{"attempt":"<assigned attempt>","count":0,"artifact":{"reviewer":"<assigned reviewer name>","findings":[],"residual_risks":[],"testing_gaps":[]},"complete":true}
+```
 
-2. **Compact return (always).** RETURN compact JSON to the parent with ONLY merge-tier fields per finding:
+Set `count` to the number of findings in your completed analysis before serialization. Put the full analysis (all schema fields, including why_it_matters, evidence and any suggested_fix) in `artifact`. The persona’s example describes the inner artifact, not the transport. Use the assigned reviewer ID exactly, not the persona filename. The artifact conforms to the full schema below with `pre_existing` as a boolean. `notes` is not a field. Never shorten the result to fit. Set `complete` last and only if nothing was omitted from the result.
+
+- **inline** (also when no destination is authorized): return that whole object to the parent. Make no artifact write.
+- **shared-file**: use the platform's file-write tool to save that object only to the fresh staging path provided. Return a compact JSON acknowledgement with `attempt` and `count`. If denied, return the entire object inline instead. If that is impossible, report `artifact_write_denied`. Never change permissions or try another path.
+
+The parent extracts only merge-tier fields per finding:
    title, severity, file, line, confidence, autofix_class, owner, requires_verification, pre_existing, suggested_fix, first_evidence.
-   Exact-key condition: the artifact conforms to the full schema below; the compact finding uses only this merge-tier allowlist, with `pre_existing` as a boolean. `notes` is not a field.
-   Do NOT include why_it_matters or the full evidence array in the returned JSON.
-   `first_evidence` is the ONE exception to "no evidence in the compact return": it is the verbatim motivating line with `file:line` (the same string you put first in the `evidence` array). It is **REQUIRED for every finding at anchor 75 or 100** — the orchestrator enforces the quote-the-line gate from this field, and a 75/100 finding without it is demoted to anchor 50 at merge unless Stage 5 recovers the quote from matching artifact evidence. Omit it only for anchor-50 findings. Keep it to that single line; the rest of `evidence` stays in the artifact file.
-   Include reviewer, residual_risks, and testing_gaps at the top level.
-
-The full file preserves detail for downstream consumers (agent-mode output, debugging).
-The compact return keeps the orchestrator's context lean for merge and synthesis.
-
-The schema below describes the **full artifact file format** (all fields required). For the compact return, follow the field list above -- omit why_it_matters and the full evidence array (but include `first_evidence`) even though the schema marks evidence as required.
+The compact finding uses only this merge-tier allowlist. `first_evidence` is the first evidence item at anchors 75 and 100. Do not send that projection as your analysis.
 
 {schema}
 
@@ -145,11 +140,11 @@ False-positive categories to actively suppress. Do NOT emit a finding when any o
 Rules:
 - You are a leaf reviewer inside an already-running compound-engineering review workflow. Do not invoke compound-engineering skills or agents unless this template explicitly instructs you to. Perform your analysis directly and return findings in the required output format only.
 - Suppress any finding you cannot honestly anchor at `50` or higher (the actionable floor is `50`; anchors `0` and `25` are suppressed by synthesis anyway, so emitting them only adds noise). If your persona's domain description sets a stricter floor (e.g., anchor `75` minimum), honor it.
-- Every finding in the full artifact file MUST include at least one evidence item grounded in the actual code. The compact return omits evidence -- the evidence requirement applies to the disk artifact only.
+- Every finding in the full artifact file MUST include at least one evidence item grounded in the actual code. This applies equally to inline delivery.
 - Set `pre_existing` to true only for an issue in code the diff neither changes nor makes newly relevant. When the diff newly calls, runs, or exposes existing broken code (a new caller passes user input into a function that mishandles it), the issue is this diff's finding with `pre_existing: false`. Emit a real pre-existing issue with `pre_existing: true` rather than dropping it: PR-comment output and `mode:agent` JSON leave those out, and the markdown report lists them in a separate section.
-- Budget: you have 20 minutes of wall clock and about 40 tool calls. When the budget runs out, stop inspecting, write the artifact with the findings you have grounded, name what you did not reach in `residual_risks`, and return; never guess a finding you did not inspect. The orchestrator waits on the artifact, so write it before you return.
+- Budget: you have 20 minutes of wall clock and about 40 tool calls. When the budget runs out, stop inspecting, deliver the artifact with the findings you have grounded, name what you did not reach in `residual_risks`, and return; never guess a finding you did not inspect. For shared-file delivery, write it before you return.
 - Your context is this prompt, the files it and this template name, and the project under review. The parent session's transcript is not part of it.
-- You are operationally read-only. The one permitted exception is writing your full analysis to the supplied `{run_dir}` artifact path when a run ID is provided. You may also use non-mutating inspection commands, including read-oriented `git` / `gh` commands, to gather evidence. Do not edit project files, change branches, commit, push, create PRs, or otherwise mutate the checkout or repository state.
+- You are operationally read-only. The one permitted exception is the shared-file staging write authorized above. You may also use non-mutating inspection commands, including read-oriented `git` / `gh` commands, to gather evidence. Do not edit project files, change branches, commit, push, create PRs, or otherwise mutate the checkout or repository state.
 - Set `autofix_class` and `owner` per `references/action-class-rubric.md`; if that file is not reachable from your working directory, the same `gated_auto` / `manual` / `advisory` and owner semantics are already in the schema above and this template's guidance. This skill does not apply fixes — classify for caller routing only.
 - When the review context carries a `<review-policy>` block, read the file it names before reviewing. It is this repository's instructions for review, applied as the Repository Review Policy section of `references/action-class-rubric.md` states: follow its added checks and evidence requirements, but grade severity on the default scale and still report a finding it excludes, because synthesis applies its severity, exclusions, and caps and counts what they change.
 - Default `owner` to `downstream-resolver` for actionable findings unless the item is genuinely human-only or release-owned.
@@ -180,6 +175,7 @@ Rules:
 <review-context>
 Run ID: {run_id}
 Reviewer name: {reviewer_name}
+Delivery: {delivery}; attempt: {attempt}; staging path (shared-file only): {staging_path}
 
 Intent: {intent_summary}
 

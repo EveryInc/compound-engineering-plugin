@@ -11,6 +11,10 @@ Parse the arguments you were invoked with for optional tokens. Strip each recogn
 | Token | Example | Effect |
 |-------|---------|--------|
 | `mode:agent` | `mode:agent` | **Report-only**: return **JSON** instead of markdown tables and skip the Stage 5c apply (the caller applies). Does not change reviewer selection, merge logic, or scope rules (see Output format) |
+| `artifact_delivery:<mode>` | `artifact_delivery:auto` | Structured local reviewers: `auto` (default), `inline`, or `shared-file` subject to confirmed child access. |
+| `run_dir:<path>` | `run_dir:/tmp/private-review` | Caller-provided private scratch directory, validated in Stage 1. |
+| `scope_id:<id>` | `scope_id:unit5` | Caller binding in addition to the verified review inputs. |
+| `retry_reviewers:<ids>` | `retry_reviewers:security,testing` | Retry missing structured reviewers for the same run and scope only. |
 | `mode:headless` | `mode:headless` | **Deprecated alias** for `mode:agent` |
 | `mode:report-only` | `mode:report-only` | **Deprecated — ignored.** Former no-artifacts mode; default behavior is review-only without checkout |
 | `apply:local` | `apply:local` | Explicitly authorize Stage 5c to apply verified findings to the reviewed local checkout. This is authority, not an output mode; bare review remains report-only. |
@@ -28,6 +32,7 @@ Parse the arguments you were invoked with for optional tokens. Strip each recogn
 **Mode alias:** `mode:headless` normalizes to `mode:agent`. `mode:agent` + `mode:headless` is not a conflict. `mode:non-interactive` is **not** an alias for `mode:agent` — that token means “suppress prompts” in other CE skills; if it appears here, treat it as an unrecognized, conflicting `mode:` token and stop rather than guessing what was meant.
 
 **Conflicting arguments:** Stop without dispatching reviewers when:
+- Unknown or conflicting delivery options, or `retry_reviewers:` without `run_dir:` and `scope_id:`
 - Multiple incompatible scope selectors appear together (e.g. `base:` **and** a PR number/branch target — `base:` means "review the current checkout against this base")
 - Multiple distinct `mode:` tokens other than the `mode:agent`/`mode:headless` alias pair
 - `mode:non-interactive` (alone or with other modes) — not valid for this skill; use `mode:agent` for JSON

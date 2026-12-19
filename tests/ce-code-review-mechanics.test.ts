@@ -1,11 +1,21 @@
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync } from "fs"
+import { linkSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, rmSync } from "fs"
 import { tmpdir } from "os"
 import path from "path"
 import { spawnSync } from "node:child_process"
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { writeKnowledgeFile } from "./skills/helpers/packs-fixtures"
 
 setDefaultTimeout(20_000)
+
+const tempDirs: string[] = []
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+afterAll(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true })
+})
 
 const SKILL_DIR = path.join(process.cwd(), "skills", "ce-code-review")
 const SCOPE_SCRIPT = path.join(SKILL_DIR, "scripts", "review-scope.py")
@@ -24,6 +34,181 @@ function git(cwd: string, ...args: string[]) {
   expect(result.status).toBe(0)
   return result.stdout.trim()
 }
+
+describe("review artifact delivery", () => {
+  const finding = {
+    title: "Missing update", file: "a.ts", line: 1, severity: "P2", confidence: 75,
+    evidence: ["a.ts:1 -- return old", "second detail"], why_it_matters: "Returns stale data",
+    owner: "human", requires_verification: true, autofix_class: "manual", pre_existing: false,
+  }
+  const artifact = { reviewer: "correctness", findings: [finding], residual_risks: [], testing_gaps: [] }
+  const envelope = { attempt: "fresh", count: 1, artifact, complete: true }
+  function fixture(roster = "correctness,security") {
+    const root = makeTempDir("ce-delivery-")
+    const repo = path.join(root, "project")
+    git(root, "init", "-q", repo)
+    const dir = path.join(root, "run")
+    mkdirSync(dir, { mode: 0o700 })
+    const invoke = (...args: string[]) => run("python3", [path.join(SKILL_DIR, "scripts", "review-artifact.py"), dir, ...args], repo)
+    expect(invoke("bind", "scopeA", roster).status).toBe(0)
+    return { dir, invoke, canonical: path.join(dir, "correctness.json"), staged: path.join(dir, ".correctness.fresh.json") }
+  }
+
+  test("rejects unsafe scratch and accepts a complete empty shared-file result", () => {
+    const { dir, invoke, staged, canonical } = fixture()
+    const repo = path.join(dir, "..", "project")
+    const inside = path.join(repo, "scratch")
+    mkdirSync(inside, { mode: 0o700 })
+    const unsafe = run("python3", [path.join(SKILL_DIR, "scripts", "review-artifact.py"), inside, "check"], repo)
+    expect(unsafe.stderr).toContain("artifact_write_denied")
+    expect(invoke("check").stderr).toContain("artifact_write_denied")
+    const empty = makeTempDir("ce-review-empty-")
+    const fresh = (...args: string[]) => run("python3", [path.join(SKILL_DIR, "scripts", "review-artifact.py"), empty, ...args], path.join(dir, "..", "project"))
+    expect(fresh("check", "--scope-id=-abc").status).toBe(0)
+    expect(fresh("check", "--scope-id=-abc", "--retry").status).toBe(0)
+    expect(fresh("check", "--scope-id", "changed", "--retry").stderr).toContain("artifact_incomplete")
+    writeFileSync(staged, JSON.stringify({ ...envelope, count: 0, artifact: { ...artifact, findings: [] } }))
+    expect(invoke("publish", "correctness", "scopeA", "fresh").status).toBe(0)
+    expect(JSON.parse(readFileSync(canonical, "utf8")).findings).toEqual([])
+  })
+
+  test("rejects scratch in a different checkout even with inherited git settings", () => {
+    const { dir } = fixture()
+    const repo = path.join(dir, "..", "project")
+    const other = makeTempDir("ce-other-")
+    git(other, "init", "-q")
+    const scratch = path.join(other, "scratch")
+    mkdirSync(scratch, { mode: 0o700 })
+    const result = spawnSync("python3", [path.join(SKILL_DIR, "scripts", "review-artifact.py"), scratch, "check"], {
+      cwd: repo, encoding: "utf8", env: { ...CHILD_ENV, GIT_CEILING_DIRECTORIES: other },
+    })
+    expect(result.stderr).toContain("artifact_write_denied")
+    expect(() => readFileSync(path.join(scratch, ".review-run"))).toThrow()
+  })
+
+  test("scratch check works from a Unicode checkout in an ASCII locale", () => {
+    const root = makeTempDir("ce-encoding-")
+    const repo = path.join(root, "示例")
+    git(root, "init", "-q", repo)
+    const result = spawnSync("python3", [path.join(SKILL_DIR, "scripts", "review-artifact.py"), root, "choose", "auto"], {
+      cwd: repo, encoding: "utf8", env: NON_UTF8_LOCALE,
+    })
+    expect(result.stdout.trim()).toBe("inline")
+  })
+
+  test.each([".review-scope", ".correctness.binding", "correctness.json"])("retry recognizes a publication twin for %s", name => {
+    const { dir, invoke, staged } = fixture()
+    writeFileSync(staged, JSON.stringify(envelope))
+    expect(invoke("publish", "correctness", "scopeA", "fresh").status).toBe(0)
+    linkSync(path.join(dir, name), path.join(dir, `.publishing-${name}-abcdef12`))
+    expect(invoke("bind", "scopeA", "correctness,security", "--retry", "security").status).toBe(0)
+  })
+
+  test("retry still rejects unrelated hard links", () => {
+    const { dir, invoke } = fixture()
+    linkSync(path.join(dir, ".review-scope"), path.join(dir, "unrelated"))
+    expect(invoke("bind", "scopeA", "correctness,security", "--retry", "correctness,security").stderr).toContain("artifact_incomplete")
+  })
+
+  test.each(["auto", "shared-file", "inline"])("%s requires child-specific write access", mode => {
+    const { invoke } = fixture()
+    expect(invoke("choose", mode).stdout.trim()).toBe("inline")
+    expect(invoke("choose", mode, "--writable").stdout.trim()).toBe(mode === "inline" ? "inline" : "shared-file")
+  })
+
+  test("parent publishes full detail and derives a compact return; retries bind scope and bytes", () => {
+    const { invoke, canonical, staged } = fixture()
+    writeFileSync(staged, JSON.stringify(envelope))
+    const result = invoke("publish", "correctness", "scopeA", "fresh")
+    expect(result.status).toBe(0)
+    expect(JSON.parse(readFileSync(canonical, "utf8"))).toEqual(artifact)
+    const { evidence, why_it_matters, ...compact } = finding
+    expect(JSON.parse(result.stdout)).toEqual({ ...artifact, findings: [{ ...compact, first_evidence: evidence[0] }] })
+    expect(invoke("retain", "correctness", "scopeA").stdout).toBe(result.stdout)
+    expect(invoke("bind", "scopeA", "security,correctness", "--retry", "security").stdout).toBe(result.stdout)
+    expect(invoke("bind", "scopeA", "security,correctness", "--retry", "correctness").status).not.toBe(0)
+    expect(invoke("bind", "scopeB", "security,correctness", "--retry", "security").status).not.toBe(0)
+    expect(invoke("retain", "correctness", "scopeB").stderr).toContain("artifact_incomplete")
+    writeFileSync(canonical, JSON.stringify({ ...artifact, findings: [] }))
+    expect(invoke("retain", "correctness", "scopeA").stderr).toContain("artifact_incomplete")
+  })
+
+  test("scope fingerprint survives reordering but changes with the patch, revision or review constraints", () => {
+    const root = makeTempDir("ce-fingerprint-")
+    const dir = path.join(root, "run")
+    mkdirSync(dir, { mode: 0o700 })
+    git(root, "init", "-q", "project")
+    const invoke = (...args: string[]) => run("python3", [path.join(SKILL_DIR, "scripts", "review-artifact.py"), dir, ...args], path.join(root, "project"))
+    expect(invoke("check", "--scope-id=unit").status).toBe(0)
+    const patch = path.join(dir, "full.diff")
+    const constraints = path.join(dir, "review-constraints.json")
+    writeFileSync(patch, "patch")
+    writeFileSync(constraints, JSON.stringify(["first", "second"]))
+    const digest = (roster = "security,correctness", head = "b") => {
+      const result = invoke("fingerprint", "standalone", "a".repeat(40), head.repeat(40), roster)
+      expect(result.status).toBe(0)
+      return result.stdout.trim()
+    }
+    const initial = digest()
+    expect(initial).toMatch(/^[a-f0-9]{64}$/)
+    writeFileSync(constraints, JSON.stringify(["second", "first"]))
+    expect(digest("correctness,security")).toBe(initial)
+    expect(digest(undefined, "c")).not.toBe(initial)
+    writeFileSync(patch, "different")
+    expect(digest()).not.toBe(initial)
+    writeFileSync(patch, "patch")
+    writeFileSync(constraints, "[]")
+    expect(digest()).not.toBe(initial)
+  })
+
+  test("a live peer reserves the unused fallback without masking a missing local reviewer", () => {
+    const roster = "correctness,security,adversarial"
+    const { invoke, staged } = fixture(roster)
+    writeFileSync(staged, JSON.stringify(envelope))
+    expect(invoke("publish", "correctness", "scopeA", "fresh").status).toBe(0)
+    expect(invoke("bind", "scopeA", roster, "--retry=security", "--peer-active").status).toBe(0)
+    expect(invoke("bind", "scopeA", roster, "--retry=security").stderr).toContain("artifact_incomplete")
+    expect(invoke("bind", "scopeA", roster, "--retry=-bad").stderr).toContain("artifact_incomplete")
+  })
+
+  test("retry recovers an orphaned binding only for a missing result in the same scope", () => {
+    const { dir, invoke, staged, canonical } = fixture()
+    writeFileSync(staged, JSON.stringify(envelope))
+    expect(invoke("publish", "correctness", "scopeA", "fresh").status).toBe(0)
+    const binding = path.join(dir, ".correctness.binding")
+    const original = readFileSync(binding, "utf8")
+    const retry = () => invoke("bind", "scopeA", "correctness,security", "--retry", "correctness,security")
+    expect(retry().status).not.toBe(0)
+    expect(readFileSync(binding, "utf8")).toBe(original)
+    rmSync(canonical)
+    writeFileSync(binding, original.replace("scopeA", "scopeB"))
+    expect(retry().stderr).toContain("artifact_incomplete")
+    writeFileSync(binding, original)
+    expect(retry().status).toBe(0)
+    const replacement = { ...artifact, residual_risks: ["New evidence"] }
+    writeFileSync(path.join(dir, ".correctness.next.json"), JSON.stringify({ ...envelope, attempt: "next", artifact: replacement }))
+    expect(invoke("publish", "correctness", "scopeA", "next").status).toBe(0)
+    expect(JSON.parse(readFileSync(canonical, "utf8"))).toEqual(replacement)
+    expect(invoke("retain", "correctness", "scopeA").status).toBe(0)
+  })
+
+  const { evidence, why_it_matters, ...summary } = finding
+  test.each([
+    "{", JSON.stringify(envelope) + "...", artifact, { ...envelope, complete: false },
+    { ...envelope, count: 2 }, { ...envelope, attempt: "old" },
+    { ...envelope, artifact: { ...artifact, reviewer: "security" } },
+    ...[{ ...summary, first_evidence: evidence[0] }, { ...finding, why_it_matters: " " },
+      { ...finding, evidence: [] }, { ...finding, evidence: [" "] }, { ...finding, line: true },
+      { ...finding, severity: "high" }].map(item => ({ ...envelope, artifact: { ...artifact, findings: [item] } })),
+  ])("never publishes truncated, stale, malformed or compact payload %#", value => {
+    const { invoke, canonical, staged } = fixture()
+    writeFileSync(staged, typeof value === "string" ? value : JSON.stringify(value))
+    const result = invoke("publish", "correctness", "scopeA", "fresh")
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("artifact_incomplete")
+    expect(() => readFileSync(canonical)).toThrow()
+  })
+})
 
 function fixtureRepo() {
   const dir = mkdtempSync(path.join(tmpdir(), "ce-review-scope-"))

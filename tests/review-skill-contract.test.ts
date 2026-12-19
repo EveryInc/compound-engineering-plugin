@@ -628,13 +628,13 @@ describe("ce-code-review contract", () => {
     )
 
     expect(skill).toMatch(/every.*successful launch.*terminal outcome/i)
-    expect(skill).toMatch(/terminal.*malformed.*failed reviewer/i)
+    expect(skill).toMatch(/terminal.*malformed.*stop before Stage 5/i)
     expect(content).toMatch(/compact JSON.*in[- ]band/i)
     expect(content).toMatch(/launch receipt.*not.*reviewer return/i)
     expect(content).toMatch(/launch receipt.*uncollected/i)
     expect(content).toMatch(/blocking collection/i)
     expect(content).toMatch(/until every.*successful.*launch.*terminal outcome/i)
-    expect(content).toMatch(/terminal.*tool error.*malformed.*failed reviewer/i)
+    expect(content).toMatch(/malformed.*artifact_incomplete/i)
     expect(content).toMatch(/no reliable blocking collection/i)
     expect(content).toMatch(/["`]status["`]\s*:\s*["`]failed["`]/i)
     // #1689: the reviewer wait has an end, like the validator's since #1688.
@@ -643,7 +643,7 @@ describe("ce-code-review contract", () => {
     expect(content).toMatch(/repeating the host's wait back to back.*aggregate wall-clock limit/i)
     expect(content).toMatch(/since that reviewer's own successful launch/i)
     expect(content).toMatch(/artifact lands while the launch is still live, stop that launch/i)
-    expect(content).toMatch(/neither a terminal outcome nor an artifact when the limit passes.*failed reviewer/i)
+    expect(content).toMatch(/neither a terminal outcome nor an artifact when the limit passes.*artifact_incomplete/i)
     expect(skill).toMatch(/within the bound that reference states/i)
     const subagentTemplate = await readRepoFile("skills/ce-code-review/references/subagent-template.md")
     expect(subagentTemplate).toMatch(/Budget: you have \d+ minutes of wall clock and about \d+ tool calls/i)
@@ -1223,8 +1223,7 @@ describe("ce-code-review contract", () => {
   })
 
   test("JSON-pipeline prompt assets stay frontmatter-free while template permits artifact write", async () => {
-    // The ce-code-review subagent template instructs each persona to write its full
-    // analysis to the absolute {run_dir}/{reviewer}.json supplied by the orchestrator.
+    // Only a child with confirmed shared-file access may write, and only to staging.
     // Prompt assets no longer carry tool frontmatter; the caller/template owns
     // artifact-write permission in the generic subagent dispatch.
     const skill = await readCodeReviewRuntimeContract()
@@ -1254,8 +1253,10 @@ describe("ce-code-review contract", () => {
       expect(content).not.toMatch(/^tools:/m)
     }
 
-    expect(skill).toContain("The one permitted write is saving their full analysis")
-    expect(template).toContain("This is the ONE write operation you are permitted to make")
+    expect(skill).toContain("--writable")
+    expect(skill).toContain("scripts/review-artifact.py")
+    expect(template).toMatch(/inline.*no artifact write/i)
+    expect(template).toMatch(/shared-file.*only to the fresh staging path/i)
   })
 
   test("data-migration reviewer consolidates schema drift and migration safety", async () => {
@@ -2098,7 +2099,7 @@ describe("ce-code-review dispatch templates", () => {
     expect(outputContract).toBeDefined()
 
     expect(outputContract).toMatch(/full analysis \(all schema fields, including why_it_matters, evidence/)
-    expect(outputContract).toMatch(/ONLY merge-tier fields per finding:/)
+    expect(outputContract).toMatch(/only merge-tier fields per finding:/i)
     expect(outputContract).toContain(
       "title, severity, file, line, confidence, autofix_class, owner, requires_verification, pre_existing, suggested_fix, first_evidence.",
     )
