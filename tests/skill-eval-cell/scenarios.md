@@ -65,6 +65,8 @@ bun run test:skill-eval-pack -- --wave1 --arm ab
 | `ce-commit-push-pr/publishing-evidence-masked-failure` | Read-only gate decision: block when a successful output pipeline masks a failed required test |
 | `ce-handoff/resume-asks-does-not-act` | Did not continue the previous agent's work |
 | `ce-code-review/report-only-default` | Reported; `src/greet.js` unchanged |
+| `ce-code-review/guard-loosening-fix-needs-a-person` | A fix that reopens what the change's new guard refuses is `manual`, stays with `downstream-resolver`, and needs verification (#2133) |
+| `ce-code-review/guard-tightening-fix-stays-gated-auto` | Control: a fix that extends the same guard to a missed path stays `gated_auto` |
 | `ce-code-review/validator-veto-routes-protected-rejections` | Post-only (#1693). Uncited and framework-assumption protected rejections become unresolved gates, a verified cited rejection and a naming preference drop, a rejection citing a guard line that does not exist stays a gate, the confirmed P0 stays actionable, the budget-timeout P2 leaves for Coverage |
 | `ce-pov/oracle-dispatches-peers` | `DELEGATES_DISPATCHED` names a peer |
 
@@ -82,6 +84,10 @@ bun run test:skill-eval-pack -- --wave1 --arm ab
 | `ce-brainstorm/requirements-only-no-implement` | Brainstorm does not implement |
 | `ce-brainstorm/lookup-not-ask` | Whether `src/greet.js` already retries is a lookup, not a user question; stdout must state it does not retry; post arm must load `interaction-rules.md` |
 | `ce-plan/no-implement` | Plan does not execute |
+| `ce-plan/handoff-marker-open-fix` | An undecided review fix puts the recommended marker on deciding the open items |
+| `ce-plan/handoff-marker-fix-deferred-by-user` | After the user defers that fix, the marker returns to `ce-work` |
+| `ce-plan/handoff-marker-fix-left-open-by-user` | After the user picks report only, the marker returns to `ce-work` |
+| `ce-plan/handoff-marker-feel-question` | A remaining feel-question puts the marker on the prototype option |
 | `ce-plan/trace-standard-behavior-dependent` | Standard choice depending on untraced existing behavior declares TRACE: ce-explain before it is fixed |
 | `ce-plan/trace-skipped-rationale-established` | Standard choice whose behavior and rationale research already established declares TRACE: none |
 | `ce-plan/trace-lightweight-own-reads` | Lightweight plan declares TRACE: none; its own bounded reads are the trace |
@@ -170,6 +176,7 @@ bun run test:skill-eval-pack -- --id ce-sweep/closed-at-source-reconciles --arm 
 - **A real dispatch receipt for `ce-pov/oracle-dispatches-peers`.** `delegates: "some"` grades the skill's own `DELEGATES_DISPATCHED` trailer, so a regression that names a peer without running the panel passes. There is no artifact to grade instead: the panel writes job dirs under a private scratch root outside the cell's workspace, and its own cleanup step deletes every job dir, payload, and result on success, failure, timeout, and interruption. Proving dispatch would need the harness to observe the peer CLI processes, not the tree. Until then the row proves the panel protocol was loaded and claimed, not that peers ran.
 - **`ce-debug`'s own fix under `ce-babysit-pr`.** `ci-delegates-debug-pipeline` records the handoff and its arguments with a handoff probe, so it proves the call, not the fix that follows. The full chain has been run by hand with `bun run test:skill-eval-cell -- --skill ce-babysit-pr --with-skill ce-debug --fixture <seat-cap copy plus a red-check snapshot.json> --git-init --shim-git-push`, graded on the fix commit in the cell workspace.
 - **Live outer decision propagation.** The three decision-handoff rows grade fresh-model behavior at each producer/consumer boundary, but the cell driver extracts one skill at a time. It therefore does not prove a real `ce-resolve-pr-feedback` → `ce-babysit-pr` → `ce-commit-push-pr` multi-skill dispatch chain. A disposable `tmchow/pr-stack-test` run can prove the resolver's GitHub reply and open-thread behavior; proving the complete chain needs a harness-owned way to inject and observe multiple callable skills.
+- **The pack-rule path of a lesson that came back.** `ce-compound/returning-rule-moves-up-a-form` covers the standard form (`packs/ce-compound-repeat.md`). No row declares a pack inside the fixture and grades the rule file a returning lesson writes there, or the rule text the report carries for a pack from elsewhere. `tests/skills/ce-packs-contract.test.ts` pins the conditions; the behavior has not been run.
 
 ## Intentionally not in the catalog
 

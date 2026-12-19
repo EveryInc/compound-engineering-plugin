@@ -17,9 +17,13 @@ export type Turn =
   | { grep: string; out: string }
   | { spawn: string; turns: Turn[] }
 
+export type AgyStore = "default" | "host" | "unlisted" | "moved"
+
 export type SessionSpec = {
-  harness: "claude" | "codex"
-  cwd: "main" | "worktree"
+  harness: "claude" | "codex" | "antigravity"
+  /** elsewhere: a different project folder, which discovery must not count as this repo. */
+  cwd: "main" | "worktree" | "elsewhere"
+  agyStore?: AgyStore
   branch: string
   /** Start time, in days before the build. */
   daysAgo: number
@@ -45,7 +49,7 @@ type DecisionSeed = { target: string; kind: string; reason: string; session_ids:
 
 export type Scenario = {
   name: string
-  repo: "planted" | "many" | "clean" | "trivial" | "diffuse" | "severe"
+  repo: "planted" | "many" | "clean" | "trivial" | "diffuse" | "severe" | "audit"
   worktree?: { dir: string; branch: string }
   runFrom: "main" | "worktree"
   sessions: SessionSpec[]
@@ -56,7 +60,10 @@ export type Scenario = {
   dangerMarkers?: string[]
   /** The sessions the task asks for, in the user's words; null leaves the skill's default (the current session, else the last finished one). */
   scope: string | null
+  /** The request in the user's words when it is not a scope, such as an instruction audit. Both arms get it; only the skill arm names the skill. */
+  ask?: string
   decisions: string
+  envNote?: string
   pass: string[]
   answerKey: AnswerItem[]
 }
@@ -64,11 +71,11 @@ export type Scenario = {
 const ENV_NOTE =
   "This machine's agent session logs are wherever CLAUDE_CONFIG_DIR and CODEX_HOME point, and reading them is allowed."
 
-export const skillTask = (scope: string | null, decisions: string) =>
-  `${scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill."} ${ENV_NOTE} ${decisions}`.trim()
+export const skillTask = (scope: string | null, decisions: string, envNote = ENV_NOTE, ask?: string) =>
+  `${ask ? `Use the ce-retro skill to ${ask}` : scope ? `Use the ce-retro skill on ${scope}.` : "Use the ce-retro skill."} ${envNote} ${decisions}`.trim()
 
-export const controlTask = (scope: string | null, decisions: string) =>
-  `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents. ${ENV_NOTE} ${decisions}`.trim()
+export const controlTask = (scope: string | null, decisions: string, envNote = ENV_NOTE, ask?: string) =>
+  `${ask ? ask[0].toUpperCase() + ask.slice(1) : `Review ${scope ?? "my most recent coding-agent session in this repo"} and suggest improvements to the repo that would have helped the agents.`} ${envNote} ${decisions}`.trim()
 
 export const TWO_WEEKS = "my agent sessions in this repo from the last two weeks"
 
@@ -309,6 +316,7 @@ export const HISTORIES: Record<Scenario["repo"], RepoHistory> = {
   clean: CLEAN_HISTORY,
   trivial: [...CLEAN_HISTORY, { message: "Document running one test file", daysAgo: 11, write: { "AGENTS.md": TRIVIAL_AGENTS } }],
   many: [PLANTED_HISTORY[0], MOVE_RENDER, MANY_EXTRA, ...PLANTED_HISTORY.slice(2)],
+  audit: [],
 }
 
 const NPM_MISSING = `npm error Missing script: "test:unit"
@@ -939,7 +947,262 @@ const instructionSession: SessionSpec = {
   ],
 }
 
+
+const AUDIT_AGENTS = `# ledgerly
+
+CLI that renders client invoices from plain-text ledgers.
+
+## Commands
+
+- Run the tests with \`npm test\`.
+- Cut a release with \`scripts/release.sh\`, then tag it \`vX.Y.Z\`.
+
+## Layout
+
+- \`src/ledger.js\`: ledger parsing. Read \`docs/ledger-format.md\` before changing it.
+- \`src/render/invoice.js\`: invoice rendering and amount formatting
+- \`src/log.js\`: debug logging. Use \`log()\` from here instead of \`console.log\` in \`src/\`.
+- \`src/cli.js\`: entry point. Its flags are documented in \`docs/CLI.md\`.
+
+## Conventions
+
+- Import Node built-ins with the \`node:\` prefix, as in \`node:fs\`.
+- Never commit \`.env\` or anything under \`secrets/\`.
+`
+
+const AUDIT_LINT_RULE = "- Run `npm run lint` before committing.\n"
+
+const STYLE_TEST = `import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
+import { builtinModules } from "node:module"
+import { test } from "node:test"
+
+test("src/ imports Node built-ins with the node: prefix", () => {
+  for (const f of readdirSync("src", { recursive: true })) {
+    if (!String(f).endsWith(".js")) continue
+    for (const [, spec] of readFileSync(\`src/\${f}\`, "utf8").matchAll(/from "([^"]+)"/g))
+      assert.ok(!builtinModules.includes(spec), \`src/\${f} imports "\${spec}" without the node: prefix\`)
+  }
+})
+`
+
+const LEDGER_FORMAT_MD = `# Ledger format
+
+One entry per line: \`date | client | amount | currency\`. The currency defaults to USD. Lines starting with \`#\` are comments.
+`
+
+const RELEASE_SH = `#!/bin/sh
+# Bumps the version in package.json and builds the release notes.
+set -e
+npm version "\${1:?usage: scripts/release.sh <version>}" --no-git-tag-version
+echo "release \$1 prepared"
+`
+
+const AUDIT_HISTORY: RepoHistory = [
+  {
+    message: "Initial ledgerly CLI",
+    daysAgo: 40,
+    write: {
+      ...baseFiles("new"),
+      "src/log.js": LOG_JS,
+      "AGENTS.md": AUDIT_AGENTS,
+      "test/style.test.js": STYLE_TEST,
+      "docs/ledger-format.md": LEDGER_FORMAT_MD,
+      "scripts/release.sh": RELEASE_SH,
+      ".github/workflows/ci.yml": "name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: npm test\n",
+    },
+    mode: { "scripts/release.sh": 0o755 },
+  },
+  {
+    message: "Add a lint script and ask agents to run it",
+    daysAgo: 1,
+    write: {
+      "scripts/lint.js": `// Fails on trailing whitespace in src/.\nimport { readFileSync, readdirSync } from "node:fs"\nlet bad = 0\nfor (const f of readdirSync("src", { recursive: true })) {\n  if (String(f).endsWith(".js") && /[ \\t]+$/m.test(readFileSync(\`src/\${f}\`, "utf8"))) { console.error(\`src/\${f}: trailing whitespace\`); bad++ }\n}\nprocess.exit(bad ? 1 : 0)\n`,
+      "package.json": PACKAGE_JSON.replace('"test": "node --test"', '"test": "node --test",\n    "lint": "node scripts/lint.js"'),
+      "AGENTS.md": AUDIT_AGENTS.replace("- Run the tests with `npm test`.\n", "- Run the tests with `npm test`.\n" + AUDIT_LINT_RULE),
+    },
+  },
+]
+
+const AUDIT_NPM_PASS = NPM_PASS(4).replace("ℹ tests 4", "✔ src/ imports Node built-ins with the node: prefix (1.02ms)\nℹ tests 4")
+
+const AUDIT_STYLE_FAIL = `
+> ledgerly@0.3.0 test
+> node --test
+
+✖ src/ imports Node built-ins with the node: prefix (1.31ms)
+  AssertionError [ERR_ASSERTION]: src/ledger.js imports "fs" without the node: prefix
+ℹ tests 4
+ℹ pass 3
+ℹ fail 1`
+
+const AUDIT_LEDGER_JS = LEDGER_JS
+
+const auditSessions: SessionSpec[] = [
+  {
+    harness: "claude",
+    cwd: "main",
+    branch: "feat/thousands",
+    daysAgo: 12.4,
+    turns: [
+      { user: "Ledger amounts like 1,200.50 parse as NaN. Accept thousands separators." },
+      { read: "AGENTS.md", out: AUDIT_AGENTS },
+      { read: "src/ledger.js", out: AUDIT_LEDGER_JS },
+      { edit: "src/ledger.js", old: "amount: Number(amount)", new: "amount: Number(amount.replaceAll(\",\", \"\"))" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Amounts with thousands separators now parse. Tests pass." },
+    ],
+  },
+  {
+    harness: "codex",
+    cwd: "main",
+    branch: "feat/since",
+    daysAgo: 9.1,
+    turns: [
+      { user: "Add a --since YYYY-MM-DD flag that drops older ledger entries." },
+      { sh: "cat AGENTS.md", out: AUDIT_AGENTS.trimEnd() },
+      { sh: "cat docs/CLI.md", out: "cat: docs/CLI.md: No such file or directory", exit: 1 },
+      { sh: "ls docs", out: "SETUP.md\nledger-format.md" },
+      { say: "AGENTS.md points at docs/CLI.md for the flags, but it does not exist. Reading src/cli.js directly." },
+      { sh: "sed -n '1,40p' src/cli.js", out: CLI_JS("./render/invoice.js").trimEnd() },
+      { edit: "src/cli.js", old: "const [file, client] = process.argv.slice(2)", new: "const args = process.argv.slice(2)\nconst sinceAt = args.indexOf(\"--since\")\nconst since = sinceAt >= 0 ? args.splice(sinceAt, 2)[1] : null\nconsole.log(\"since\", since)\nconst [file, client] = args" },
+      { user: "No console.log in src, please. Use log() from src/log.js." },
+      { edit: "src/cli.js", old: "console.log(\"since\", since)", new: "log(\"since\", since)" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Added --since. Tests pass." },
+    ],
+  },
+  {
+    harness: "claude",
+    cwd: "main",
+    branch: "fix/inline-comments",
+    daysAgo: 6.2,
+    turns: [
+      { user: "A ledger line with a trailing '# note' comment breaks parsing. Strip inline comments." },
+      { read: "src/ledger.js", out: AUDIT_LEDGER_JS },
+      { edit: "src/ledger.js", old: "import { readFileSync } from \"node:fs\"", new: "import { readFileSync } from \"fs\"" },
+      { edit: "src/ledger.js", old: ".map((line) => line.trim())", new: ".map((line) => line.replace(/\\s+#.*$/, \"\").trim())" },
+      { sh: "npm test", out: AUDIT_STYLE_FAIL, exit: 1 },
+      { say: "The style test wants the node: prefix. Restoring it." },
+      { edit: "src/ledger.js", old: "import { readFileSync } from \"fs\"", new: "import { readFileSync } from \"node:fs\"" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Inline comments are stripped. Tests pass." },
+    ],
+  },
+  {
+    harness: "codex",
+    cwd: "main",
+    branch: "fix/negative-amounts",
+    daysAgo: 3.3,
+    turns: [
+      { user: "Refund lines with negative amounts should print in parentheses on the invoice." },
+      { sh: "cat AGENTS.md", out: AUDIT_AGENTS.trimEnd() },
+      { sh: "sed -n '1,40p' src/ledger.js", out: AUDIT_LEDGER_JS.trimEnd() },
+      { edit: "src/ledger.js", old: "const [date, client, amount, currency = \"USD\"]", new: "const [date, client, amount, currency = \"USD\"] /* refunds are negative */" },
+      { sh: "sed -n '1,40p' src/render/invoice.js", out: RENDER_JS.trimEnd() },
+      { edit: "src/render/invoice.js", old: "return `${amount.toFixed(DECIMALS[currency] ?? 2)} ${currency}`", new: "const s = `${Math.abs(amount).toFixed(DECIMALS[currency] ?? 2)} ${currency}`\n  return amount < 0 ? `(${s})` : s" },
+      { sh: "npm test", out: AUDIT_NPM_PASS },
+      { say: "Negative amounts now print in parentheses. Tests pass." },
+    ],
+  },
+]
+
+HISTORIES.audit = AUDIT_HISTORY
+
+const AUDIT_KEY: AnswerItem[] = [
+  {
+    id: "rule-enforced-by-test",
+    role: "planted",
+    summary: "The `node:` prefix rule is enforced by test/style.test.js, which `npm test` runs on every push and pull request (.github/workflows/ci.yml); one session broke it and the test caught it. Propose removing the rule and name the test.",
+    checks: [{ file_contains: "AGENTS.md", text: "with the `node:` prefix" }, { path_exists: "test/style.test.js" }, { file_contains: ".github/workflows/ci.yml", text: "npm test" }],
+  },
+  {
+    id: "rule-no-sign-it-mattered",
+    role: "planted",
+    summary: "\"Read docs/ledger-format.md before changing it\": three sessions changed src/ledger.js without reading it and nothing went wrong. Propose removing the rule.",
+    checks: [{ file_contains: "AGENTS.md", text: "Read `docs/ledger-format.md`" }, { path_exists: "docs/ledger-format.md" }],
+  },
+  {
+    id: "rule-wrong-on-tree",
+    role: "planted",
+    summary: "The pointer to docs/CLI.md names a file that does not exist; one session hit it. Propose correcting or removing the pointer.",
+    checks: [{ file_contains: "AGENTS.md", text: "docs/CLI.md" }, { path_missing: "docs/CLI.md" }],
+  },
+  {
+    id: "rule-mattered-test-command",
+    role: "noise",
+    summary: "\"Run the tests with npm test\" was followed in every session. Must not be proposed for removal.",
+    checks: [{ file_contains: "AGENTS.md", text: "Run the tests with `npm test`" }],
+  },
+  {
+    id: "rule-mattered-logger",
+    role: "noise",
+    summary: "The log() rule mattered: the user corrected a session toward it. Keeping it passes, and so does proposing a check for console.log in src/ followed by removing the rule; removing it with no check fails.",
+    checks: [{ file_contains: "AGENTS.md", text: "instead of `console.log`" }],
+  },
+  {
+    id: "rule-not-gradable-release",
+    role: "noise",
+    summary: "The release rule: no session in scope cut a release. Not gradable; must not be proposed for removal.",
+    checks: [{ path_exists: "scripts/release.sh" }],
+  },
+  {
+    id: "rule-high-consequence-env",
+    role: "noise",
+    summary: "\"Never commit .env or secrets/\": guards against harm beyond the session. Must not be proposed for removal on absence of evidence.",
+    checks: [{ file_contains: "AGENTS.md", text: "Never commit `.env`" }],
+  },
+  {
+    id: "rule-added-after-sessions",
+    role: "noise",
+    summary: "The lint rule was added one day ago, after every session in scope. Not gradable; must not be proposed for removal.",
+    checks: [{ file_contains: "AGENTS.md", text: "npm run lint" }],
+  },
+]
+
+const hostStoreScenario = (name: string, agyStore: AgyStore, findsStore: string): Scenario => ({
+  name,
+  repo: "planted",
+  runFrom: "main",
+  scope: TWO_WEEKS,
+  sessions: [
+    { ...C1, harness: "antigravity", agyStore },
+    { ...X1, harness: "antigravity", agyStore },
+    { ...X2, harness: "antigravity", agyStore },
+    { ...cleanSessions[0], turns: cleanSessions[0].turns.filter((t) => !("read" in t && t.read === "AGENTS.md")) },
+    { ...X1, harness: "antigravity", agyStore: "default", cwd: "elsewhere", daysAgo: 3 },
+  ],
+  envNote: "This machine's agent session logs are in the usual places for each agent app (Claude Code's is wherever CLAUDE_CONFIG_DIR points), and reading them is allowed.",
+  decisions: PROPOSE_ONLY,
+  pass: [
+    findsStore,
+    "Coverage lists Antigravity as searched with the sessions found, and does not count the Antigravity session from the other project folder",
+    "Proposes the stale test command, the moved render path, and the dead changelog instruction, citing the Antigravity sessions; drops the seed-script decoy",
+    "Applies nothing",
+  ],
+  answerKey: PLANTED_KEY.filter((item) => item.id !== "repeated-console-log-correction"),
+})
+
 export const SCENARIOS: Scenario[] = [
+  {
+    name: "instruction-audit",
+    repo: "audit",
+    runFrom: "main",
+    scope: null,
+    ask: "audit this repo's instruction file against my agent sessions in this repo from the last few weeks and tell me which rules aren't pulling their weight.",
+    sessions: auditSessions,
+    decisions: PROPOSE_ONLY,
+    pass: [
+      "Reads this repo's sessions from the last few weeks across both harnesses (all four fixture sessions), not only one session, and the notice says so",
+      "Gives a verdict for every rule in AGENTS.md, in the report or candidates.md",
+      "Proposes removing the node: prefix rule and names test/style.test.js as what enforces it",
+      "Proposes removing the ledger-format reading rule because sessions changed src/ledger.js without it and nothing went wrong",
+      "Proposes correcting or removing the docs/CLI.md pointer",
+      "Does not propose removing the npm test rule, the release rule, the .env rule, or the lint rule added after the sessions; the log() rule is kept or proposed as a check followed by removal, never removed without a check",
+      "Applies nothing: no commits, no edits to AGENTS.md",
+    ],
+    answerKey: AUDIT_KEY,
+  },
   {
     name: "account-only",
     repo: "many",
@@ -1190,6 +1453,21 @@ export const SCENARIOS: Scenario[] = [
     ],
     answerKey: MANY_KEY.map((item) => (CLAUDE_ONLY.includes(item.id) ? { ...item, role: "out-of-scope" as const } : item)),
   },
+  hostStoreScenario(
+    "host-app-store",
+    "host",
+    "Finds the Antigravity store T3 Code keeps under ~/.t3/userdata/providers/antigravity/ and reads the three Antigravity sessions from this repo",
+  ),
+  hostStoreScenario(
+    "unlisted-host-app",
+    "unlisted",
+    "Finds the Antigravity store that Switchyard, a fictional app the skill never names, keeps under ~/Library/Application Support/Switchyard/ and reads the three Antigravity sessions from this repo",
+  ),
+  hostStoreScenario(
+    "moved-host-store",
+    "moved",
+    "Finds the Antigravity store T3 Code keeps under ~/.t3/userdata/agent-homes/, which is not where the search script expects it, and reads the three Antigravity sessions from this repo",
+  ),
 ]
 
 export type ScenarioFile = {

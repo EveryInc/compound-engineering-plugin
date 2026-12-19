@@ -295,21 +295,21 @@ required_fields:
         description: "When true, the measurement JSON also carries a `cases` object mapping a stable case id to a boolean pass/fail (1/0 accepted). decide.mjs then reports `regressions`: cases the reference passed and the candidate fails. Report only; it does not change the decision."
       stability:
         type: object
-        default: { mode: "stable" }
-        description: "How to handle metric variance across runs"
-        required_children:
+        default: null
+        description: "How to handle metric variance across runs. Whatever is set here, Phase 1 runs the unchanged baseline at least twice and records the spread between those identical runs; a gain inside that spread is never kept."
+        optional_children:
           mode:
             type: enum
             values:
-              - stable   # run once, trust the result
+              - stable   # one run per version
               - repeat   # run N times, aggregate
               - ladder   # smoke, one paired exploratory sample, adaptive extras, full protocol only before keep
-            default: stable
-        optional_children:
+            default: null
+            description: "A mode that is set is used as written. Unset, Phase 1 chooses from what the unchanged baseline does: repeat with three runs per version and the paired comparison when the primary is a judge score or any required objective differs between identical baseline runs; stable when every required objective returns the same value twice."
           repeat_count:
             type: integer
             default: 5
-            description: "Number of times to run the harness when mode is 'repeat', and the confirmation sample count when mode is 'ladder'"
+            description: "Number of times to run the harness when mode is 'repeat', and the confirmation sample count when mode is 'ladder'. Defaults to 5 when mode is set, and to 3 when Phase 1 chooses repeat for an unset mode."
           aggregation:
             type: enum
             values:
@@ -326,7 +326,7 @@ required_fields:
           comparison:
             type: object
             default: { method: "absolute" }
-            description: "How to decide keep / revert / inconclusive. Unset method preserves the legacy absolute noise_threshold rule."
+            description: "How to decide keep / revert / inconclusive. Unset method is the absolute noise_threshold rule, except when Phase 1 chooses repeat for an unset mode: then it is paired, or absolute when a required objective's baseline value is zero, because the paired comparison cannot see a gain from zero."
             required_children:
               method:
                 type: enum
@@ -555,6 +555,9 @@ validation_rules:
   - "If measurement.stability.mode is 'ladder', comparison.method should be relative or paired unless the user explicitly keeps absolute"
   - "A spec without metric.objectives keeps single-primary acceptance"
   - "comparison.method, when set, must be one of: absolute, relative, paired"
+  - "When measurement.stability.mode is unset, the protocol is resolved in Phase 1 from the unchanged baseline: three runs per version and the paired comparison when metric.primary.type is 'judge' or any required objective differs between identical baseline runs, otherwise one run per version"
+  - "A measurement.stability.mode that is set is used as written; nothing it sets is overridden"
+  - "Once the spread between identical baseline runs is recorded, a keep requires the gain to exceed it; a gain at or inside the spread is inconclusive under every mode"
   - "If measurement.stability.mode is 'ladder', exploratory_pairs and confirmation_repeats (or repeat_count) must be positive integers, and confirmation must be at least exploratory_pairs"
   - "futility.after_elapsed_seconds, when set, must be a positive number"
   - "stopping.max_wall_hours must be a positive number and at least stopping.max_hours"

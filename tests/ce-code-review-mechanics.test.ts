@@ -647,8 +647,8 @@ describe("ce-code-review deterministic mechanics", () => {
   test("scope helper reports a declared pack independently of the learnings corpus", () => {
     const { dir, base } = packsFixture()
     writeFileSync(
-      path.join(dir, ".compound-engineering", "config.yaml"),
-      "packs:\n  - source: compound-packs/house-rules\n",
+      path.join(dir, "compound.yaml"),
+      "uses:\n  - source: compound-packs/house-rules\n",
     )
     const declared = JSON.parse(run("python3", [SCOPE_SCRIPT, "--base", base], dir).stdout)
     expect(declared.declared_packs).toBe(true)
@@ -659,8 +659,8 @@ describe("ce-code-review deterministic mechanics", () => {
   test("scope helper does not evaluate declared_packs in remote scope", () => {
     const { dir, base } = packsFixture()
     writeFileSync(
-      path.join(dir, ".compound-engineering", "config.yaml"),
-      "packs:\n  - source: compound-packs/house-rules\n",
+      path.join(dir, "compound.yaml"),
+      "uses:\n  - source: compound-packs/house-rules\n",
     )
     // Remote scope passes --head; the local config is not the reviewed tree's
     // config, so the helper reports null without running the resolver at all.
@@ -674,8 +674,8 @@ describe("ce-code-review deterministic mechanics", () => {
     const { dir, base } = packsFixture()
     // The learnings pass surfaces the resolver error in Coverage, so it must still be selected.
     writeFileSync(
-      path.join(dir, ".compound-engineering", "config.yaml"),
-      "packs:\n  - source: compound-packs/does-not-exist\n",
+      path.join(dir, "compound.yaml"),
+      "uses:\n  - source: compound-packs/does-not-exist\n",
     )
     const broken = JSON.parse(run("python3", [SCOPE_SCRIPT, "--base", base], dir).stdout)
     expect(broken.declared_packs).toBe(true)

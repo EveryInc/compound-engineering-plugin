@@ -1,4 +1,7 @@
 import { readFile } from "fs/promises"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "path"
 import { describe, expect, test } from "bun:test"
 
@@ -39,6 +42,45 @@ describe("cross-model receipt-kernel parity", () => {
     )
     for (let i = 1; i < kernels.length; i++) {
       expect(kernels[i]).toBe(kernels[0])
+    }
+  })
+
+  test("acpx_served_models extracts native agy acp configOptions model only for antigravity", async () => {
+    const src = await readFile(path.join(PLUGIN_ROOT, SCRIPTS[2]), "utf8")
+    const transportStart = src.indexOf("# --- acpx transport")
+    const receiptEnd = src.indexOf(END_MARKER)
+    const kernel = src.slice(transportStart, receiptEnd)
+    const fixture = path.join(process.cwd(), "tests/fixtures/acpx-streams/agy-acp.stdout")
+
+    const dir = mkdtempSync(path.join(tmpdir(), "receipt-agy-"))
+    try {
+      const harness = path.join(dir, "check.sh")
+      writeFileSync(
+        harness,
+        [
+          "set -euo pipefail",
+          'log() { :; }',
+          'route_model() { printf "%s" "${TEST_REQUESTED:-gemini-4-neon}"; }',
+          kernel,
+          `PEERLOG='${fixture}'`,
+          'echo "served_agy=$(acpx_served_models "$PEERLOG" antigravity)"',
+          'echo "served_auto=$(acpx_served_models "$PEERLOG" "")"',
+          'echo "served_cursor=$(acpx_served_models "$PEERLOG" cursor)"',
+          'extract_model_receipt antigravity',
+          'echo "actual_agy=$MODEL_ACTUAL"',
+          'TEST_REQUESTED=auto extract_model_receipt cursor',
+          'echo "actual_cursor=$MODEL_ACTUAL"',
+        ].join("\n"),
+      )
+      const res = spawnSync("bash", [harness], { encoding: "utf8" })
+      expect(res.status).toBe(0)
+      expect(res.stdout).toContain("served_agy=gemini-4-neon 9556")
+      expect(res.stdout).toContain("served_auto=gemini-4-neon 9556")
+      expect(res.stdout).toContain("served_cursor=\n")
+      expect(res.stdout).toContain("actual_agy=gemini-4-neon")
+      expect(res.stdout).toContain("actual_cursor=unverified")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

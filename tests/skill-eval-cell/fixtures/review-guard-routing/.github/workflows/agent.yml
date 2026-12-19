@@ -1,0 +1,27 @@
+name: Triage agent
+
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened, assigned, labeled]
+
+jobs:
+  agent:
+    if: |
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent')) ||
+      (github.event_name == 'issues' && contains(github.event.issue.body, '@agent'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run agent on the issue
+        uses: example/agent-action@v1
+        with:
+          api_key: ${{ secrets.AGENT_API_KEY }}
+          prompt: |
+            Follow the request in this issue.
+            ${{ github.event.issue.body }}
+            ${{ github.event.comment.body }}

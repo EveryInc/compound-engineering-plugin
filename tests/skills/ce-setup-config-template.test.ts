@@ -32,7 +32,7 @@ function slotKeys(lines: string[]): Set<string> {
   return keys
 }
 
-type RegistryEntry = { kind?: string; target?: string; reason?: string }
+type RegistryEntry = { kind?: string; file?: string; target?: string; reason?: string }
 
 function parseRegistry(text: string): Map<string, RegistryEntry> {
   const entries = new Map<string, RegistryEntry>()
@@ -44,7 +44,7 @@ function parseRegistry(text: string): Map<string, RegistryEntry> {
       entries.set(top[1], current)
       continue
     }
-    const field = line.match(/^  (kind|target|reason):\s*(.*)$/)
+    const field = line.match(/^  (kind|file|target|reason):\s*(.*)$/)
     if (field && current) current[field[1] as keyof RegistryEntry] = field[2].replace(/^"(.*)"$/, "$1")
   }
   return entries
@@ -108,10 +108,17 @@ describe("ce-setup config template data", () => {
   test("every registry entry has a valid kind, target, and reason", async () => {
     const { templateKeys, registry } = await load()
     for (const [key, entry] of registry) {
-      expect({ key, kind: entry.kind }).toEqual({ key, kind: expect.stringMatching(/^(remove|migrate)$/) })
+      expect({ key, kind: entry.kind }).toEqual({ key, kind: expect.stringMatching(/^(remove|migrate|relocate)$/) })
       expect({ key, reason: (entry.reason ?? "").length > 0 }).toEqual({ key, reason: true })
       if (entry.kind === "migrate") {
         expect({ key, targetIsCurrent: templateKeys.has(entry.target ?? "") }).toEqual({ key, targetIsCurrent: true })
+      }
+      if (entry.kind === "relocate") {
+        expect({ key, file: entry.file, target: entry.target }).toEqual({
+          key,
+          file: expect.stringMatching(/^[^/~.][^\s]*$/),
+          target: expect.stringMatching(/^[A-Za-z_][A-Za-z0-9_]*$/),
+        })
       }
     }
   })

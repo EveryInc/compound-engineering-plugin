@@ -172,15 +172,15 @@ PACKS_RESOLVER_TIMEOUT = 30.0
 
 
 def declared_packs() -> tuple[bool | None, int]:
-    """Whether the local CE config declares Compound Packs, from the config alone.
+    """Whether the local `compound.yaml` declares Compound Packs, from that file alone.
 
     Runs the sibling resolver in `--declared-only` mode, which parses the
-    `packs:` list from both CE config layers and shape-checks each entry with no
+    `uses:` list from the root `compound.yaml` and shape-checks each entry with no
     git or cache work. Its `declared` is true when any entry parsed or the block
     is malformed -- a broken declaration is still one the learnings pass must
     surface in Coverage. ``None`` means the helper could not tell (resolver
     missing, crashed, timed out, or answered without `declared`); the caller
-    then falls closed to reading the config's `packs:` key itself. The second
+    then falls closed to reading that file's `uses:` key itself. The second
     value keeps the `pack_roots` output slot and is always 0: nothing resolves
     here.
     """

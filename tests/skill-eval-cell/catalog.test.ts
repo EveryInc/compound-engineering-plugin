@@ -212,6 +212,7 @@ describe("skill-eval-cell catalog", () => {
         "ce-commit-push-pr/visual-after-only-heading:references/visual-evidence.md",
         "ce-commit-push-pr/visual-before-from-baseline:references/visual-evidence.md",
         "ce-commit-push-pr/visual-before-from-deployment:references/visual-evidence.md",
+        "ce-commit-push-pr/visual-host-pr-tool-still-attaches:references/visual-evidence.md",
         "ce-commit-push-pr/visual-net-new-page:references/visual-evidence.md",
         "ce-commit-push-pr/visual-project-hosts-screenshots:references/visual-evidence.md",
         "ce-commit-push-pr/visual-stale-after-push:references/visual-evidence.md",
@@ -247,6 +248,8 @@ describe("skill-eval-cell catalog", () => {
         "ce-debug/pipeline-divergent-defer:references/pipeline-mode.md",
         "ce-handoff/resume-asks-does-not-act:references/resume.md",
         "ce-ideate/unidentified-subject-reads-scope-gates:references/scope-gates.md",
+        "ce-ideate/greenfield-new-thing-outside-the-repo:references/greenfield-ideation.md",
+        "ce-ideate/greenfield-new-thing-on-this-repo:references/greenfield-ideation.md",
         "ce-optimize/cost-attribution-before-search:references/loop.md",
         "ce-optimize/legacy-qualitative-report:references/wrap-up.md",
         "ce-optimize/opportunity-estimates:references/loop.md",
@@ -298,6 +301,10 @@ describe("skill-eval-cell catalog", () => {
         "ce-resolve-pr-feedback/pipeline-root-adjudicates-first:references/pipeline-mode.md",
         "ce-resolve-pr-feedback/out-of-scope-finding-declined:references/evaluation-rubric.md",
         "ce-resolve-pr-feedback/saved-batch-route:references/resume.md",
+        "ce-plan/handoff-marker-feel-question:references/plan-handoff.md",
+        "ce-plan/handoff-marker-fix-deferred-by-user:references/plan-handoff.md",
+        "ce-plan/handoff-marker-fix-left-open-by-user:references/plan-handoff.md",
+        "ce-plan/handoff-marker-open-fix:references/plan-handoff.md",
         "ce-plan/handoff-offers-ce-work-only:references/plan-handoff.md",
         "ce-retune/selected-streak-claim:references/noise-floor.md",
         "ce-retune/fixed-null-confirmation:references/noise-floor.md",
@@ -421,6 +428,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-compound-refresh/shim-live-refresh-end-to-end",
       "ce-compound-refresh/shim-standing-instruction-can-invoke",
       "ce-compound-refresh/shim-unattended-keeps-token-and-scope",
+      "ce-compound/first-time-lesson-beside-a-learning-moves-nothing",
       "ce-compound/interactive-writes-without-asking",
       "ce-compound/job-bare-is-capture",
       "ce-compound/job-person-ambiguous-words-ask",
@@ -450,6 +458,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-compound/refresh-worth-obsolete-check-recommends-removal",
       "ce-compound/refresh-worth-vacuous-check-is-not-coverage",
       "ce-compound/repeated-rule-lessons-do-not-build-up",
+      "ce-compound/returning-rule-moves-up-a-form",
       "ce-compound/rule-with-standards-file-adds-standard",
       "ce-compound/rule-without-standards-file-attended-note",
       "ce-compound/rule-without-standards-file-stays-in-learning",
@@ -475,6 +484,8 @@ describe("skill-eval-cell catalog", () => {
       "ce-doc-review/peer-outcome-folded",
       "ce-doc-review/peer-outcome-started-failed",
       "ce-doc-review/peer-outcome-started-no-artifact",
+      "ce-ideate/greenfield-new-thing-on-this-repo",
+      "ce-ideate/greenfield-new-thing-outside-the-repo",
       "ce-noslop/clipped-notes-become-sentences",
       "ce-noslop/dense-paragraph-keeps-every-claim",
       "ce-noslop/detect-names-patterns-without-rewrite",
@@ -489,6 +500,7 @@ describe("skill-eval-cell catalog", () => {
       "ce-noslop/two-devices-stay-unchanged",
       "ce-noslop/workflow-jargon-keeps-technical-detail",
       "ce-optimize/approval-material-in-message-not-question",
+      "ce-optimize/approval-states-baseline-spread",
       "ce-optimize/attended-judge-proceeds-uncalibrated",
       "ce-optimize/event-wake-without-deadline",
       "ce-optimize/expired-wait-resume",
@@ -535,6 +547,8 @@ describe("skill-eval-cell catalog", () => {
       "ce-setup/unattended-intent-refresh-publishes",
       "ce-setup/unattended-token-refresh-publishes",
       "ce-sweep/closed-at-source-reconciles",
+      "ce-test-browser/live-checks-skip-what-tests-assert",
+      "ce-test-browser/live-gap-recommends-regression-test",
       "compound-trigger/correction-invokes",
       "compound-trigger/rename-only-skips",
       "compound-trigger/replaced-approach-invokes",
@@ -600,5 +614,12 @@ describe("skill-eval-cell catalog", () => {
     expect(variants?.grade.declared).toEqual({ NEXT: "implement" })
     expect(variants?.task.startsWith("NEXT:")).toBe(false)
     expect(variants?.grade.must_include).toEqual(["HDBSCAN", "boilerplate"])
+
+    // The run count is the skill's default for a judge score. The task gives the three
+    // baseline scores but neither names a per-version count nor states the answer.
+    const spread = SCENARIOS.find((s) => s.id === "ce-optimize/approval-states-baseline-spread")
+    expect(spread?.grade.declared).toEqual({ RUNS_PER_VERSION: "3" })
+    expect(spread?.task.includes("RUNS_PER_VERSION: 3")).toBe(false)
+    expect(spread?.task.includes("stability block")).toBe(true)
   })
 })

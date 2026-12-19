@@ -9,6 +9,7 @@ import {
   gatePasses,
   median,
   regressions,
+  spreadRecord,
 } from "../../skills/ce-optimize/scripts/decide.mjs"
 
 setDefaultTimeout(20_000)
@@ -1680,6 +1681,362 @@ describe("per-case regressions", () => {
   })
 })
 
+describe("run-to-run spread of the unchanged baseline", () => {
+  function scoreSpec<T extends Record<string, unknown> = {}>(overrides: T = {} as T) {
+    return { primary: { name: "score", direction: "maximize", type: "hard" }, ...overrides }
+  }
+  function runs(samples: number[], extras: Record<string, unknown> = {}) {
+    return { metrics: { score: { samples } }, ...extras }
+  }
+  const explicitStable = scoreSpec({
+    measurement: { stability: { mode: "stable", noise_threshold: 0.1 } },
+  })
+  const judgeSpec = {
+    primary: { name: "quality", direction: "maximize", type: "judge" },
+    judge: { minimum_improvement: 0.3 },
+  }
+  function judged(samples: number[]) {
+    return { judge: { quality: { samples } } }
+  }
+
+  describe("a keep must clear the recorded spread", () => {
+    const baseline = runs([10, 10.4])
+    const spread = spreadRecord({ spec: explicitStable, baseline })
+
+    test("a gain inside the spread is inconclusive even when it clears the configured threshold", () => {
+      const result = decide({ spec: explicitStable, baseline, spread, candidate: runs([10.5]) })
+      expect(result.decision).toBe("inconclusive")
+      expect(result.eligible).toBe(false)
+      expect(result.comparisons.score.cleared_spread).toBe(false)
+      expect(result.comparisons.score.spread).toBe(0.4)
+      expect(result.evidence.cleared_spread).toBe(false)
+      expect(result.reason).toContain("spread")
+    })
+
+    test("the same payload with no spread record decides as it always did", () => {
+      const result = decide({ spec: explicitStable, baseline, candidate: runs([10.5]) })
+      expect(result.decision).toBe("keep")
+      expect(result.comparisons.score).toEqual({
+        verdict: "improved",
+        delta: result.comparisons.score.delta,
+        relative: result.comparisons.score.relative,
+        violated: false,
+      })
+      expect(result.evidence).toEqual({
+        spread_measured: false,
+        cleared_spread: null,
+        runs: 1,
+        reference_runs: 2,
+        confirmed_by: "measurement",
+      })
+    })
+
+    test("a judge payload with no spread record decides as it always did", () => {
+      const result = decide({ spec: judgeSpec, baseline: judged([3.4]), candidate: judged([3.8]) })
+      expect(result.decision).toBe("keep")
+      expect(result.evidence.spread_measured).toBe(false)
+      expect(result.evidence.cleared_spread).toBeNull()
+    })
+
+    test("a gain larger than the spread is kept", () => {
+      const result = decide({ spec: explicitStable, baseline, spread, candidate: runs([10.7]) })
+      expect(result.decision).toBe("keep")
+      expect(result.comparisons.score.cleared_spread).toBe(true)
+      expect(result.evidence).toEqual({
+        spread_measured: true,
+        cleared_spread: true,
+        runs: 1,
+        reference_runs: 2,
+        confirmed_by: "measurement",
+      })
+    })
+
+    test("a gain exactly equal to the spread is inconclusive", () => {
+      const even = runs([10, 10.5])
+      const result = decide({
+        spec: explicitStable,
+        baseline: even,
+        spread: spreadRecord({ spec: explicitStable, baseline: even }),
+        candidate: runs([10.75]),
+      })
+      expect(result.comparisons.score.delta).toBe(0.5)
+      expect(result.comparisons.score.spread).toBe(0.5)
+      expect(result.decision).toBe("inconclusive")
+    })
+
+    test("a gain equal to the spread in the metric's own decimals is inconclusive despite float residue", () => {
+      // 10.6 - 10.2 is 0.40000000000000036 in floating point; the recorded spread is 0.4.
+      const result = decide({ spec: explicitStable, baseline, spread, candidate: runs([10.6]) })
+      expect(result.comparisons.score.delta).toBeGreaterThan(0.4)
+      expect(result.comparisons.score.cleared_spread).toBe(false)
+      expect(result.decision).toBe("inconclusive")
+    })
+
+    test("an incomplete spread record is an error, not a keep on the threshold alone", () => {
+      const oneRun = runs([10])
+      const incomplete = spreadRecord({ spec: scoreSpec(), baseline: oneRun })
+      expect(incomplete.complete).toBe(false)
+      const result = decide({ spec: scoreSpec(), baseline: oneRun, spread: incomplete, candidate: runs([11]) })
+      expect(result.decision).toBe("error")
+      expect(result.eligible).toBe(false)
+      expect(result.reason).toBe(
+        "baseline spread record is incomplete: the baseline has 1 of 2 runs this protocol needs",
+      )
+      expect(decide({ spec: scoreSpec(), baseline: oneRun, candidate: runs([11]) }).decision).toBe("keep")
+    })
+
+    test("a degenerate candidate still reports that a spread was recorded", () => {
+      const spec = scoreSpec({
+        measurement: { stability: { mode: "stable" } },
+        degenerate_gates: [{ name: "suite_passed", check: "== 1" }],
+      })
+      const result = decide({ spec, baseline, spread, candidate: runs([12], { gates: { suite_passed: 0 } }) })
+      expect(result.decision).toBe("degenerate")
+      expect(result.evidence.spread_measured).toBe(true)
+      expect(result.evidence.cleared_spread).toBe(false)
+    })
+
+    test("a regression inside the spread still reverts", () => {
+      const result = decide({ spec: explicitStable, baseline, spread, candidate: runs([10]) })
+      expect(result.decision).toBe("revert")
+      expect(result.violated_objectives).toEqual(["score"])
+      expect(result.evidence.confirmed_by).toBeNull()
+    })
+
+    test("a holdout gain inside the spread withholds the keep", () => {
+      const spec = scoreSpec({
+        measurement: {
+          stability: { mode: "stable", noise_threshold: 0.1 },
+          holdout: { command: "bench --holdout" },
+        },
+      })
+      const selection = { spec, baseline, spread, candidate: runs([10.7]) }
+      const inside = decide({ ...selection, holdout: { baseline: runs([10.2]), candidate: runs([10.5]) } })
+      expect(inside.decision).toBe("inconclusive")
+      expect(inside.holdout?.agrees).toBe(false)
+      expect(inside.holdout?.comparisons.score.cleared_spread).toBe(false)
+      expect(inside.evidence.cleared_spread).toBe(false)
+
+      const clear = decide({ ...selection, holdout: { baseline: runs([10.2]), candidate: runs([10.8]) } })
+      expect(clear.decision).toBe("keep")
+      expect(clear.holdout?.agrees).toBe(true)
+    })
+  })
+
+  describe("the spread record", () => {
+    test("identical runs of a hard metric keep the single-run protocol", () => {
+      const record = spreadRecord({ spec: scoreSpec(), baseline: runs([10, 10]) })
+      expect(record).toEqual({
+        runs: 2,
+        reproducible: true,
+        complete: true,
+        baseline_runs_required: 2,
+        protocol: { mode: "stable", repeat_count: 1, method: "absolute", source: "default" },
+        objectives: { score: { runs: 2, spread: 0, threshold: 0.02, smallest_visible_gain: 0.02 } },
+        reason: null,
+      })
+    })
+
+    test("differing runs of a hard metric default to three paired runs and ask for the third", () => {
+      const two = spreadRecord({ spec: scoreSpec(), baseline: runs([10, 10.4]) })
+      expect(two.reproducible).toBe(false)
+      expect(two.protocol).toEqual({ mode: "repeat", repeat_count: 3, method: "paired", source: "default" })
+      expect(two.baseline_runs_required).toBe(3)
+      expect(two.complete).toBe(false)
+      expect(two.reason).toContain("2 of 3")
+      expect(two.objectives.score.spread).toBe(0.4)
+
+      const three = spreadRecord({ spec: scoreSpec(), baseline: runs([10, 10.4, 10.2]) })
+      expect(three.complete).toBe(true)
+      expect(three.runs).toBe(3)
+      expect(three.objectives.score.threshold).toBe(0.51)
+      expect(three.objectives.score.smallest_visible_gain).toBe(0.51)
+    })
+
+    test("a judge primary is never treated as reproducible, even when its scores agree", () => {
+      const record = spreadRecord({ spec: judgeSpec, baseline: judged([3.4, 3.4, 3.4]) })
+      expect(record.reproducible).toBe(false)
+      expect(record.protocol).toEqual({ mode: "repeat", repeat_count: 3, method: "paired", source: "default" })
+      expect(record.complete).toBe(true)
+      expect(record.objectives.quality).toEqual({
+        runs: 3,
+        spread: 0,
+        threshold: 0.3,
+        smallest_visible_gain: 0.3,
+      })
+    })
+
+    test("a spec that sets a mode keeps it, and the spread is still reported", () => {
+      const record = spreadRecord({ spec: explicitStable, baseline: runs([10, 10.4]) })
+      expect(record.reproducible).toBe(false)
+      expect(record.protocol).toEqual({ mode: "stable", repeat_count: 1, method: "absolute", source: "spec" })
+      expect(record.complete).toBe(true)
+      expect(record.objectives.score.threshold).toBe(0.1)
+      expect(record.objectives.score.smallest_visible_gain).toBe(0.4)
+    })
+
+    test("an explicit repeat mode with no count keeps the count of five", () => {
+      const spec = scoreSpec({ measurement: { stability: { mode: "repeat" } } })
+      const record = spreadRecord({ spec, baseline: runs([10, 10.4]) })
+      expect(record.protocol).toEqual({ mode: "repeat", repeat_count: 5, method: "absolute", source: "spec" })
+      expect(record.baseline_runs_required).toBe(5)
+      expect(record.complete).toBe(false)
+    })
+
+    test("an explicit ladder reports its confirmation count", () => {
+      const spec = scoreSpec({
+        measurement: {
+          stability: { mode: "ladder", ladder: { exploratory_pairs: 1, confirmation_repeats: 3 } },
+        },
+      })
+      const record = spreadRecord({ spec, baseline: runs([10, 10.4, 10.2]) })
+      expect(record.protocol).toEqual({ mode: "ladder", repeat_count: 3, method: "absolute", source: "spec" })
+      expect(record.complete).toBe(true)
+    })
+
+    test("one baseline run cannot say anything about the spread", () => {
+      for (const baseline of [runs([10]), { metrics: { score: 10 } }]) {
+        const record = spreadRecord({ spec: scoreSpec(), baseline })
+        expect(record.runs).toBe(1)
+        expect(record.reproducible).toBeNull()
+        expect(record.protocol).toBeNull()
+        expect(record.complete).toBe(false)
+        expect(record.baseline_runs_required).toBe(2)
+        expect(record.objectives.score.spread).toBeNull()
+        expect(record.objectives.score.smallest_visible_gain).toBeNull()
+      }
+    })
+
+    test("a missing required metric is named and leaves the record incomplete", () => {
+      const record = spreadRecord({ spec: scoreSpec(), baseline: { metrics: {} } })
+      expect(record.complete).toBe(false)
+      expect(record.reason).toContain("score")
+    })
+
+    test("the smallest visible gain is the larger of the spread and the configured threshold", () => {
+      const relative = scoreSpec({ comparison: { method: "relative", relative_threshold: 0.05 } })
+      const quiet = spreadRecord({ spec: relative, baseline: runs([100, 101]) })
+      expect(quiet.objectives.score.spread).toBe(1)
+      expect(quiet.objectives.score.threshold).toBe(5.025)
+      expect(quiet.objectives.score.smallest_visible_gain).toBe(5.025)
+
+      const loud = spreadRecord({ spec: relative, baseline: runs([100, 110]) })
+      expect(loud.objectives.score.threshold).toBe(5.25)
+      expect(loud.objectives.score.smallest_visible_gain).toBe(10)
+    })
+
+    describe("the smallest visible gain is the boundary the decision uses", () => {
+      const relative = { comparison: { method: "relative", relative_threshold: 0.05 } }
+      const cases: [string, Record<string, unknown>, number[]][] = [
+        ["absolute, spread larger than the threshold", explicitStable, [100, 104]],
+        ["relative, threshold larger than the spread", scoreSpec(relative), [100, 100]],
+        ["relative, spread larger than the threshold", scoreSpec(relative), [100, 110, 104]],
+        ["paired, threshold larger than the spread", scoreSpec(), [100, 101, 100]],
+        ["paired, spread larger than the threshold", scoreSpec(), [100, 110, 104]],
+      ]
+      test.each(cases)("%s", (_label, spec, samples) => {
+        const baseline = runs(samples)
+        const spread = spreadRecord({ spec, baseline })
+        expect(spread.complete).toBe(true)
+        const smallest = spread.objectives.score.smallest_visible_gain as number
+        const runsPerVersion = spread.protocol?.repeat_count ?? 1
+        // One run per version is compared with the baseline's aggregate; repeated runs pair by index.
+        const reference = runsPerVersion === 1 ? [median(samples) as number] : samples
+        const gaining = (gain: number) => runs(reference.map((value) => value + gain))
+        expect(decide({ spec, baseline, spread, candidate: gaining(smallest) }).decision).toBe("inconclusive")
+        expect(decide({ spec, baseline, spread, candidate: gaining(smallest + 1) }).decision).toBe("keep")
+      })
+    })
+
+    test("a zero baseline value defaults to the absolute comparison, and later decisions reuse it", () => {
+      const spec = {
+        primary: { name: "errors", direction: "minimize", type: "hard" },
+        objectives: [{ name: "latency", direction: "minimize", role: "required" }],
+      }
+      const record = spreadRecord({
+        spec,
+        baseline: { metrics: { errors: { samples: [0, 0, 0] }, latency: { samples: [10, 10.4, 10.2] } } },
+      })
+      expect(record.protocol).toEqual({ mode: "repeat", repeat_count: 3, method: "absolute", source: "default" })
+
+      // Every pair would have to improve under the paired comparison; the
+      // middle pair does not, so a keep here shows the recorded method ruled.
+      const result = decide({
+        spec,
+        spread: record,
+        baseline: { metrics: { errors: { samples: [2, 2, 2] }, latency: { samples: [10, 10.4, 10.2] } } },
+        candidate: { metrics: { errors: { samples: [1, 2, 1] }, latency: { samples: [10.2, 10.4, 10] } } },
+      })
+      expect(result.decision).toBe("keep")
+      expect(result.improved_objectives).toEqual(["errors"])
+    })
+  })
+
+  describe("the default protocol for a target whose runs differ", () => {
+    const spec = scoreSpec()
+    const baseline = runs([10, 10.4, 10.2])
+    const spread = spreadRecord({ spec, baseline })
+
+    test("three paired runs that each clear the spread are kept", () => {
+      const result = decide({ spec, baseline, spread, candidate: runs([10.9, 11.3, 11.1]) })
+      expect(result.decision).toBe("keep")
+      expect(result.evidence).toEqual({
+        spread_measured: true,
+        cleared_spread: true,
+        runs: 3,
+        reference_runs: 3,
+        confirmed_by: "measurement",
+      })
+    })
+
+    test("a would-be keep on one run asks for the remaining runs", () => {
+      const result = decide({ spec, baseline, spread, candidate: runs([11.1]) })
+      expect(result.decision).toBe("promising")
+      expect(result.next_measurement).toBe("confirm")
+      expect(result.reason).toContain("1 of 3")
+    })
+
+    test("an explicit repeat count is held to the same rule once a spread is recorded", () => {
+      const explicit = scoreSpec({
+        measurement: { stability: { mode: "repeat", repeat_count: 5, noise_threshold: 0.1 } },
+      })
+      const five = runs([10, 10.4, 10.2, 10.1, 10.3])
+      const payload = { spec: explicit, baseline: five, candidate: runs([10.9, 11.3, 11.1]) }
+      expect(decide(payload).decision).toBe("keep")
+      const held = decide({ ...payload, spread: spreadRecord({ spec: explicit, baseline: five }) })
+      expect(held.decision).toBe("promising")
+      expect(held.next_measurement).toBe("confirm")
+    })
+  })
+
+  describe("who confirmed the gain", () => {
+    const baseline = judged([3.4, 3.5, 3.3])
+    const spread = spreadRecord({ spec: judgeSpec, baseline })
+    const payload = { spec: judgeSpec, baseline, spread, candidate: judged([4.0, 4.1, 3.9]) }
+
+    test("a judge whose scores were checked against the person's labels", () => {
+      const result = decide({ ...payload, harness_validation: { calibration: "passed" } })
+      expect(result.decision).toBe("keep")
+      expect(result.evidence.confirmed_by).toBe("judge_checked_against_user_labels")
+    })
+
+    test("a judge nobody checked is named as that", () => {
+      for (const harness_validation of [{ calibration: "not_run" }, { calibration: "waived" }, undefined]) {
+        const result = decide({ ...payload, harness_validation })
+        expect(result.decision).toBe("keep")
+        expect(result.evidence.confirmed_by).toBe("unvalidated_judge")
+      }
+    })
+
+    test("nothing is confirmed when nothing improved", () => {
+      const result = decide({ ...payload, candidate: judged([3.4, 3.5, 3.3]) })
+      expect(result.decision).toBe("inconclusive")
+      expect(result.evidence.confirmed_by).toBeNull()
+      expect(result.evidence.cleared_spread).toBe(false)
+    })
+  })
+})
+
 describe("decide.mjs CLI", () => {
   test("prints a JSON decision for a file path", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "ce-optimize-decide-"))
@@ -1695,6 +2052,24 @@ describe("decide.mjs CLI", () => {
     const result = spawnSync("node", [DECIDE, inputPath], { encoding: "utf8" })
     expect(result.status, result.stderr).toBe(0)
     expect(JSON.parse(result.stdout).decision).toBe("keep")
+  })
+
+  test("--spread prints the spread record for a file path", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ce-optimize-spread-"))
+    const inputPath = path.join(dir, "input.json")
+    writeFileSync(
+      inputPath,
+      JSON.stringify({
+        spec: { primary: { name: "wall_seconds", direction: "minimize", type: "hard" } },
+        baseline: { metrics: { wall_seconds: { samples: [10, 10.4] } } },
+      }),
+    )
+    const result = spawnSync("node", [DECIDE, "--spread", inputPath], { encoding: "utf8" })
+    expect(result.status, result.stderr).toBe(0)
+    const record = JSON.parse(result.stdout)
+    expect(record.reproducible).toBe(false)
+    expect(record.protocol.repeat_count).toBe(3)
+    expect(record.decision).toBeUndefined()
   })
 })
 
@@ -2002,6 +2377,70 @@ function listSkillFiles(dir: string): string[] {
     return entry.isDirectory() ? listSkillFiles(next) : [next]
   })
 }
+
+describe("run-to-run spread pins", () => {
+  const reference = (name: string) => readFileSync(path.join(SKILL_DIR, "references", name), "utf8")
+  const RETURN_TO_CALLER = reference("return-to-caller.md")
+  const CONFIRMERS = ["measurement", "judge_checked_against_user_labels", "unvalidated_judge"]
+
+  test("the spec schema states the unset-mode rule and the keep floor", () => {
+    expect(SCHEMA).toContain("When measurement.stability.mode is unset, the protocol is resolved in Phase 1")
+    expect(SCHEMA).toContain("A measurement.stability.mode that is set is used as written")
+    expect(SCHEMA).toContain("a gain at or inside the spread is inconclusive under every mode")
+    expect(SCHEMA).not.toContain('default: { mode: "stable" }')
+  })
+
+  test("the first-run templates leave the protocol to Phase 1 and the others keep theirs", () => {
+    expect(reference("example-hard-spec.yaml")).not.toMatch(/^\s*stability:/m)
+    expect(reference("example-judge-spec.yaml")).not.toMatch(/^\s*stability:/m)
+    expect(reference("example-text-target-spec.yaml")).toMatch(/^\s*mode: repeat$/m)
+    expect(EXAMPLE).toMatch(/^\s*mode: ladder$/m)
+  })
+
+  test("the log schema carries the spread record and the evidence the script returns", () => {
+    expect(LOG_SCHEMA).toContain("What `decide.mjs --spread` returned for the unchanged baseline")
+    expect(LOG_SCHEMA).toContain("smallest_visible_gain")
+    expect(LOG_SCHEMA).toContain(`values: [${CONFIRMERS.join(", ")}]`)
+  })
+
+  test("the script, the log schema and the return contract name the same confirmers", () => {
+    const script = readFileSync(DECIDE, "utf8")
+    for (const confirmer of CONFIRMERS) {
+      expect(script).toContain(`"${confirmer}"`)
+      expect(RETURN_TO_CALLER).toContain(`\`${confirmer}\``)
+    }
+  })
+
+  test("Phase 1 measures the spread and the approval gate states it", () => {
+    expect(MEASUREMENT).toContain('scripts/decide.mjs" --spread')
+    expect(MEASUREMENT).toContain("**What this setup can tell apart.**")
+    expect(MEASUREMENT).toContain("`smallest_visible_gain`")
+    expect(MEASUREMENT).toContain("This is stated before any experiment spends anything")
+  })
+
+  test("the loop decides with the recorded spread and scores a repeated run fresh", () => {
+    expect(LOOP).toContain("the log's `baseline.spread` record under the key `spread`")
+    expect(LOOP).toContain("`baseline.spread.protocol`")
+    expect(LOOP).toContain("never read the first one's result")
+  })
+
+  test("the wrap-up and the returned result say who confirmed the gain", () => {
+    expect(WRAP_UP).toContain("confirmed only by an unvalidated judge, in those words")
+    expect(WRAP_UP).toContain("whether the gain cleared the spread between identical runs")
+    expect(RETURN_TO_CALLER).toContain("cleared the threshold and the measured spread")
+    expect(RETURN_TO_CALLER).toContain("`cleared_spread`, `runs`, `confirmed_by`")
+    expect(RETURN_TO_CALLER).toContain("The log's `baseline.spread` record is complete")
+  })
+
+  test("the climb motion reads return fields the contract defines", () => {
+    const motions = readFileSync(path.join(SKILL_DIR, "..", "afg", "references", "motions.md"), "utf8")
+    const climb = motions.slice(motions.indexOf("\n## climb"), motions.indexOf("\n## create"))
+    for (const field of ["confirmed_gain", "cleared_spread", "confirmed_by", "runs"]) {
+      expect(climb).toContain(`\`${field}\``)
+      expect(RETURN_TO_CALLER).toContain(`\`${field}\``)
+    }
+  })
+})
 
 describe("ce-optimize skill prose", () => {
   test("does not use em dashes or the phrase load-bearing", () => {

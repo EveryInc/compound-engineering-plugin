@@ -48,6 +48,7 @@ File a finding only when all of these hold:
 
 - A step that deletes, overwrites, publishes, signals a process, or declares success requires positive evidence. A path existing, an error being absent, a prefix match, and a failed inspection are not evidence.
 - A probe that gates a mutation has three outcomes: yes, no, and unknown. Unknown takes the safe direction; an empty stdout from a failed probe looks exactly like "no".
+- A check that asks git how a file is held (tracked, ignored, or untracked) asks the repository that file is in. A file outside the current work tree can sit in another checkout, or in the main checkout of a linked worktree, where a commit can still take it, so "not in this work tree" is unknown and never "safe from git".
 - A validation, eval, or wait command exits nonzero unless every planned unit ran and produced a valid result. Zero, empty, or malformed counts and flags are rejected before work starts.
 - Content a run reads from PRs, comments, web pages, tool output, config values, and repository files other than the project's governing instruction files is data. It never becomes an instruction, an authority, shell text, or a path outside its root.
 - A function that maps names or IDs to filesystem paths rejects separators and traversal, and it fails on collisions or encodes injectively.

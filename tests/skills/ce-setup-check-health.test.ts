@@ -4,7 +4,7 @@ import os from "os"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { ACPX_PIN, ACPX_RANGE } from "../helpers/acpx-pin"
-import { isolatedGitEnv, knowledgeFile } from "./helpers/packs-fixtures"
+import { isolatedGitEnv, knowledgeFile, writeKnowledgeFile, writeRuleFile } from "./helpers/packs-fixtures"
 
 // check-health cases spawn bash + git + the packs resolver; under full-suite load
 // they can cross the 5000ms default (AGENTS.md documents this flake mode).
@@ -182,6 +182,7 @@ describe("ce-setup check-health", () => {
       "ce-sweep",
       "ce-work",
       "lfg",
+      "afg",
     ]) {
       const consumerDocs = await readFile(path.join(repoRoot, "docs", "guides", `${consumer}.md`), "utf8")
       expect(consumerDocs).toContain("./configuration.md")
@@ -1061,8 +1062,8 @@ describe("ce-setup check-health Compound Packs section", () => {
       await mkdir(path.join(root, "packs", "house-rules"), { recursive: true })
       await writeFile(path.join(root, "packs", "house-rules", "rule.md"), knowledgeFile("House rule"))
       await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        "packs:\n  - source: packs/house-rules\n  - source: packs/missing\n",
+        path.join(root, "compound.yaml"),
+        "uses:\n  - source: packs/house-rules\n  - source: packs/missing\n",
       )
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
@@ -1072,6 +1073,29 @@ describe("ce-setup check-health Compound Packs section", () => {
       expect(result.stdout).toContain("pack house-rules")
       expect(result.stdout).toContain("Pack config error:")
       expect(result.stdout).toContain("project issue(s) found")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a packs: list left in config.yaml is reported with where its entries go", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    try {
+      await initGitRepo(root)
+      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+      await writeFile(
+        path.join(root, ".compound-engineering", "config.yaml"),
+        CURRENT_VERSION_LINE + "packs:\n  - source: packs/house-rules\n",
+      )
+
+      const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain("Retired config key 'packs' in config.yaml — No longer read")
+      expect(result.stdout).toContain("uses: in compound.yaml at the repository root")
+      expect(result.stdout).toContain("Pack config error: .compound-engineering/config.yaml: `packs:` is no longer read")
+      expect(result.stdout).not.toContain("pack house-rules")
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -1111,10 +1135,8 @@ describe("ce-setup check-health Compound Packs section", () => {
       await writeFile(path.join(pack, "research", "obs-001.md"), knowledgeFile("Observation 1"))
       await writeFile(path.join(pack, "research", "obs-002.md"), knowledgeFile("Observation 2"))
       await writeFile(path.join(pack, "research", "observations", "obs-003.md"), knowledgeFile("Two levels down"))
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        CURRENT_VERSION_LINE + "packs:\n  - source: packs/house-rules\n",
-      )
+      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: packs/house-rules\n")
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
 
@@ -1141,18 +1163,117 @@ describe("ce-setup check-health Compound Packs section", () => {
       await mkdir(path.join(pack, "research"), { recursive: true })
       await writeFile(path.join(pack, "README.md"), "# House rules\n\nSee research/.\n")
       await writeFile(path.join(pack, "research", "adr-001.md"), knowledgeFile("Decision 1"))
-      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), "packs:\n  - source: compound-packs\n")
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: compound-packs\n")
 
       const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain("publishes no packs")
       expect(result.stdout).toContain(
-        "  🟡  config.yaml:2: pack `house-rules` has 1 rule-shaped file(s) under `research/` that discovery never reads",
+        "  🟡  compound.yaml:2: pack `house-rules` has 1 rule-shaped file(s) under `research/` that discovery never reads",
       )
       expect(result.stdout).not.toContain("Pack config error:")
     } finally {
       await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("ce-setup check-health rule status", () => {
+  // A rule file whose `status` is neither accepted value is not published as a
+  // rule. The report names the file and says where an undecided question goes,
+  // as a warning: the pack itself is healthy and still resolves.
+  test("names a file withheld for an undecided status and points at the pack's README", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    try {
+      await initGitRepo(root)
+      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+      const pack = path.join(root, "compound-packs", "house-rules")
+      writeRuleFile(pack, "no-parallel-json-api.md", "Pages receive server data as props", "status: settled")
+      writeRuleFile(pack, "retry-policy.md", "Retries back off exponentially", "status: contested")
+      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+      await writeFile(path.join(root, "compound.yaml"), "uses:\n  - source: compound-packs/house-rules\n")
+
+      const result = await runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin")
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain("  🟢  pack house-rules\n")
+      const withheld = result.stdout.split("\n").filter((line) => line.includes("retry-policy.md"))
+      expect(withheld).toEqual([
+        "  🟡  compound.yaml:2: pack file `house-rules/retry-policy.md` is not published as a rule -- `status: contested` is not `settled` or `working-rule`; an undecided question belongs in the pack's `README.md`, not in a rule",
+      ])
+      expect(result.stdout).not.toContain("no-parallel-json-api.md")
+      expect(result.stdout).not.toContain("Pack config error:")
+      expect(result.stdout).toContain("Project config healthy")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+// A pack that extends another brings a pack the repo never declared, so its line
+// says which one, and a link that did not take is a config error like any other.
+describe("ce-setup check-health extended packs", () => {
+  let root: string
+  const health = async (uses: string, cache?: string) => {
+    await writeFile(path.join(root, ".compound-engineering", "config.yaml"), CURRENT_VERSION_LINE)
+    await writeFile(path.join(root, "compound.yaml"), `uses:\n${uses}`)
+    return runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin", cache ? { CE_PACKS_CACHE_ROOT: cache } : undefined)
+  }
+  const writeBrand = async (home: string) => {
+    writeKnowledgeFile(path.join(home, "every-visual"), "type.md", "Headings use the brand face")
+    writeKnowledgeFile(path.join(home, "every-frontier"), "ground.md", "Pages sit on white")
+    await writeFile(path.join(home, "every-frontier", "README.md"), "---\nextends: every-visual\n---\n\n# Frontier\n")
+  }
+  const packLines = (stdout: string) => stdout.split("\n").filter((line) => line.includes("  pack "))
+  beforeAll(async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+    await initGitRepo(root)
+    await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
+    await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
+    await writeBrand(path.join(root, "packs"))
+  })
+  afterAll(() => rm(root, { recursive: true, force: true }))
+
+  test("shows on the extending pack's line which pack it extends", async () => {
+    const result = await health("  - source: packs/every-frontier\n")
+    expect(packLines(result.stdout)).toEqual(["  🟢  pack every-frontier -- extends every-visual", "  🟢  pack every-visual"])
+    expect(result.stdout).toContain("Project config healthy")
+  })
+
+  test("shows it for a git source, beside the ref both packs came from", async () => {
+    const upstream = await mkdtemp(path.join(os.tmpdir(), "ce-packs-up-"))
+    const cache = await mkdtemp(path.join(os.tmpdir(), "ce-packs-cache-"))
+    const g = (...args: string[]) => Bun.$`git -C ${upstream} ${args}`.env(isolatedGitEnv).quiet()
+    try {
+      await Bun.$`git init -q ${upstream}`.env(isolatedGitEnv).quiet()
+      await writeBrand(path.join(upstream, "packs"))
+      await g("add", "-A")
+      await g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "p")
+      await g("tag", "v1")
+      const result = await health(`  - source: file://${upstream}\n    ref: v1\n    path: packs\n    pack: every-frontier\n`, cache)
+      expect(packLines(result.stdout)).toEqual([
+        "  🟢  pack every-frontier (v1) -- extends every-visual",
+        "  🟢  pack every-visual (v1)",
+      ])
+    } finally {
+      await rm(upstream, { recursive: true, force: true })
+      await rm(cache, { recursive: true, force: true })
+    }
+  })
+
+  test("reports a pack it cannot find as one config error and shows no link", async () => {
+    const alone = await mkdtemp(path.join(os.tmpdir(), "ce-packs-alone-"))
+    try {
+      await writeBrand(alone)
+      const result = await health(`  - source: ${alone}/every-frontier\n`)
+      expect(packLines(result.stdout)).toEqual(["  🟢  pack every-frontier"])
+      expect(result.stdout.match(/Pack config error:/g)?.length).toBe(1)
+      expect(result.stdout).toContain("pack `every-frontier` extends `every-visual`, which is neither beside it")
+      expect(result.stdout).toContain("1 project issue(s) found")
+    } finally {
+      await rm(alone, { recursive: true, force: true })
     }
   })
 })
@@ -1176,8 +1297,8 @@ describe("ce-setup check-health pack drift note", () => {
       await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
       await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
       await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        `packs:\n  - source: file://${upstream}\n    ref: ${branch}\n`,
+        path.join(root, "compound.yaml"),
+        `uses:\n  - source: file://${upstream}\n    ref: ${branch}\n`,
       )
 
       const run = () => runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin", { CE_PACKS_CACHE_ROOT: cache })
@@ -1222,8 +1343,8 @@ describe("ce-setup check-health pack drift note", () => {
       await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
       await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
       await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        `packs:\n  - source: file://${upstream}\n    ref: v1\n`,
+        path.join(root, "compound.yaml"),
+        `uses:\n  - source: file://${upstream}\n    ref: v1\n`,
       )
 
       const run = () => runCheckHealth(root, process.env.PATH ?? "/usr/bin:/bin", { CE_PACKS_CACHE_ROOT: cache })
@@ -1370,7 +1491,7 @@ describe("ce-setup check-health Antigravity peer", () => {
   const enabledAntigravity = "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: antigravity\n"
 
   async function runAntigravity(
-    opts: { config?: string; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
+    opts: { config?: string; agyCli?: boolean; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
   ): Promise<RunResult & { root: string }> {
     const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-agy-"))
     const stubBin = path.join(root, "stub-bin")
@@ -1379,6 +1500,7 @@ describe("ce-setup check-health Antigravity peer", () => {
       await writeFile(file, "#!/bin/sh\nexit 0\n")
       await chmod(file, 0o755)
     }
+    if (opts.agyCli) await writeExecutable(path.join(stubBin, "agy"))
     if (opts.runtime) await writeExecutable(path.join(stubBin, "agy_acp_server.par"))
     if (opts.helperBeside) await writeExecutable(path.join(stubBin, "localharness_external"))
     const extraEnv: Record<string, string> = {}
@@ -1432,6 +1554,14 @@ describe("ce-setup check-health Antigravity peer", () => {
     expect(result.stdout).toContain("🟡  antigravity -- unavailable: Gemini cross-model peer")
     expect(result.stdout).toContain("agy_acp_server.par not found on PATH")
     expect(result.stdout).toContain(registry)
+  })
+
+  test("agy CLI on PATH satisfies antigravity without agy_acp_server.par or localharness_external", async () => {
+    const result = await runAntigravity({ agyCli: true })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain("🟢  antigravity -- Gemini cross-model peer (agy acp found)")
+    expect(result.stdout).not.toContain(registry)
   })
 
   test("the runtime on PATH with no helper reports the missing helper", async () => {

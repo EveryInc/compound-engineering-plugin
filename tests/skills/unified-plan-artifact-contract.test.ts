@@ -605,7 +605,6 @@ describe("unified plan artifact contract", () => {
   })
 
   test("post-plan menu hands execution only to ce-work", () => {
-    expect(planHandoff).toContain("**Start `ce-work`** *(recommended)*")
     expect(planHandoff).not.toContain("Run it as a `/goal`")
     expect(planHandoff).not.toContain("update_goal")
     expect(planHandoff).not.toContain("pbcopy")

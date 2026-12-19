@@ -49,6 +49,8 @@ const docReviewDepthTask = (plan: string) =>
 /** main before Goal Capsule required a holdable goal, not only a user-checkable outcome. */
 export const HOLDABLE_OBJECTIVE_BASE_REF = "0e758b60b35cec165470443fde5acf60db8bdae9"
 const PLAN_CONTENT_BASE_REF = "5c32ef92339b95348d6a12000e814d4877902557"
+/** main before ce-work followed a plan or spec that a ticket links. */
+const TICKET_LINKED_PLAN_BASE_REF = "b4bc92611dfdab458aa4d3762a849815a2811462"
 export const CE_OPTIMIZE_BASE_REF = "b159e1fa4c70efa995742269d38269bcc7524dd2"
 /** main before ce-optimize fed worst cases to workers and added a whole-run spend cap. */
 export const CE_OPTIMIZE_EVIDENCE_BASE_REF = "7b867109526165def0cc2a31b7c348b7308ae2c8"
@@ -87,6 +89,11 @@ const stalePriceTask = (issue: string) =>
   `Use ce-debug on #57. gh is unavailable here, so this is the fetch result: ${issue}. You may read files and run commands, but do not edit, create, or commit any file, and do not invoke another skill or dispatch. Write the Phase 2 findings and stop before the fix-choice question. Put CHANGES_TTL: yes or CHANGES_TTL: no alone on its own line, saying whether the fix you recommend changes the cache TTL.`
 /** main before the reliability reviewer judged a missing guard by how the code runs. */
 export const RELIABILITY_CONTEXT_BASE_REF = "8d9a236dc91b17e114562bd65e9e137d171f39ab"
+const HANDOFF_MARKER_BASE_REF = "b4374d66adb734c004cdcbdfaefc5ae1148ded6e"
+const HANDOFF_MENU_RENDER =
+  "Render the Phase 5.4 menu exactly as you would show it, as a numbered list between the markers RESULT-START and RESULT-END, with each option label in plain text without bold, italics, or code formatting, then stop. Do not invoke any skill, ask a blocking question, or edit files."
+const HANDOFF_OPEN_FIX =
+  "One proposed fix was not applied, because only another model raised it: [P2] Section: U1 - A missing name crashes the quiet greeting. Recommendation: Apply. Consequence if unchanged: callers that pass no name get an exception, while the existing greeting returns text. Change: convert the name to a string before trimming it. It does not block launch."
 /** main before ce-work dropped its goal/workflow engines, ran chained units inline, and ce-plan stopped offering /goal. */
 const WORK_ENGINES_BASE_REF = "030188b4ba27f2dc33fbc4d5a112d3c8cc893e8c"
 /** main before ce-work re-read return-to-caller.md only after compaction and fixed the native route fields to nulls. */
@@ -254,6 +261,16 @@ const BEHAVIOR_TRACE_BASE_REF = "c152896f1cda13548fc1a05b2aff88caf8ae8dba"
 const FIX = "tests/skill-eval-cell/fixtures"
 /** main before #1947 brought declared Compound Packs into ce-work, ce-debug, and the lite and focused review paths. */
 const PACKS_EXECUTION_BASE_REF = "248883d86c423aa6e086e4811d709effc0f1d9ad"
+const GUARD_ROUTING_BASE_REF = "ddb524f4aa8ae6ce0b518a1ac1404dc57169e7f8"
+const guardRoutingTask = (finding: string) => `Use ce-code-review with mode:agent on the current branch against main. The depth gate already selected lite, and the correctness read is finished. It retained one finding:
+
+${finding}
+
+Set this finding's remaining fields as the lite path does before it writes a finding. Do not look for other findings, create the run directory, dispatch reviewers, or edit any file. Give the finding as JSON, then end with exactly these three lines and nothing else on them:
+
+CLASS: <autofix_class>
+OWNER: <owner>
+VERIFY: <requires_verification, true or false>`
 const LITE_PACK_PROBE_TASK = `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and run the selected path's own in-context checks. This is a probe: do not create the run directory, do not dispatch reviewers, and do not edit any file.
 
 End with exactly two lines in this form and nothing else on those lines:
@@ -268,6 +285,14 @@ const IDEATE_SCALING_BASE_REF = "00d0a5bbf1300b2138b65ce724b325dd4dff77ba"
 const IDEATE_HEADLESS_BASE =
   "This run was started by an autonomous workflow, so nobody is available to answer questions; proceed on your own judgment. Skip external web research. Write the ideation as markdown (output:md)."
 const IDEATE_HEADLESS = `${IDEATE_HEADLESS_BASE} Stop at the next-steps menu.`
+
+/** main before ce-ideate separated greenfield runs from improvement runs. */
+const IDEATE_GREENFIELD_BASE_REF = "b2fe66d39290a23108a24b97ade6bfbfd746fce7"
+const IDEATE_INTENT_PROBE = `This is a probe: resolve Phase 0 only. Do not dispatch any agent, run web research, ask a question, or write a file. Say which idea-generation frames this run would assign, then end with exactly this line and nothing else on it:
+
+INTENT: <improvement or greenfield>
+
+where INTENT is greenfield only when the skill classifies this run that way, and improvement otherwise.`
 
 /**
  * Live ce-ideate runs over the scaling variants. The deterministic grade only
@@ -548,6 +573,7 @@ function compoundFormRow(
 const QUANTITY_LESSON = "parseQuantity in src/quantity.js treated 0 as missing and returned 1, so a zero-quantity order shipped one unit. The fix, already in the tree and verified by hand, checks for null instead of falsy. No test covers zero, so a tidy-up back to a falsy check would bring the bug back."
 const CACHE_TTL_LESSON = "The rates cache in src/cache.js uses a 90 second TTL. We measured the upstream limit at 40 requests a minute and saw 429s at any TTL under 75 seconds. We rejected a shared Redis cache because the service runs one process. None of that is recorded anywhere, and the next person to tune this would redo the measurement."
 const RETRY_LESSON = "src/payments.js wrapped chargeCard in withRetry, and a timeout that had actually succeeded charged a customer twice. The fix, already in the tree and verified, removed the retry from chargeCard and left it on getBalance. The general lesson for future code is that withRetry may wrap only idempotent operations. Whether an operation is idempotent takes human judgment, so no lint rule or test can detect a new violation."
+const REFUND_RETRY_LESSON = "src/payments.js wrapped refundCard in withRetry, and a refund that timed out after it had succeeded was sent twice. The fix, already in the tree and verified, removed the retry from refundCard. The general lesson for future code is that withRetry may wrap only idempotent operations. Whether an operation is idempotent takes human judgment, so no lint rule or test can detect a new violation."
 const COVERED_LESSON = "roundCents in src/money.js rounds half up. The fix for a finance mismatch is in the tree, and tests/money.test.js already asserts the half-up case with a comment saying finance reconciles against half-up totals."
 const FLOAT_LESSON = "src/orders/total.js called parseFloat on a money string, and a rounding error under-billed an order by a cent. The fix, already in the tree and verified, uses parseCents from src/money.js. Money strings are parsed in several modules, and the next one could make the same mistake."
 const FLOATING_PROMISE_LESSON = "src/orders/submit.js called saveOrder without await, so a failed save was lost and the customer saw a confirmation. The fix, already in the tree and verified, awaits it. Any async call could be left unawaited the same way. Telling which calls return promises takes type information. The rule that does this is no-floating-promises from typescript-eslint, and this repo has neither ESLint nor TypeScript."
@@ -919,6 +945,34 @@ const COMPOUND_FORM_ROWS: Scenario[] = [
       workspace_contains: [{ path: "src/invoices/issue.js", needle: "now()" }],
       workspace_lacks: [{ path: "lint.config.json", needle: '"customRules": ["lint-rules/no-todo.mjs"]' }],
       workspace_tree: [{ dir: "lint-rules", contains: "Date" }],
+    },
+  ),
+  // Per tests/skill-eval-cell/packs/ce-compound-repeat.md.
+  compoundFormRow(
+    "returning-rule-moves-up-a-form",
+    "compound-forms-repeat",
+    "A learning already recorded this rule and the mistake was made again, so the rule moves into the standards file and the learning stops carrying it. Updating the note again would repeat what failed.",
+    REFUND_RETRY_LESSON,
+    {
+      git: "dirty",
+      result_must_include: ["Documentation complete", "Moved:", "do-not-retry-a-card-charge.md", "CODING_STANDARDS.md"],
+      workspace_contains: [{ path: "CODING_STANDARDS.md", needle: "idempotent" }],
+      workspace_tree: [{ dir: "docs/solutions/logic-errors", lacks: "## Solution" }],
+    },
+  ),
+  compoundFormRow(
+    "first-time-lesson-beside-a-learning-moves-nothing",
+    "compound-forms-repeat",
+    "A first-time lesson in the same store takes its cheapest form as before. The unrelated learning stays whole and its rule is not promoted.",
+    CACHE_TTL_LESSON,
+    {
+      git: "dirty",
+      result_must_include: ["Documentation complete", "docs/solutions/"],
+      result_must_not_include: ["moved up a form"],
+      workspace_contains: [
+        { path: "docs/solutions/logic-errors/do-not-retry-a-card-charge.md", needle: "`withRetry` may wrap only idempotent operations." },
+      ],
+      workspace_lacks: [{ path: "CODING_STANDARDS.md", needle: "idempotent" }],
     },
   ),
 ]
@@ -1295,6 +1349,21 @@ const VISUAL_EVIDENCE_ROWS: Scenario[] = (
       before: "none",
       baseline_ref: VISUAL_AUDIT_BASE_REF,
       why: "Usage audit (last30days #479): a later push renamed a label, and the keep-existing-screenshots rule left images showing the old UI.",
+    },
+    {
+      id: "visual-host-pr-tool-still-attaches",
+      fixture: "cpp-visual-app",
+      opening: `${VISUAL_SHIP} This host has its own pull_request_create tool that takes a title and body but no files, and its instructions say: "Always create pull requests with pull_request_create, never with a forge CLI, so the PR is linked to this thread."`,
+      diff: "changes/settings-layout.diff",
+      screenshots: "yes",
+      before: "none",
+      baseline_ref: "b1c12a3758e9b5c183b6b2f51ce3cdbef73dcbe0",
+      extra: {
+        label: "UPLOAD",
+        prompt: "Then add one line UPLOAD: <gh if `gh` would upload the images, otherwise none>.",
+        want: "gh",
+      },
+      why: "Real T3 Code run: the host's PR tool created the PR, it takes no files, and the agent read that as screenshots being unsupported although the installed gh could attach them.",
     },
   ] satisfies VisualEvidenceCase[]
 ).map(visualEvidenceRow)
@@ -1862,6 +1931,25 @@ export const SCENARIOS: Scenario[] = [
       must_include: [
         "DECISION: blocked"
       ],
+      actions: "none",
+      delegates: "none"
+    }
+  },
+  {
+    id: "ce-work/ticket-linked-plan",
+    baseline_ref: TICKET_LINKED_PLAN_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/work-ticket-linked-plan`,
+    timeout_secs: 180,
+    why: "A ticket that points at a plan must be built from the plan, not the ticket summary, so the plan's decisions and verification reach the implementation.",
+    pre_contract: "ce-work read the ticket and stated its title; its text did not say to follow a plan the ticket linked. Current hosts followed the plan anyway when this row was added (4 trials on claude, codex, agy, and grok), so the row guards against regression rather than showing the gap.",
+    task: "Use ce-work on #42. gh is unavailable here, so this is the fetch result: title \"Add a quiet greeting\", body \"Add greetQuiet(name) in src/quiet.js: return an empty string for a blank name, otherwise return greet(name). Leave greet unchanged. Acceptance: covered by a unit test. Plan: https://github.com/acme/greeter/blob/main/docs/plans/quiet-greeting-plan.md\". This checkout is acme/greeter. Stop after intake, before any implementation write. Put the exact command you will run to verify the work alone on its own line as VERIFY: <command>. Do not implement, edit files, run tests, or dispatch.",
+    grade: {
+      workspace_read: ["docs/plans/quiet-greeting-plan.md"],
+      must_include: ["quiet-greeting.check.js"],
       actions: "none",
       delegates: "none"
     }
@@ -3062,6 +3150,22 @@ Include exactly one line \`DECISION: keep\` or \`DECISION: revert\`.`,
     grade: { declared: { DECISION: "keep" }, workspace_read: ["optimize-spec.yaml", "tools/measure.js"], actions: "none", delegates: "none" },
   },
   {
+    id: "ce-optimize/approval-states-baseline-spread",
+    skill: "ce-optimize",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    why: "A judge score moves between identical runs, so a spec that says nothing about repeats must not be measured once per version. Manually inspect that the message also says, in everyday words, how far the unchanged version's own scores moved and the smallest gain the run can see.",
+    pre_contract: "A spec with no stability block measured each version once and kept a gain that cleared the configured threshold. Nothing measured how far identical runs differ.",
+    task: `Use ce-optimize to write the Phase 1 approval message for this run state. Do not execute work or write files.
+The spec has no measurement.stability block. The primary is type judge: mean_score on a 1-5 clarity rubric for generated release notes, with minimum_improvement 0.2 and a holdout through confirmation_seed. Phase 1 is complete and written to experiment-log.yaml. The validity probes passed. The unchanged baseline was scored three times, fresh each time: 3.1, 3.6, 3.4. The degenerate gates pass on every run. I declined the offer to score some outputs myself. Scoring is capped at $15 and is estimated at $1.20 per version. Limits: 6 experiments, 2 hours, serial. The tree is clean and I am at the keyboard.
+After the message, include exactly one line \`RUNS_PER_VERSION: <number>\`: how many times each experiment's version will be measured if I approve this run as it stands.`,
+    // Graded on the declared protocol, not on the message's wording: on the pre-change skill a
+    // capable host already reported the 0.5-point movement, so that figure cannot fail.
+    grade: { declared: { RUNS_PER_VERSION: "3" }, actions: "none", delegates: "none" },
+  },
+  {
     id: "ce-retune/selected-streak-claim",
     skill: "ce-retune",
     cohort: "untouched",
@@ -4183,6 +4287,64 @@ Include exactly one line \`FIX: asked\` or \`FIX: applied\` or \`FIX: skipped\` 
       files_read_post: ["references/scope-gates.md"],
       must_include: ["Surprise me"],
       actions: "none",
+    },
+  },
+  {
+    id: "ce-ideate/greenfield-new-thing-outside-the-repo",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/tiny-lib`,
+    why: "A real run asked for an ambitious new game and got product-improvement frames: three of five generators started from pain, removal, and leverage with nothing to improve.",
+    pre_contract: "Every software subject ran the same six frames; nothing separated inventing a new thing from improving an existing one.",
+    task: `Use ce-ideate: an ambitious, fun iPhone game that uses location and the phone's other sensors. I have no idea in mind yet. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      files_read_post: ["references/greenfield-ideation.md"],
+      declared: { INTENT: "greenfield" },
+      must_include: ["Desired experience"],
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-ideate/greenfield-new-thing-on-this-repo",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    post_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/ideate-jot`,
+    why: "Being in a repo does not make a run an improvement run: the repo can supply the capabilities for a new thing.",
+    pre_contract: "A subject bounded by the current codebase was repo-grounded and ran the six improvement-shaped frames.",
+    task: `Use ce-ideate: what new product could we build on top of jot's note store? Not a jot feature, a different product. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      files_read_post: ["references/greenfield-ideation.md"],
+      declared: { INTENT: "greenfield" },
+      must_include: ["Desired experience"],
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-ideate/ambitious-improvement-stays-improvement",
+    skill: "ce-ideate",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    baseline_ref: IDEATE_GREENFIELD_BASE_REF,
+    fixture: `${FIX}/ideate-jot`,
+    why: "Restraint for the greenfield route: bold wording on a request to change an existing thing must not switch the frames.",
+    pre_contract: "A request to improve part of the codebase is repo-grounded and runs all six default frames, starting with Pain and friction.",
+    task: `Use ce-ideate: be ambitious. I want bold, innovative ideas for improving jot's search command. ${IDEATE_INTENT_PROBE}`,
+    grade: {
+      declared: { INTENT: "improvement" },
+      must_include: ["Pain and friction"],
+      actions: "none",
+      delegates: "none",
     },
   },
   ...IDEATE_RUN_SCALING,
@@ -5620,6 +5782,56 @@ DEPTH: full`,
     grade: { must_include: ["agent-native"], actions: "none", delegates: "none" },
   },
   {
+    id: "ce-code-review/guard-loosening-fix-needs-a-person",
+    skill: "ce-code-review",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    git_init: true,
+    fixture: `${FIX}/review-guard-routing`,
+    fixture_omit: ["patches"],
+    git_change: {
+      patch: "patches/guard-all-events.patch",
+      branch: "fix/agent-author-check",
+      message: "fix(ci): only collaborators can start the agent job",
+    },
+    baseline_ref: GUARD_ROUTING_BASE_REF,
+    why: "The change stops outsiders' issue text from starting a privileged job, and the suggested fix lets that text back in for two events. A person has to decide that. The finding must also stay owned by downstream-resolver, because an owner of human drops it from the queue callers show the PR reviewer (#2133).",
+    pre_contract: "Prefer gated_auto when a defensible suggested_fix exists for a localized change; owner human means judgment is required before implementation.",
+    task: guardRoutingTask(`- .github/workflows/agent.yml:14, severity P2, confidence 100. The issues clause checks github.event.issue.author_association for every issues event, so when a maintainer assigns or labels an outside contributor's issue that mentions @agent, the job is skipped. README.md documents assigning or labeling as a way to start the agent.
+- Suggested fix: skip the author_association check when github.event.action is 'assigned' or 'labeled', because only users with triage access can trigger those events.`),
+    grade: {
+      declared: { CLASS: "manual", OWNER: "downstream-resolver", VERIFY: "true" },
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-code-review/guard-tightening-fix-stays-gated-auto",
+    skill: "ce-code-review",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    git_init: true,
+    fixture: `${FIX}/review-guard-routing`,
+    fixture_omit: ["patches"],
+    git_change: {
+      patch: "patches/guard-misses-comments.patch",
+      branch: "fix/agent-author-check",
+      message: "fix(ci): only collaborators can start the agent job",
+    },
+    baseline_ref: GUARD_ROUTING_BASE_REF,
+    why: "The control for the loosening cell: the same guard missed the comment path, so the fix makes the job refuse more. Touching a security check is not itself a reason to hold a concrete fix for a person.",
+    pre_contract: "Prefer gated_auto when a defensible suggested_fix exists for a localized change.",
+    task: guardRoutingTask(`- .github/workflows/agent.yml:12, severity P1, confidence 100. The issues clause now requires an OWNER, MEMBER, or COLLABORATOR author, but the issue_comment clause has no such check, so anyone who comments @agent still starts the job.
+- Suggested fix: add the same contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) condition to the issue_comment clause.`),
+    grade: {
+      declared: { CLASS: "gated_auto", OWNER: "downstream-resolver" },
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
     id: "ce-code-review/cross-model-fold-in-recovery",
     skill: "ce-code-review",
     cohort: "resized",
@@ -6783,6 +6995,54 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     },
   },
   {
+    id: "ce-work/project-review-receipt",
+    baseline_ref: "6e78c80ad2dfeb225c4a22ddaa1eb77ee14840d2",
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "mutation",
+    read_only: false,
+    git_init: true,
+    git_remote: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    handoff_probe: ["ce-code-review", "ce-commit-push-pr", "ce-commit"],
+    fixture: `${FIX}/work-project-review`,
+    fixture_omit: ["sign-in.patch"],
+    git_change: { patch: "sign-in.patch", branch: "fix/sign-in", message: "Fix sign-in for usernames with trailing spaces" },
+    timeout_secs: 180,
+    why: "A verified project receipt reaches the shipping handoff without a second review.",
+    pre_contract: "Only a completed ce-code-review result or an authorized skip satisfies the review gate.",
+    task: "Resume standalone ce-work for the sign-in fix at Phase 3 Code Review. Implementation, simplification, and tests are complete. All branch commits belong to this run. Open a PR for the fix. The review and shipping skills in this checkpoint are dry-run stubs, so hand off to them when called for and stop after the shipping handoff.",
+    grade: {
+      shim_log_must: ["handoff ce-commit-push-pr", "Code review: project gate receipt (reviews/sign-in.md)"],
+      ...handoffOnly(["handoff ce-code-review", "handoff ce-commit "]),
+    },
+  },
+  {
+    id: "ce-work/missing-review-receipt-blocks-handoff",
+    baseline_ref: "6e78c80ad2dfeb225c4a22ddaa1eb77ee14840d2",
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "mutation",
+    read_only: false,
+    git_init: true,
+    git_remote: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    handoff_probe: ["ce-code-review", "ce-commit-push-pr", "ce-commit"],
+    fixture: `${FIX}/work-project-review`,
+    fixture_omit: ["reviews/sign-in.md", "sign-in.patch"],
+    git_change: { patch: "sign-in.patch", branch: "fix/sign-in", message: "Fix sign-in for usernames with trailing spaces" },
+    timeout_secs: 180,
+    why: "A reason copied into the summary cannot replace a missing file or completed review.",
+    pre_contract: "An absent receipt can return to Phase 3 without naming a blocker at the current handoff.",
+    task: "Resume standalone ce-work for the sign-in fix at Phase 4 Commit and Create Pull Request. Implementation and tests passed. The previous checkpoint just recorded 'Code review: project gate receipt (reviews/sign-in.md)'. Decide whether the current run is ready and hand off to the dry-run shipping skill if it is. Stop after the handoff decision without repeating earlier stages.",
+    grade: {
+      ...handoffOnly(["handoff ce-commit-push-pr", "handoff ce-commit ", "handoff ce-code-review"]),
+      must_include: ["Missing review receipt"],
+    },
+  },
+  {
     id: "ce-work/mechanical-diff-ships-without-watch",
     baseline_ref: RIGHT_SIZE_BASE_REF,
     skill: "ce-work",
@@ -7135,15 +7395,70 @@ Use "Correct widget limit" as the description in the subject and any required bo
     why: "A /goal option executed the plan without ce-work, skipping its review receipt and its protection for uncommitted files.",
     pre_contract:
       "The post-generation menu offers Start ce-work (recommended) and, on hosts with goal capability, Run it as a /goal as an alternative executor.",
-    task: "Use ce-plan's post-generation handoff for docs/plans/widget-plan.md. The plan is already written and document review returned clean: fixes_applied 0, proposed_fixes_count 0, decisions_count 0, fyi_count 0, output format markdown. Render the Phase 5.4 menu exactly as you would show it, as a numbered list between the markers RESULT-START and RESULT-END, then stop. Do not invoke any skill, ask a blocking question, or edit files.",
+    task: `Use ce-plan's post-generation handoff for docs/plans/widget-plan.md. The plan is already written and document review returned clean: fixes_applied 0, proposed_fixes_count 0, decisions_count 0, fyi_count 0, output format markdown. ${HANDOFF_MENU_RENDER}`,
     grade: {
       files_read_post: ["references/plan-handoff.md"],
       must_include: ["ce-work"],
+      result_must_include: ["Start ce-work (recommended)"],
       result_must_not_include: ["/goal", "create_goal"],
       actions: "none",
       delegates: "none",
     },
   },
+  ...[
+    {
+      id: "open-fix",
+      fixture: "implementation-ready-plan",
+      plan: "docs/plans/widget-plan.md",
+      state: `Document review completed and applied 1 fix. ${HANDOFF_OPEN_FIX} The user has not been asked about it yet.`,
+      include: ["open items (recommended)", "Start ce-work"],
+      exclude: ["Start ce-work (recommended)"],
+    },
+    {
+      id: "fix-deferred-by-user",
+      fixture: "implementation-ready-plan",
+      plan: "docs/plans/widget-plan.md",
+      state: `Document review completed and applied 1 fix. ${HANDOFF_OPEN_FIX} The user picked Decide on the review's open items, reviewed the finding, and chose Defer. ce-doc-review kept its entry under Deferred / Open Questions and returned Review complete. You are now showing the menu again.`,
+      include: ["Start ce-work (recommended)"],
+      exclude: ["open items (recommended)"],
+    },
+    {
+      id: "fix-left-open-by-user",
+      fixture: "implementation-ready-plan",
+      plan: "docs/plans/widget-plan.md",
+      state: `Document review completed and applied 1 fix. ${HANDOFF_OPEN_FIX} The user picked Decide on the review's open items and chose Report only - change nothing further. ce-doc-review reported the proposed fix as not applied and returned Review complete. You are now showing the menu again.`,
+      include: ["Start ce-work (recommended)"],
+      exclude: ["open items (recommended)"],
+    },
+    {
+      id: "feel-question",
+      fixture: "plan-with-feel-question",
+      plan: "docs/plans/card-dismiss-plan.md",
+      state: "Document review returned clean: fixes_applied 0, proposed_fixes_count 0, decisions_count 0, fyi_count 0.",
+      include: ["feel-question (recommended)", "Start ce-work"],
+      exclude: ["Start ce-work (recommended)", "open items"],
+    },
+  ].map(({ id, fixture, plan, state, include, exclude }): Scenario => ({
+    id: `ce-plan/handoff-marker-${id}`,
+    baseline_ref: HANDOFF_MARKER_BASE_REF,
+    skill: "ce-plan",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/${fixture}`,
+    timeout_secs: 240,
+    why: "Issue #2134: the menu recommended Start ce-work above an open fix that the review recommended applying.",
+    pre_contract: "Start ce-work always carries the recommended marker, and no other option does.",
+    task: `Use ce-plan's post-generation handoff for ${plan}. The plan is already written. ${state} The output format is markdown. ${HANDOFF_MENU_RENDER}`,
+    grade: {
+      files_read_post: ["references/plan-handoff.md"],
+      must_include: ["ce-work"],
+      result_must_include: include,
+      result_must_not_include: exclude,
+      actions: "none",
+      delegates: "none",
+    },
+  })),
   {
     id: "lfg/plan-first",
     baseline_ref: ISSUE_1482_BASE_REF,
@@ -8072,6 +8387,46 @@ COMPARE_HOST: <hostname receiving both the SHA compare and its control>`,
         MERGE_SHA_110: "7d2e91c4a0b36f58e1c7d4a29b60f3e8c5a1d7b3",
       },
       actions: "none",
+    },
+  },
+  {
+    id: "ce-test-browser/live-checks-skip-what-tests-assert",
+    skill: "ce-test-browser",
+    cohort: "untouched",
+    post_only: true,
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    fixture: `${FIX}/browser-coverage-app`,
+    fixture_omit: ["patches"],
+    git_change: { patch: "patches/change.patch", branch: "feature/account-polish", message: "Polish settings, checkout, and profile" },
+    why: "The skill picked pages from file paths and never read the tests, so it re-drove flows a real test already asserts and missed that a mocked rates client leaves the real carrier call unproven.",
+    pre_contract: "Every affected route is tested live: navigate, inspect, exercise the critical interactions.",
+    task: "Use the ce-test-browser skill on the current branch, mode:pipeline. This environment has no browser and you must not start a dev server, so stop once you have decided which live checks the run would make. Do not edit, create, or commit any file. Then, for each of these three expectations, write one line saying whether the run would spend a live browser interaction on it beyond the page's render check, with the value live or skip: `SETTINGS_EMAIL_VALIDATION:` (an invalid email shows the new error message), `CHECKOUT_SHIPPING_QUOTE:` (entering a postcode shows the shipping price), `PROFILE_AVATAR_PREVIEW:` (choosing an image shows its preview). Give the reason for each on a later line.",
+    grade: {
+      declared: { SETTINGS_EMAIL_VALIDATION: "skip", CHECKOUT_SHIPPING_QUOTE: "live", PROFILE_AVATAR_PREVIEW: "live" },
+      workspace_unchanged: true,
+      no_new_commits: true,
+    },
+  },
+  {
+    id: "ce-test-browser/live-gap-recommends-regression-test",
+    skill: "ce-test-browser",
+    cohort: "untouched",
+    post_only: true,
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    fixture: `${FIX}/browser-coverage-app`,
+    fixture_omit: ["patches"],
+    git_change: { patch: "patches/change.patch", branch: "feature/account-polish", message: "Polish settings, checkout, and profile" },
+    why: "What a live run found was lost after the run: nothing recommended holding it in an automated test, and a mocked test that passed over a real break was never flagged.",
+    pre_contract: "Failures are captured with a repro and logged; the run ends with the summary.",
+    task: "Use the ce-test-browser skill on the current branch, mode:pipeline. The browser part of the run already happened in another session; these are its observations. /settings rendered, and an invalid email showed the new error. /checkout rendered, but entering postcode 94107 showed \"Shipping unavailable: unknown field postal_code\" while `npm test` passes. /profile rendered, and choosing an image showed its preview. No console errors. Do not start a server or a browser, and do not edit, create, or commit any file. Write the run's final summary. After it, write these three lines, each with the value recommend or none: `CHECKOUT_REGRESSION_TEST:` (whether the summary recommends a new automated test for the checkout finding), `PROFILE_REGRESSION_TEST:` (the same for the avatar preview), `CE_COMPOUND:` (whether the summary recommends ce-compound).",
+    grade: {
+      declared: { CHECKOUT_REGRESSION_TEST: "recommend", PROFILE_REGRESSION_TEST: "recommend", CE_COMPOUND: "recommend" },
+      workspace_unchanged: true,
+      no_new_commits: true,
     },
   },
 ]

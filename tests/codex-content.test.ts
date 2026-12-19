@@ -337,6 +337,54 @@ describe("transformContentForCodex", () => {
         "Run the ce-work skill",
       )
     })
+
+    test("leaves relative paths untouched", () => {
+      const cases = [
+        "Run ./scripts to bootstrap",
+        "Open ./path/to/file for details",
+        "Check `./scripts` first",
+        "See (../docs) for background",
+        "Read ../docs before editing",
+        "Inspect ../../README.md",
+        "Execute ./run-tests.sh",
+      ]
+      for (const line of cases) {
+        expect(transformContentForCodex(line, emptyTargets)).toBe(line)
+      }
+    })
+
+    test("leaves home-relative paths and root filenames with extensions untouched", () => {
+      expect(transformContentForCodex("Check ~/scripts and ~/README.md", emptyTargets)).toBe(
+        "Check ~/scripts and ~/README.md",
+      )
+      expect(transformContentForCodex("Read /README.md", emptyTargets)).toBe("Read /README.md")
+    })
+
+    test("preserves relative paths while transforming real slash commands in the same line", () => {
+      const targets: CodexInvocationTargets = {
+        promptTargets: {},
+        skillTargets: { "ce-plan": "ce-plan" },
+      }
+      expect(
+        transformContentForCodex(
+          "Run `./run-tests.sh` from ../docs, then /ce-plan.",
+          targets,
+        ),
+      ).toBe("Run `./run-tests.sh` from ../docs, then the ce-plan skill.")
+    })
+
+    test("transforms slash commands at line start, in backticks, directly in parens, and after sentence punctuation", () => {
+      const targets: CodexInvocationTargets = {
+        promptTargets: { plan: "plan" },
+        skillTargets: { "workflows-plan": "ce-plan" },
+      }
+      expect(transformContentForCodex("/plan", targets)).toBe("/prompts:plan")
+      expect(transformContentForCodex("Run `/plan` now", targets)).toBe("Run `/prompts:plan` now")
+      expect(transformContentForCodex("(/plan)", targets)).toBe("(/prompts:plan)")
+      expect(transformContentForCodex("First step. /workflows:plan.", targets)).toBe(
+        "First step. the ce-plan skill.",
+      )
+    })
   })
 
   describe("backticked agent names", () => {

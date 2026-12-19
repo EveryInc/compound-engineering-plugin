@@ -64,6 +64,9 @@ An empty invoke asks what to explore. A path to an existing requirements-only pl
 # Unfamiliar territory: offers a blindspot map before questioning that area
 /ce-brainstorm I know nothing about color grading but need a review workflow for it
 
+# Unnamed domain: shows the field's established terms for what you described
+/ce-brainstorm make our sewing patterns resize to each customer's body measurements
+
 # Verdict-shaped: offers ce-pov instead
 /ce-brainstorm should we adopt Biome in this repo?
 
@@ -127,9 +130,11 @@ Before writing the doc, the skill emits a scoping synthesis: what is being built
 
 The Product Contract carries R-IDs (Requirements), A-IDs (Actors), F-IDs (Key Flows), and AE-IDs (Acceptance Examples). `ce-plan` traces every implementation unit and test scenario back to them. Scope boundaries flow through unchanged. Requirements describe expected behavior from the user's perspective, not libraries, schemas, endpoints, or file layouts, unless the brainstorm itself is about a technical decision. A decision you examined and chose during the dialogue lands as a labeled Key Decision and is not re-asked; `ce-plan` inherits the label.
 
-On Standard and Deep software runs, a cheap scout gathers a grounding dossier (verbatim quotes with `file:line` pointers) while you answer the first question. If the repo declares [Compound Packs](./packs.md) in its `packs` config, the scout quotes the pack files whose `applies_when` matches the topic, and the Product Contract cites the ones that shaped it. Before the plan lands, a verifier that never saw the dialogue checks the Product Contract's repo claims. Refuted claims get corrected; unverifiable ones become explicit assumptions. The dossier path is handed to `ce-plan`.
+On Standard and Deep software runs, a cheap scout gathers a grounding dossier (verbatim quotes with `file:line` pointers) while you answer the first question. If the repo declares [Compound Packs](./packs.md) under `uses:` in its root `compound.yaml`, the scout quotes the pack files whose `applies_when` matches the topic, and the Product Contract cites the ones that shaped it. Before the plan lands, a verifier that never saw the dialogue checks the Product Contract's repo claims. Refuted claims get corrected; unverifiable ones become explicit assumptions. The dossier path is handed to `ce-plan`.
 
-### 6. Blindspot pass and non-software facilitation
+### 6. Domain vocabulary, blindspot pass, and non-software facilitation
+
+When your request describes what you want in everyday words and the field it belongs to has established names you did not use, the skill shows those names in its first reply, before any question. Terms are ranked by how much each would change what gets built. Each comes with a plain meaning, the words of your request it names, what knowing it lets you ask an agent for, and a real project, paper, or system with a link the agent opened in that run. Two or three adjacent fields that solved the same problem under other names follow, with what carries over and where the analogy breaks. A citation the agent could not open and confirm is dropped. When `CONCEPTS.md` names the concept under the project's own label, both names are shown and the requirements use the project's label. A request that already uses the field's terms does not get the lens.
 
 When you flag unfamiliarity, or consecutive answers show you cannot weigh the options, the skill offers a blindspot pass before questioning that territory further: a map of 3-7 decisions and hazards, each with why it matters, the realistic options, and a recommended default. You pick which to walk through; the rest take defaults recorded as explicit assumptions. The pass works on both software and non-software routes.
 
@@ -158,6 +163,7 @@ Reach for `ce-brainstorm` when:
 - The scope is unclear ("add notifications": what kind, for whom, when)
 - You want a structured artifact you can hand to another person or to planning
 - You have to scope work in territory you do not know (the blindspot pass maps the decision surface first)
+- You know what you want but not what the field calls it (the vocabulary lens names the established solutions)
 - The topic is not software (naming, events, roadmap choices)
 
 Skip it when:

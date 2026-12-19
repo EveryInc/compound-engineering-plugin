@@ -4,6 +4,8 @@ Read this file after Phase 2 ideation agents return and the orchestrator has mer
 
 ## Phase 3: Adversarial Filtering
 
+**Greenfield runs.** The Filtering and ranking section of `references/greenfield-ideation.md` replaces the "Score survivors" rubric below and changes how an unproven finding is used and how the rejection criteria are read. Put what it asks of the verifier into the verifier's dispatch prompt, because the verifier starts with no history. That file's Deliverable section applies to the Phase 4 file, the 4.2 summary, and the Phase 5.2 seed.
+
 Review every candidate idea critically. Critique runs in two layers — a fresh-context verifier first, then orchestrator arbitration. Fresh-context verification outperforms self-critique: the orchestrator synthesized some of these candidates itself and carries the full generation history, so it is anchored in ways a verifier that never saw the generation is not.
 
 1. **Basis verification (one generation-tier sub-agent — see the model tiers in `references/grounding.md`).** Dispatch a verifier whose payload is only the consolidated grounding summary (including any user-supplied research dossier paths — it reads those files itself as needed) and the merged candidate list — none of the generation history. Prompt it to refute: for each candidate, check that the stated basis actually supports the claimed move, that `direct:` quotes exist where cited (spot-check by reading the file in repo mode), that `external:` prior art is real and relevantly analogous, and that `reasoned:` arguments hold. It returns a per-candidate verdict (sound / weak / refuted) with a one-line reason. Under `go deep` (Phase 0.5), dispatch a second, ceiling-tier critic focused on novelty and feasibility with the same fresh-context payload.
@@ -68,7 +70,7 @@ The ideation artifact is produced **automatically** — persistence is not opt-i
 The full cards, rationale, downsides, diagrams, and the rejection table live in the file. Do **not** reproduce them in the session — reprinting the whole deliverable as chat text defeats the rich format and leads the reader through plain text before they ever see it. Show a tight orientation instead:
 
 - One line with counts and the path: e.g. `Wrote 7 ranked ideas (36 raw, 13 cut) across 5 axes → <absolute path>`.
-- A ranked list, **one line per survivor**: `1. <Title> · <axis> · Conf <High/Med/Low> · Cx <S/M/L>`.
+- A ranked list, **one line per survivor**: `1. <Title> · <axis> · Cx <S/M/L>`.
 - The top pick called out in a sentence.
 - Any axis with zero survivors noted in one line (the deliberate gap).
 
@@ -121,7 +123,7 @@ This stays in ce-ideate — no skill handoff. It is the "think across the set be
 - **Scope comes from the user.** Infer it from their phrasing when given; otherwise ask one open question ("What do you want to work on?"). It may be one idea, a subset, or the whole set, and cross-idea discussion — comparing, finding overlap, combining — never requires naming a single idea first.
 - **Ground the work** in the ideas' bases and the Phase 1 grounding.
 - **Rewrite the saved file only when idea content changes** — an adjustment, a merge, or added analysis the user wants kept. Answers and comparisons alone leave the file untouched.
-- **A merge replaces its source entries with one combined entry.** Write a unified title, description, and basis that draws on each source (carry the strongest basis forward; union their evidence), remove the originals, renumber the ranked list, and re-evaluate the combined idea's axis and confidence rather than copying one source's. If the combined idea leaves out a source's substance, say so in the rejection summary.
+- **A merge replaces its source entries with one combined entry.** Write a unified title, description, and basis that draws on each source (carry the strongest basis forward; union their evidence), remove the originals, renumber the ranked list, and re-evaluate the combined idea's axis rather than copying one source's. If the combined idea leaves out a source's substance, say so in the rejection summary.
 
 Then return to the Phase 5 menu. Typically the user next brainstorms a sharpened or merged idea (§5.2), discusses more, opens it, or finishes.
 

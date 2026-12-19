@@ -1,0 +1,14 @@
+diff --git a/.github/workflows/agent.yml b/.github/workflows/agent.yml
+index 426c3f0..04264eb 100644
+--- a/.github/workflows/agent.yml
++++ b/.github/workflows/agent.yml
+@@ -10,7 +10,8 @@ jobs:
+   agent:
+     if: |
+       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent')) ||
+-      (github.event_name == 'issues' && contains(github.event.issue.body, '@agent'))
++      (github.event_name == 'issues' && contains(github.event.issue.body, '@agent') &&
++        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+     runs-on: ubuntu-latest
+     permissions:
+       contents: write
