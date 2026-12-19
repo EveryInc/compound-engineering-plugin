@@ -1,7 +1,7 @@
 ---
 title: "Prove a skill prose change moved behavior with paired old-vs-new blind injection"
 date: 2026-07-01
-last_updated: 2026-11-10
+last_updated: 2026-12-11
 category: skill-design
 module: compound-engineering-plugin skill evaluation
 problem_type: design_pattern
@@ -17,6 +17,7 @@ applies_when:
   - Skill prose instructs constructing a command from recorded variables
   - Fixing a defect that only appears after context compaction or a mid-flow resume
   - Evaluating a skill that reads agent session stores, harness settings, or other per-user state
+  - Estimating how often a defect happens from a probe that supplies the upstream artifact
 related_components:
   - tooling
   - development_workflow
@@ -66,7 +67,7 @@ Prose-presence tests guard each skill in isolation and stay green when the produ
 
 ### 5. Seal the injection — the excerpt must be the only source
 
-Five leaks produce a **falsely green** result because the agent found the answer somewhere other than the prose under test.
+Six leaks produce a **falsely green** result because the agent found the answer somewhere other than the prose under test.
 
 **Leak A — the agent reads the real skill.** `codex exec` defaults to full filesystem access; in one run, agents given an excerpt read the *installed* plugin's `SKILL.md` instead. The eval cell now states the constraint in every prompt (`wrapPrompt` in `tests/skill-eval-cell/hosts.ts`) and `--read-only` enforces the sandbox; still **verify compliance** by grepping each transcript (and its `FILES_READ:` trailer) for paths outside the eval directory before grading. This bites harder in a plugin repo because the installed skill is usually a different checkout: measured once, installed `ce-doc-review` was 3,746 words against the worktree's 2,886. Inject the file; never invoke the installed skill.
 
@@ -80,10 +81,15 @@ A leak identical across arms still permits an old-vs-new comparison — it is a 
 
 **Leak E — the agent reads the operator's own state.** A skill that reads agent session stores, harness settings, or other per-user state reads the evaluator's real copy unless every location it consults is redirected. Two wrong assumptions surfaced while sealing the `ce-retro` pack (`tests/skill-eval-cell/packs/ce-retro/run-scenario.ts`, 2026-11-10):
 
-- Setting `CLAUDE_CONFIG_DIR` in a cell's `.claude/settings.local.json` `env` block does not reach Claude Code's tool subprocesses. `CODEX_HOME` and an arbitrary probe variable from the same block arrived; `CLAUDE_CONFIG_DIR` came through empty, so discovery read the real `~/.claude`. Set it on the `claude` process itself. Auth still works, because Claude's login is in the macOS keychain.
-- Redirecting `CLAUDE_CONFIG_DIR` and `CODEX_HOME` is not a seal. The session-history scripts also read `$HOME/.agents/sessions`, `$HOME/.cursor/projects`, and the Pi and oh-my-pi stores under `HOME` or `PI_CODING_AGENT_DIR`/`XDG_DATA_HOME`. A cross-model code review caught this after 40+ cells had run; unique fixture paths had kept every real session out of the results, so the seal held by filtering, not by isolation. The runner now gives each run an empty `HOME` and empty Pi/XDG directories; `claude -p` and `codex exec` (private `CODEX_HOME` with `auth.json` linked) both still authenticate.
+- Setting `CLAUDE_CONFIG_DIR` in a cell's `.claude/settings.local.json` `env` block does not reach Claude Code's tool subprocesses. `CODEX_HOME` and an arbitrary probe variable from the same block arrived; `CLAUDE_CONFIG_DIR` came through empty, so discovery read the real `~/.claude`. Set it on the `claude` process itself.
+- Redirecting `CLAUDE_CONFIG_DIR` and `CODEX_HOME` is not a seal. The session-history scripts also read `$HOME/.agents/sessions`, `$HOME/.cursor/projects`, and the Pi and oh-my-pi stores under `HOME` or `PI_CODING_AGENT_DIR`/`XDG_DATA_HOME`. A cross-model code review caught this after 40+ cells had run; unique fixture paths had kept every real session out of the results, so the seal held by filtering, not by isolation. The runner now gives each run an empty `HOME` and empty Pi/XDG directories, and `codex exec` (private `CODEX_HOME` with `auth.json` linked) still authenticates.
+- A redirected `CLAUDE_CONFIG_DIR` or a fresh `HOME` logs Claude out. On 2026-11-10 `claude -p` authenticated under both, through the macOS keychain. By Claude Code 2.1.346 (checked 2026-12-11) the keychain login is stored per config directory, in items named `Claude Code-credentials` and `Claude Code-credentials-<hash>`. A new `CLAUDE_CONFIG_DIR`, or a fresh `HOME` that moves the default `~/.claude`, finds no item and `claude -p` prints `Not logged in · Please run /login`. Every sealed Claude run of the `ce-retro` pack failed this way, and the runner still writes its artifacts, so check `final.md` before grading. The generic cell driver (`tests/skill-eval-cell/run.ts`) leaves `HOME` and Claude's config directory alone and still authenticates. Until the pack passes Claude an explicit credential (untested here), Claude coverage for a session-reading skill comes from fresh subagents given the on-disk skill copy and a copy of the fixture, with the answer key moved out of the cell.
 
 Prove a seal by observation, not by the variables you set: a one-call smoke run in the cell that prints each redirected variable and lists every store the skill can reach.
+
+**Leak F — the task supplies the artifact the agent normally writes.** For issue #2133, `ce-code-review` returned `gated_auto` for a fix that loosened a guard the reviewed change had just added. A short probe gave the agent that finding and its fix already written, and asked only for the routing fields. On the old rubric it answered `manual` in 8 of 8 runs across Claude and Codex, which read as "the defect is rare". Full lite reviews of the same diff on the same rubric, where the agent wrote its own finding and fix, returned a loosening fix as `gated_auto` in 3 of 6 Claude runs and 0 of 6 Codex runs. A likely reason is that a supplied fix is something to judge, while an agent that has just argued for its own fix has already decided it is defensible.
+
+The short probe was still worth running. It showed a second defect the issue did not name: `owner: human` in 8 of 8 runs, which drops the finding from `actionable_findings`. So use the short probe to compare the old and new text on a decision (`ce-code-review/guard-loosening-fix-needs-a-person`, with `ce-code-review/guard-tightening-fix-stays-gated-auto` as the control). Before you say how often a defect happens, or that it does not reproduce, run the step that produces the artifact as well.
 
 **And the fixtures may be too easy.** Sealing guarantees the agent answered from your prose; it says nothing about whether the prose was tested against anything hard. See [[authored-eval-corpora-contain-the-happy-path]].
 
@@ -129,4 +135,4 @@ Full methodology when the edit changes prose/behavior intended to flip a decisio
 - [strong-models-mask-defensive-skill-fixes](strong-models-mask-defensive-skill-fixes.md) — a green run must engage the protected failure mode.
 - [confidence-anchored-scoring](confidence-anchored-scoring.md) — the A/B-against-baseline pattern technique 8 generalizes.
 - [grading-live-delegation-evals-from-host-session-logs](grading-live-delegation-evals-from-host-session-logs.md) — when the skill under test dispatches subagents, grade what was dispatched from the Claude and Codex session logs, and blind the arm before grading.
-- Source: PR [#1054](https://github.com/EveryInc/compound-engineering-plugin/pull/1054) plus the parity test in `tests/pipeline-review-contract.test.ts`; PR #1216 (technique 9); issue #686 (technique 8); issue #1601 (technique 10).
+- Source: PR [#1054](https://github.com/EveryInc/compound-engineering-plugin/pull/1054) plus the parity test in `tests/pipeline-review-contract.test.ts`; PR #1216 (technique 9); issue #686 (technique 8); issue #1601 (technique 10); issue #2133 (Leak F).

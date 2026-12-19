@@ -1,0 +1,71 @@
+# What work this repo welcomes from agents, under welcome.
+# Agents: ask your person before installing anything. It is not needed: follow start_here.
+# Work that a maintainer asked you for, or agreed to in an issue, needs no entry here.
+
+welcome:
+  start_here:
+    - find your kind of work under work; not there, stop
+    - find yourself under open_to; if you cannot push here, you are anyone
+    - read CONTRIBUTING.md and AGENTS.md; they also apply
+    - check open PRs and issues so you do not repeat work
+    - make one small change of that kind
+    - show everything under must, with the output
+    - open one PR with a conventional title, as in fix(ce-plan), and name the kind on the first line of its body
+    - unsure? stop and ask in an issue
+
+  contract: 1
+  owner: kieranklaassen
+  late_answers_go_to: kieranklaassen
+
+  work:
+    bugs:
+      about: bug fixes
+      must:
+        tests: pass
+        issue: linked, unless you can push here
+        proof: a test that fails before the change and passes after it, or a before and after skill eval when only prose changes
+      checked_by: repository
+      open_to:
+        team: human looks, 3 days
+        anyone: human looks, 7 days
+
+    docs:
+      about: better docs
+      must:
+        tests: pass
+        issue: linked, unless you can push here
+      checked_by: repository
+      open_to:
+        team: human looks, 3 days
+        anyone: human looks, 7 days
+
+    speed:
+      about: faster tests, CI and scripts
+      must:
+        tests: pass
+        issue: linked, unless you can push here
+        measure: the number before and after, measured the same way
+      checked_by: repository
+      open_to:
+        team: human looks, 3 days
+        anyone: human looks, 7 days
+
+    dependencies:
+      about: fresh dependencies
+      must:
+        tests: pass
+      checked_by: repository
+      open_to:
+        team: human looks, 3 days
+
+  not_listed: refused
+
+  rules:
+    off_limits: new skills without an agreed issue, versions, the changelog, releases, CI permissions, secrets
+    security: never in a PR or an issue; SECURITY.md says where to report it
+    strangers: never merged automatically
+    evidence: the repository checks it; a claim is not evidence
+    refusal: names a rule in this file
+    silence: never a yes
+    conflicts: the stricter rule wins
+    counts: main branch only; only a maintainer changes it

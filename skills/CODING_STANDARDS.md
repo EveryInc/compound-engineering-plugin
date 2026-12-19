@@ -21,9 +21,15 @@ A case a stated condition already covers is not a finding; answer it with the co
 ## Routes and loading
 
 - Every route ends in a result, a routed action, a required question, or a blocker. That includes pipeline, headless, lite, no-artifact, and failure paths. Routes reachable without a user end without a blocking question, and they report success only on positive evidence.
+- A gate that accepts an artifact, file, or recorded phrase as proof that a required step happened also requires that proof to come from outside the run it gates. A run that can write its own receipt can approve itself, so evidence this run wrote or edited does not open the gate.
 - A condition that decides a mutation, an ask, or the next route is in always-loaded prose, or it is read before the first step it governs. Reference pointers often go unread on Codex.
 - A contract that several paths depend on lives in a reference every one of those paths reads.
+- A step that gathers input for a runnable command comes before that command's block, and the command shows a slot for the input. Agents run a command block when they reach it, so a step placed after the block is often skipped.
 - A blocking question offers at most three explicit options and no explicit "Other", because Codex's question tool renders no more and adds its own.
+
+## Cited sources
+
+- A rule that requires the agent to open or check a web page before citing it also says that a search result listing the page does not count as opening it. Without that clause Codex cites pages it only saw in search results, dead links included (`docs/solutions/skill-design/web-citations-need-search-results-excluded.md`).
 
 ## Handoffs
 

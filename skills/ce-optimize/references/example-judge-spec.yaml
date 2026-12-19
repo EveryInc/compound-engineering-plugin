@@ -47,6 +47,10 @@ measurement:
   command: "python eval_search.py"
   timeout_seconds: 300
   working_directory: "tools/eval"
+  # No stability block. A judge score is not reproducible, so each version is
+  # scored three times fresh and compared in pairs, and Phase 1 records how far
+  # three scorings of the unchanged baseline differ. That triples judge cost;
+  # the approval gate states the estimate.
 
 scope:
   mutable:

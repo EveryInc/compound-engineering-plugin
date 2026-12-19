@@ -39,6 +39,8 @@ measurement:
   command: "python tools/eval/measure_suite.py"
   timeout_seconds: 1200
   working_directory: "."
+  # An explicit stability block is used as written. Phase 1 still records the
+  # spread between identical baseline runs, and a gain inside it is not kept.
   stability:
     mode: ladder
     repeat_count: 5

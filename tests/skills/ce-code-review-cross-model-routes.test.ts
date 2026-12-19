@@ -1481,6 +1481,24 @@ function blockBetween(script: string, startMarker: string, endMarker: string): s
 // workspace, while code-review approves reads from the repository root.
 // The Antigravity ACP runtime and its helper, staged as stubs on the sandbox PATH.
 const ANTIGRAVITY_BINS = ["agy_acp_server.par", "localharness_external"]
+function agyAcpStream(text: string, model = "gemini-4-neon", base = path.join(temp("xmodel-cr-stream-"), "s")) {
+  const rpc = (body: Record<string, unknown>) => JSON.stringify({ jsonrpc: "2.0", ...body })
+  const sessionId = "stub-agy-session-1"
+  writeFileSync(`${base}.stdout`, [
+    rpc({ id: 0, method: "initialize", params: { protocolVersion: 1, clientInfo: { name: "acpx", version: ACPX_PIN } } }),
+    rpc({ id: 0, result: { protocolVersion: 1, agentInfo: { name: "Antigravity ACP Server", version: "1.5.23" }, authMethods: [{ id: "oauth-personal" }] } }),
+    rpc({ id: 1, method: "session/new", params: { cwd: "/tmp/cwd", mcpServers: [] } }),
+    rpc({ id: 1, result: { sessionId, configOptions: [{ id: "model", type: "select", currentValue: model }] } }),
+    rpc({ id: 2, method: "session/set_config_option", params: { sessionId, configId: "thought_level", value: "high" } }),
+    rpc({ id: 2, result: { configOptions: [{ id: "model", type: "select", currentValue: model }, { id: "thought_level", type: "select", currentValue: "high" }] } }),
+    rpc({ id: 3, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "Review the diff." }] } }),
+    rpc({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Inspecting." } } } }),
+    rpc({ method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } }),
+    rpc({ id: 3, result: { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } } }),
+  ].join("\n") + "\n")
+  writeFileSync(`${base}.exit`, "0\n")
+  return base
+}
 // What acpx@0.19.4 prints when --model names a model the session did not
 // advertise: the session opens, then the run ends before any prompt is sent.
 function unadvertisedStream(model: string, available: string, base = path.join(temp("xmodel-cr-stream-"), "s")) {
@@ -1510,11 +1528,21 @@ function signInWaitStream(base = path.join(temp("xmodel-cr-stream-"), "s")) {
 
 describe("cross-model-adversarial-review antigravity route", () => {
   test("--emit-adapter antigravity requests Argon read-only, strips Google credentials, and isolates GEMINI_HOME", () => {
-    const command = emitAdapter("antigravity")
+    const command = emitAdapter("antigravity", SCRIPT, { PATH: sandbox(["agy"]).bin })
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
     expect(command).toStartWith("env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS -u GOOGLE_CLOUD_PROJECT -u GOOGLE_CLOUD_LOCATION -u GOOGLE_GENAI_USE_VERTEXAI -u AGY_LLM_GATEWAY_URL npm_config_prefer_offline=true")
     expect(command).toContain("GEMINI_HOME=<gemini-home>")
-    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
+    expect(command).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    const emptyPathCmd = emitAdapter("antigravity", SCRIPT, { PATH: sandbox([]).bin })
+    expect(emptyPathCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(emptyPathCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    const dualInstallCmd = emitAdapter("antigravity", SCRIPT, { PATH: sandbox(["agy", ...ANTIGRAVITY_BINS]).bin })
+    expect(dualInstallCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(dualInstallCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
+    const legacyCmd = emitAdapter("antigravity", SCRIPT, { PATH: sandbox(ANTIGRAVITY_BINS).bin })
+    expect(legacyCmd).toContain("ANTIGRAVITY_HARNESS_PATH=")
+    expect(legacyCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
     const tokens = command.split(/\s+/)
     for (const bad of NEVER_FLAGS) expect(tokens).not.toContain(bad)
   })
@@ -1575,7 +1603,8 @@ describe("cross-model-adversarial-review antigravity route", () => {
       expect(r.stderr).toContain("not compatible with route 'antigravity'; skipping")
       expect(calls(sb)).toBe(0)
     }
-    expect(emitAdapter("antigravity", SCRIPT, { CROSS_MODEL_EFFORT_OVERRIDE: "medium" })).toContain("thinking_level=medium")
+    expect(emitAdapter("antigravity", SCRIPT, { CROSS_MODEL_EFFORT_OVERRIDE: "medium", PATH: sandbox(["agy"]).bin })).toContain("thought_level=medium")
+    expect(emitAdapter("antigravity", SCRIPT, { CROSS_MODEL_EFFORT_OVERRIDE: "medium", PATH: sandbox(ANTIGRAVITY_BINS).bin })).toContain("thinking_level=medium")
   })
 
   test("a runtime waiting for sign-in is reaped before any prompt with a sign-in remedy", () => {
@@ -1641,6 +1670,105 @@ describe("cross-model-adversarial-review antigravity route", () => {
     expect(resolvePeers("gemini", order, ANTIGRAVITY_BINS)).toBe("")
     expect(resolvePeers("claude", order, ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).toBe("")
     expect(resolvePeers("gemini", order, [...ANTIGRAVITY_BINS, "codex"])).toBe("codex")
+  })
+
+  test("native agy launches via POSIX wrapper without localharness_external, strips --uid=, and verifies model_actual", () => {
+    const repo = dirtyFixtureRepo()
+    writeFileSync(path.join(repo, ".acpxrc.json"), JSON.stringify({ agents: { antigravity: { argv: ["false"] } } }))
+    try {
+      const sb = sandbox(["agy"], agyAcpStream(review(), "gemini-4-neon"))
+      const agyCapture = path.join(temp("xmodel-agy-exec-"), "args.log")
+      replaceTool(sb.bin, "agy", `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > '${agyCapture}'\n`)
+      const runDir = makeRunDir()
+      const r = run(["claude", "antigravity", "HEAD", runDir], runDir, {
+        ...sb.env,
+        CROSS_MODEL_MODEL_OVERRIDE_TARGET: "antigravity",
+        CROSS_MODEL_MODEL_OVERRIDE: "gemini-4-neon",
+      }, repo)
+      expect(r.code).toBe(0)
+      const args = argv(sb)
+      const wrapperPath = args[args.indexOf("--agent") + 1]
+      expect(path.basename(wrapperPath)).toBe("agy-acp")
+      expect(args).toContain("thought_level=high")
+      expect(args).toContain("mode=default")
+      const env = envLog(sb)
+      expect(env).toContain("ANTIGRAVITY_HARNESS_PATH=<unset>")
+      expect(env).toContain("--- AGENT_WRAPPER 0700 ---")
+      const wrapperBody = env.split("--- AGENT_WRAPPER 0700 ---\n")[1].split("\nPWD=")[0]
+      const capturedWrapper = path.join(temp("xmodel-agy-wrapper-"), "agy-acp")
+      writeFileSync(capturedWrapper, wrapperBody, { mode: 0o700 })
+      const probe = spawnSync(capturedWrapper, ["--uid=1000", "--extra", "arg with spaces"], { encoding: "utf8", env: sb.env })
+      expect(probe.status).toBe(0)
+      const forwarded = readFileSync(agyCapture, "utf8").split("\n").slice(0, -1)
+      expect(forwarded[0]).toBe("acp")
+      expect(forwarded[1]).toBe("--gemini-dir")
+      expect(forwarded[2]).toMatch(/gemini-home$/)
+      expect(forwarded.slice(3)).toEqual(["--extra", "arg with spaces"])
+      const out = published(runDir, "adversarial-antigravity.json")
+      expect(out.model_requested).toBe("gemini-4-neon")
+      expect(out.model_actual).toBe("gemini-4-neon")
+      expect(out.receipt_supported).toBe(true)
+      expect(out.independence_verified).toBe(true)
+    } finally {
+      rmSync(path.join(repo, ".acpxrc.json"), { force: true })
+    }
+  })
+
+  test("native agy copies file-backed antigravity-cli auth at 0600 without heavy dirs or preferring legacy runtime", () => {
+    const sb = sandbox(["agy", "agy_acp_server.par"])
+    const userHome = temp("xmodel-cr-user-agy-cli-")
+    mkdirSync(path.join(userHome, "antigravity-cli", "cache"), { recursive: true })
+    mkdirSync(path.join(userHome, "antigravity-cli", "brain"), { recursive: true })
+    const oauthToken = path.join(userHome, "antigravity-cli", "antigravity-oauth-token")
+    const authState = path.join(userHome, "antigravity-cli", "cache", "acp-auth-state.json")
+    writeFileSync(oauthToken, '{"access_token":"secret"}\n')
+    writeFileSync(authState, '{"selectedAuthType":"oauth-personal"}\n')
+    const runDir = makeRunDir()
+    run(["claude", "antigravity", "HEAD", runDir], runDir, { ...sb.env, GEMINI_HOME: userHome })
+    const env = envLog(sb)
+    expect(env).toContain("ANTIGRAVITY_HARNESS_PATH=<unset>")
+    const tokenSha = createHash("sha256").update('{"access_token":"secret"}\n').digest("hex")
+    const stateSha = createHash("sha256").update('{"selectedAuthType":"oauth-personal"}\n').digest("hex")
+    expect(env).toContain(`--- GEMINI_HOME agy-cli-token 0600 sha256:${tokenSha} ---`)
+    expect(env).toContain(`--- GEMINI_HOME agy-cli-auth-state 0600 sha256:${stateSha} ---`)
+    expect(env).not.toContain("GEMINI_HOME_HEAVY_BRAIN=present")
+    expect(env).not.toContain('"access_token":"secret"')
+  })
+
+  test("native agy falls back once to the highest advertised Gemini 4 model when Flash is absent", () => {
+    const base = path.join(temp("xmodel-cr-stream-"), "s")
+    unadvertisedStream(
+      "gemini-4-argon",
+      "gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon",
+      `${base}.1`,
+    )
+    agyAcpStream(review(), "gemini-4-neon", `${base}.2`)
+    const sb = sandbox(["agy"], base)
+    const runDir = makeRunDir()
+    const r = run(["claude", "antigravity", "HEAD", runDir], runDir, sb.env)
+    expect(calls(sb)).toBe(2)
+    expect(r.stderr).toContain("Antigravity does not offer gemini-4-argon on this account; falling back to gemini-4-neon")
+    expect(argv(sb)).toContain("gemini-4-neon")
+    const out = published(runDir, "adversarial-antigravity.json")
+    expect(out.model_requested).toBe("gemini-4-neon")
+    expect(out.model_actual).toBe("gemini-4-neon")
+    expect(out.receipt_supported).toBe(true)
+  })
+
+  test("native agy sign-in wait names agy login and configOptions on cursor does not fabricate a receipt", () => {
+    const sbSignIn = sandbox(["agy"], signInWaitStream())
+    const signInDir = makeRunDir()
+    const rSignIn = run(["claude", "antigravity", "HEAD", signInDir], signInDir, {
+      ...sbSignIn.env,
+      CROSS_MODEL_SESSION_START_SECS: "1",
+    })
+    expect(rSignIn.stderr).toContain("run `agy login`")
+
+    const cursorStream = agyAcpStream(review(), "gemini-4-neon").replace(".stdout", "")
+    const sbCursor = sandbox(["cursor-agent"], cursorStream)
+    const runDir = makeRunDir()
+    run(["claude", "cursor", "HEAD", runDir], runDir, sbCursor.env)
+    expect(published(runDir, "adversarial-cursor.json").model_actual).toBe("unverified")
   })
 })
 

@@ -52,6 +52,7 @@ Routing rules:
 
 - **Synthesis (Stage 5, Merge findings) makes the final decision on `autofix_class` and `owner`.** The values a persona supplies are input, not the last word.
 - **When reviewers disagree, keep the more cautious class.** A merged finding may move from `gated_auto` to `manual`; moving the other way needs stronger evidence.
+- **A person decides whether to loosen a protection the reviewed change adds or tightens.** When a `suggested_fix` would let a security or safety check accept something the reviewed change makes it refuse, set `manual`, `downstream-resolver`, and `requires_verification: true`, however small the fix is. State in the finding what the fix would let through and that a person must decide. The owner is `downstream-resolver` even though the fix needs human judgment. A finding owned by `human` is left out of the actionable queue, and callers use that queue to show the PR reviewer what is still undecided.
 - **Reject `safe_auto` and `review-fixer` if present** — drop the finding or remap to `gated_auto` / `downstream-resolver` during synthesis.
 - **`requires_verification: true` means any caller-applied fix needs targeted tests or follow-up validation.**
 

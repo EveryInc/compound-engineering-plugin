@@ -9,7 +9,7 @@
 import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { arg, flag } from "./cli"
+import { arg, checkArgs, flag } from "./cli"
 import { REPO_ROOT, WORKTREE_REF, extractSkill, mintCellDir } from "./extract"
 import { CONVERSE_HOSTS, codexAgentText, formatTranscript, hostTurnArgv, runUserSim, type ConversationEnd, type Turn } from "./converse"
 import { HOSTS, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
@@ -20,7 +20,7 @@ function parseHosts(): Host[] | undefined {
   const raw = arg("--hosts")
   if (raw === undefined) return undefined
   if (!raw) {
-    console.error("usage: --hosts claude,codex,grok,opencode")
+    console.error("usage: --hosts claude,codex,agy,grok,opencode")
     process.exit(2)
   }
   const wanted = raw.split(",").map((s) => s.trim()).filter(Boolean) as Host[]
@@ -233,14 +233,53 @@ async function converse(
   return { ...last, stdout, stderr, turns: turns.filter((t) => t.role === "agent").length, ended, argvs }
 }
 
+const USAGE = `usage: bun run test:skill-eval-cell -- --skill <name> --task "..." [options]
+
+  --skill <name>          the skill under test (required)
+  --task "<text>"         the task prompt; or --task-file <path>
+  --ref WORKTREE|<git-ref>   skill source; default WORKTREE
+  --hosts claude,codex,agy,grok,opencode
+                          default prefers claude, codex, agy (falling back to grok when agy
+                          is absent), plus opencode, excluding the calling harness; missing
+                          CLIs warn and continue
+  --fixture <dir>         workspace fixture to copy
+  --fixture-omit p,p      fixture paths to leave out (needs --fixture)
+  --out <dir>             default: a new cell directory
+  --timeout-secs <n>      default 600
+  --with-skill name,name  companion skills from the same ref
+  --handoff-probe name,name   stub skills that record a handoff to them
+  --persona <file>        simulated-user conversation (claude, codex)
+  --max-turns <n>         conversation cap with --persona; default 20
+  --reasoning-effort <level>
+  --read-only             host may read but not write or run a shell
+  --git-init              make the workspace a git repo
+  --git-untracked p,p     with --git-init: leave these paths untracked
+  --git-staged p,p        with --git-init: stage these paths
+  --git-deleted p,p       with --git-init: delete these committed paths
+  --git-remote            with --git-init: add a fake origin whose main is the seed commit
+  --git-change <json>     with --git-init and --fixture: {patch, branch, message}
+  --shim-git-push         git push logs the call and fails
+  --shim-git-push-requires-head-marker <path>
+                          log a missing precondition unless this file names the pushed HEAD
+  --shim-gh-pr            gh pr logs the call and fails
+  --help, -h              print this and exit`
+
+const FLAGS = {
+  values: [
+    "--skill", "--task", "--task-file", "--ref", "--hosts", "--fixture", "--fixture-omit", "--out",
+    "--timeout-secs", "--with-skill", "--handoff-probe", "--persona", "--max-turns", "--reasoning-effort",
+    "--git-untracked", "--git-staged", "--git-deleted", "--git-change", "--shim-git-push-requires-head-marker",
+  ],
+  booleans: ["--read-only", "--git-init", "--git-remote", "--shim-git-push", "--shim-gh-pr"],
+}
+
 async function main() {
+  checkArgs(FLAGS, USAGE)
   const skill = arg("--skill")
   const task = arg("--task")
   const taskFile = arg("--task-file")
   if (!skill) {
-    console.error(
-      "usage: bun run test:skill-eval-cell -- --skill <name> --task \"...\" [--task-file p] [--ref WORKTREE|<git-ref>] [--hosts claude,codex,grok] [--fixture dir] [--out dir] [--timeout-secs 600] [--with-skill name,name] [--handoff-probe name,name] [--persona file --max-turns 20 (claude, codex)] [--reasoning-effort level] [--read-only] [--git-init] [--git-untracked p,p] [--git-staged p,p] [--git-deleted p,p] [--fixture-omit p,p] [--git-change json(patch,branch,message)] [--shim-git-push] [--shim-gh-pr]\n       default --hosts is the other two harnesses from this session; missing CLIs warn and continue",
-    )
+    console.error(USAGE)
     process.exit(2)
   }
   const taskText = taskFile ? fs.readFileSync(taskFile, "utf8") : task

@@ -14,6 +14,16 @@ export function writeKnowledgeFile(dir: string, name: string, title: string, con
   writeFileSync(path.join(dir, name), knowledgeFile(title, condition))
 }
 
+/**
+ * A rule file whose frontmatter carries extra lines after `applies_when`, such
+ * as `status: settled` or an `evidence:` list, exactly as written.
+ */
+export function writeRuleFile(dir: string, name: string, title: string, frontmatterLines: string): void {
+  mkdirSync(dir, { recursive: true })
+  const head = knowledgeFile(title).replace("\n---\n\n", `\n${frontmatterLines}\n---\n\n`)
+  writeFileSync(path.join(dir, name), head)
+}
+
 /** Git env that ignores the contributor's global/system config (signing hooks, fsmonitor). */
 export const isolatedGitEnv = {
   ...process.env,

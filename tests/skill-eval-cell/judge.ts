@@ -14,7 +14,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { arg, flag } from "./cli"
+import { arg, checkArgs, flag } from "./cli"
 import { REPO_ROOT, WORKTREE_REF } from "./extract"
 import { CONVERSE_HOSTS, toollessClaudeArgv } from "./converse"
 import { cellEnv, type Host } from "./hosts"
@@ -339,10 +339,29 @@ function shuffle<T>(items: T[]): T[] {
   return out
 }
 
+const USAGE = `usage: bun run test:skill-eval-judge -- --out <dir> [options]
+
+  --out <dir>             run directory (required); reruns resume completed cells
+  --scenario <file.json>  judged scenarios from a file; default the built-in set
+  --id <prefix>           only scenarios whose id starts with this
+  --arm ab|pre|post       default ab
+  --hosts claude,codex    default: each scenario's hosts
+  --trials <n>            default: each scenario's trials
+  --concurrency <n>       default 8
+  --grader-model <model>  default sonnet
+  --grade-only            regrade the cells already collected in --out, with that run's saved selection
+  --help, -h              print this and exit`
+
+const FLAGS = {
+  values: ["--out", "--scenario", "--id", "--arm", "--hosts", "--trials", "--concurrency", "--grader-model"],
+  booleans: ["--grade-only"],
+}
+
 async function main() {
+  checkArgs(FLAGS, USAGE)
   const out = arg("--out")
   if (!out) {
-    console.error("usage: bun run test:skill-eval-judge -- --out dir [--scenario file.json] [--id prefix] [--arm ab|pre|post] [--hosts claude,codex] [--trials n] [--concurrency 8] [--grader-model sonnet] [--grade-only (reuses the run's saved selection)]")
+    console.error(USAGE)
     process.exit(2)
   }
   const concurrency = positiveInt(arg("--concurrency", "8"), "--concurrency")!

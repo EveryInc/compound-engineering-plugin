@@ -4,18 +4,18 @@
 
 # Compound Engineering
 
-[![Every Frontier: Shipped](https://frontier.every.to/badge/shipped.svg)](https://frontier.every.to/experiments/compound-engineering?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_badge)
-[![Subscribe to Every](https://frontier.every.to/badge/subscribe.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_subscribe)
+[![Every Frontier: Shipped](https://frontier.every.to/badge/v2/shipped.svg)](https://frontier.every.to/experiments/compound-engineering?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_badge)
+[![Agents welcome](https://frontier.every.to/badge/v2/welcome.svg)](compound.yaml)
 
 **AI skills that make each unit of engineering work easier than the last.**
 
 [![Build Status](https://github.com/EveryInc/compound-engineering-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/EveryInc/compound-engineering-plugin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
-[![Skills](https://img.shields.io/badge/skills-38-black.svg)](docs/guides/README.md)
+[![Skills](https://img.shields.io/badge/skills-39-black.svg)](docs/guides/README.md)
 
 </div>
 
-Compound Engineering is a plugin of 38 skills for AI coding agents. It structures the work around a loop — brainstorm, plan, build, review, then **capture what you learned** — so the knowledge from each change is written down where the next change can read it.
+Compound Engineering is a plugin of 39 skills for AI coding agents. It structures the work around a loop — brainstorm, plan, build, review, then **capture what you learned** — so the knowledge from each change is written down where the next change can read it.
 
 It runs on 14 agent hosts, including Claude Code, Cursor, and Codex.
 
@@ -105,7 +105,7 @@ CODEX_HOME="$HOME/.codex/profiles/work" codex plugin add compound-engineering@co
 
 The marketplace step only makes the plugin available; the plugin install is what activates the native CE skills for that profile.
 
-**Another editor or CLI?** Kimi Code CLI, Cline, Grok Build CLI, Devin CLI, GitHub Copilot, Factory Droid, Qwen Code, OpenCode, Pi, oh-my-pi (omp), and Antigravity CLI are all supported — see [More install options](#more-install-options).
+**Another editor or CLI?** Kimi Code CLI, MiniMax Code (`mcode`), Cline, Grok Build CLI, Devin CLI, GitHub Copilot, Factory Droid, Qwen Code, OpenCode, Pi, oh-my-pi (omp), and Antigravity CLI are all supported — see [More install options](#more-install-options).
 
 ---
 
@@ -162,7 +162,7 @@ After installing, run `/ce-setup` in any project. It reports optional tool capab
 /ce-compound
 ```
 
-`/ce-work` simplifies and reviews its own diff before opening the PR, so there is no separate simplify or review step. Run `/ce-simplify-code` or `/ce-code-review` on their own for code that did not come through `/ce-work`.
+`/ce-work` handles simplification and the review gate before opening the PR. Projects with an independent review can [declare its artifact as the receipt](docs/guides/ce-work.md#building-what-was-asked). Run `/ce-simplify-code` or `/ce-code-review` on their own for code outside `/ce-work`.
 
 **Autonomous** -- hand off a feature and let the agent run the whole pipeline:
 
@@ -177,7 +177,7 @@ Starting from a bug instead of a feature? Use [`/ce-debug`](docs/guides/ce-debug
 
 ## Skills at a glance
 
-38 skills, grouped by what they are for. The full catalog, with a page per skill and how each one chains into the others, is in **[docs/guides](docs/guides/README.md)**.
+39 skills, grouped by what they are for. The full catalog, with a page per skill and how each one chains into the others, is in **[docs/guides](docs/guides/README.md)**.
 
 | Group | Skills | What it covers |
 |-------|--------|----------------|
@@ -185,7 +185,7 @@ Starting from a bug instead of a feature? Use [`/ce-debug`](docs/guides/ce-debug
 | [Around the loop](docs/guides/README.md#around-the-loop) | `ce-strategy` `ce-product-pulse` `ce-sweep` `ce-retro` `ce-compound-refresh` | Anchors and feeds that keep the loop grounded |
 | [On demand](docs/guides/README.md#on-demand) | `ce-ideate` `ce-bakeoff` `ce-pov` `ce-debug` `ce-explain` `ce-simplify-code` `ce-code-review` `ce-doc-review` `ce-optimize` `ce-prototype` | Reached for when a specific need arises |
 | [Git workflow](docs/guides/README.md#git-workflow) | `ce-commit` `ce-commit-push-pr` `ce-babysit-pr` `ce-resolve-pr-feedback` `ce-worktree` | Committing, shipping, and shepherding PRs |
-| [Autonomous](docs/guides/README.md#autonomous-pipeline) | `lfg` | The whole pipeline, hands-off |
+| [Autonomous](docs/guides/README.md#autonomous-pipeline) | `lfg` `afg` | The whole pipeline, hands-off, on request or on a schedule |
 | [Testing & design](docs/guides/README.md#frontend-design) | `ce-test-browser` `ce-test-xcode` `ce-polish` `ce-dogfood` | Verifying and polishing what you built |
 | [Collaboration](docs/guides/README.md#collaboration) | `ce-proof` `ce-handoff` `ce-promote` | Sharing work and handing it off |
 | [Utilities](docs/guides/README.md#workflow-utilities) | `ce-help` `ce-setup` `ce-noslop` `wtf` `ce-retune` `ce-riffrec-feedback-analysis` | Help, setup, writing, and maintenance |
@@ -217,6 +217,20 @@ You can also browse it through Kimi's custom marketplace flow:
 ```
 
 After installing or updating, run `/reload` or start a new Kimi session so the plugin skills are loaded.
+
+### MiniMax Code (`mcode`)
+
+MiniMax Code loads third-party plugins from its local plugins directory, `<data dir>/plugins/`, which is `~/.minimax/plugins/` by default. It reads the existing `.claude-plugin/plugin.json` manifest, so no MiniMax-specific manifest is needed. Copy this repository there without `.git/`, `tests/`, `site/`, or symlinks: MiniMax Code skips a local plugin that contains symlinks or more than 1,024 files.
+
+```bash
+git clone --depth 1 https://github.com/EveryInc/compound-engineering-plugin
+mkdir -p ~/.minimax/plugins/compound-engineering
+tar -C compound-engineering-plugin -c --exclude=./.git --exclude=./tests --exclude=./site -f - . \
+  | tar -x -C ~/.minimax/plugins/compound-engineering
+find ~/.minimax/plugins/compound-engineering -type l -delete
+```
+
+Verify with `mcode plugin list --marketplace local`; the plugin shows as `compound-engineering@local`. Its skills appear in the `/` completion menu as `/compound-engineering:<skill>`, for example `/compound-engineering:ce-plan`. If a running session does not show the skills yet, refresh `/plugins` with `Ctrl+R` or start a new session. Named profiles and `MINIMAX_DATA_DIR` move the data directory, so adjust the destination to match. See [`docs/specs/minimax-code.md`](docs/specs/minimax-code.md) for details.
 
 ### Cline
 
@@ -382,15 +396,15 @@ omp plugin link "$PWD"
 
 Run `/reload-plugins` or start a new omp session after installing so the skills load. omp's native deterministic command is `/skill:<name>` (for example, `/skill:ce-plan`); ordinary `/skill-name` prompts can also model-route to visible skills, but manual-only or hidden skills require the native form. See [`docs/specs/omp.md`](docs/specs/omp.md) for details.
 
-### Antigravity CLI (`agy`)
+### Antigravity (App, CLI, and IDE)
 
-Google has replaced the consumer Gemini CLI with [Antigravity CLI](https://antigravity.google) (`agy`), which still runs on Gemini models. Install Compound Engineering directly from GitHub — no clone step required:
+Install Compound Engineering directly from GitHub with [Antigravity CLI](https://antigravity.google) (`agy`) — no clone step required:
 
 ```bash
 agy plugin install https://github.com/EveryInc/compound-engineering-plugin
 ```
 
-Verify with `agy plugin list`. The repository root is the plugin package (`plugin.json` plus `skills/`).
+Verify with `agy plugin list`. Antigravity reads `.antigravity-plugin/plugin.json` alongside root `skills/` and stages the plugin into `~/.gemini/config/plugins/compound-engineering/`, which automatically syncs across the Antigravity App, CLI, and IDE.
 
 For a local checkout or pinned release:
 
@@ -399,7 +413,7 @@ git clone https://github.com/EveryInc/compound-engineering-plugin
 agy plugin install ./compound-engineering-plugin
 ```
 
-The bundled `.agy/` directory remains a compatibility entry point (`agy plugin install ./compound-engineering-plugin/.agy`). `agy` also loads `GEMINI.md` workspace context from the checkout.
+The bundled `.agy/` directory remains a compatibility entry point (`agy plugin install ./compound-engineering-plugin/.agy`). For workspace-scoped installs in the Antigravity App or IDE, place the plugin directory under `.agents/plugins/`.
 
 See [`.agy/INSTALL.md`](.agy/INSTALL.md) for pinning, local development, uninstall, and legacy Gemini import.
 
@@ -439,11 +453,13 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, and [`docs/development.md`](
 
 | | |
 |---|---|
+| [every.to/compound-engineering](https://every.to/compound-engineering) | The docs site |
 | [Skill catalog](docs/guides/README.md) | A page per skill, and how they chain together |
 | [Configuration](docs/guides/configuration.md) | `.compound-engineering/config.yaml` options |
 | [Compound Packs](docs/guides/packs.md) | Declaring, authoring, and publishing prescriptive rule packs |
 | [Installing](#install) · [Upgrading](docs/install/upgrading.md) | Per-host install and refresh |
 | [Contributing](CONTRIBUTING.md) · [Development](docs/development.md) | Working on the plugin itself |
+| [compound.yaml](compound.yaml) | What work this repository welcomes from agents |
 | [Security](SECURITY.md) · [Privacy](PRIVACY.md) | Reporting and data handling |
 
 ## Contributing
@@ -454,8 +470,21 @@ A note on what to expect: Compound Engineering is opinionated by design. It's ma
 
 Open an issue or send a PR, and we'll fold in what moves the plugin in the right direction. We just want to be upfront that not everything will land.
 
+### Agents welcome
+
+**Bring your agent. Any agent.** This repo says what it is looking for before you spend a token.
+
+| We are looking for | Show us | Our promise |
+|---|---|---|
+| Bug fixes | Tests pass, and one that failed before, or a before and after skill eval when only prose changes | Team: a human looks, 3 days. Anyone: a human looks, 7 days |
+| Better docs | Tests pass | Team: a human looks, 3 days. Anyone: a human looks, 7 days |
+| Faster tests, CI and scripts | Tests pass, the number before and after | Team: a human looks, 3 days. Anyone: a human looks, 7 days |
+| Fresh dependencies | Tests pass | Team: a human looks, 3 days |
+
+Outside contributors also link an issue. Not on the list? Then ask in an issue first, and you know before you start. [Read the terms](compound.yaml)
+
 ## License
 
 [MIT](LICENSE)
 
-[![Every Frontier. Made by Every's Frontier team. Subscribe to Every](https://frontier.every.to/badge/strip.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_footer)
+[![Every Frontier. Made by Every's Frontier team. Subscribe to Every](https://frontier.every.to/badge/v2/strip.svg)](https://every.to/subscribe?utm_source=frontier&utm_medium=readme&utm_content=compound-engineering-plugin_footer)

@@ -30,9 +30,13 @@ Apply the discrimination test before asking anything. Would swapping one piece o
 
 When the user provides rich context up front (a paste, a brief, an existing draft), confirm understanding in one line and skip intake.
 
+**Greenfield runs.** Some topics on this path invent a thing that does not exist: a story, a venture, a physical product. When Phase 0.3 classified the run as greenfield, `references/greenfield-ideation.md` is already loaded and changes the steps below that say so.
+
 ## How to decompose
 
 Before generating, decompose the topic into 3-5 orthogonal **axes** that name *what aspects of the subject to think about*. Frames in "How to generate" determine *how to think* (the lens); axes determine *what to think on* (the parts of the subject to examine). Without explicit axes, the same topic interpreted six ways through six lenses still leaves most of the subject unexamined — lens diversity does not cover the subject on its own.
+
+On a greenfield run, skip this section. The Axes section of `references/greenfield-ideation.md` says why and what is recorded.
 
 This step is the facilitator's own analysis — no sub-agent, no additional research. The Phase 1 grounding supplies the substance.
 
@@ -60,6 +64,8 @@ Record the axes (or skip-reason) at the head of generation. Generation will dist
 ## How to generate
 
 Generate the full candidate list before critiquing any idea. Use the same six frames as software ideation, described in domain-agnostic language. Each frame is a **starting bias, not a constraint** — follow promising threads across frames. When dispatching frames as parallel sub-agents (Full depth), follow the model tiers in `references/grounding.md`: evidence-driven frames (pain, inversion, leverage) on the generation tier; ceiling frames (assumption-breaking, analogy, constraint-flipping) on the ceiling tier.
+
+**Greenfield runs.** The Frames and Per-idea contract sections of `references/greenfield-ideation.md` replace three of the frames below and the contract's summary and why-it-matters fields. Its Generation section replaces the depth rule for who generates: the facilitator writes every pass itself at every depth, in the order that section gives. Its Development pass runs after the merge below and before "How to converge".
 
 **Tactical scope applies here too.** This mode replaces the software frame dispatch, so it never loads `references/divergent-ideation.md` and would otherwise miss the Phase 0.5 scaling entirely — a request like "quick wins for this launch strategy" must not get the full treatment.
 
@@ -98,6 +104,8 @@ Aim for 5-8 ideas per frame — 3-4 when tactical scope is active. **An explicit
 
 Before the final cut, dispatch one fresh-context basis verifier (generation tier — see the model tiers in `references/grounding.md`) whose payload is only the grounding summary and the candidate list, prompted to refute: bases that don't support the claimed move, prior art that isn't real or relevantly analogous, reasoned arguments that don't hold. **When tactical scope is active, tell the verifier the meeting-test floor is waived** and have it judge basis only — it runs fresh with none of the generation history, so a waiver it is not told about does not reach it. In this mode verification runs against the user-supplied context and web research — no repo reads. Weigh its verdicts in the cut, overruling with stated reasons; if dispatch is unavailable, fall back to facilitator-only critique and note the degradation.
 
+On a greenfield run, the Filtering and ranking section of `references/greenfield-ideation.md` replaces the rubric in the next paragraph, changes how an unproven finding is used, and supplies what the verifier above must be told. That file's Deliverable section applies to the wrap-up.
+
 Apply adversarial critique. For each candidate, write a one-line reason if rejected. **Basis-integrity check:** reject any idea lacking an articulated basis, any idea whose stated basis does not actually support the claimed move (speculation dressed as ambition), and any idea that replaces the subject rather than operating on it. Score survivors using a consistent rubric weighing: groundedness in stated context, **basis strength** (`direct:` > `external:` > `reasoned:`; none excluded, but direct-evidence ideas score higher all else equal), expected value, novelty, pragmatism, leverage, implementation burden, overlap with stronger candidates, and **axis spread** (when axes were defined) — survivor sets that cover more of the topic's axes outscore sets that cluster on one axis, all else equal. Axis spread is a list-level concern, not a per-idea reject reason; apply it after per-idea filtering when choosing among comparable candidates.
 
 **An explicit survivor count in the prompt wins outright** — `top 3 names for a coffee shop` returns three, whatever the depth. Absent one, **target the count the selected depth promised** — 3-5 at Quick, 5-7 at Standard or Full — rather than a flat default, so a `quick wins` run that chose Quick is not quietly expanded back to the standard set. If too many survive, run a second stricter pass. If fewer survive than the depth's floor, report that honestly rather than lowering the bar.
@@ -106,8 +114,8 @@ Apply adversarial critique. For each candidate, write a one-line reason if rejec
 
 Wrap up with the same flow as `references/post-ideation-workflow.md` Phases 4–5 — the mechanics are identical in this mode:
 
-- **Auto-write the deliverable** (Phase 4.1). The full per-idea detail (title, description, axis, basis, rationale, downsides, confidence, complexity) and the rejection summary go in the **file** — persistence is automatic, not opt-in. Location: `<root>/ideation/` when it already exists, otherwise the run's CE temp area (`<scratch-root>/ce-ideate/<run-id>/`) — never the user's CWD. `OUTPUT_FORMAT` (`references/output-mode.md` Phase 0.0; default `html`) sets the extension.
-- **Present a concise summary** (Phase 4.2) — the ranked list (title · axis · confidence · complexity), counts, the path, and any zero-survivor axis. Do not reprint the full detail in the session; the rich file is what the user engages with. For HTML, best-effort open it in the browser (Phase 4.3).
+- **Auto-write the deliverable** (Phase 4.1). The full per-idea detail (title, description, axis, basis, rationale, downsides, complexity) and the rejection summary go in the **file** — persistence is automatic, not opt-in. Location: `<root>/ideation/` when it already exists, otherwise the run's CE temp area (`<scratch-root>/ce-ideate/<run-id>/`) — never the user's CWD. `OUTPUT_FORMAT` (`references/output-mode.md` Phase 0.0; default `html`) sets the extension.
+- **Present a concise summary** (Phase 4.2) — the ranked list (title · axis · complexity), counts, the path, and any zero-survivor axis. Do not reprint the full detail in the session; the rich file is what the user engages with. For HTML, best-effort open it in the browser (Phase 4.3).
 
 Then offer the Phase 5 next-steps menu through the host's blocking question tool, with the fallback SKILL.md Boundary 4 states. Up to four options:
 
