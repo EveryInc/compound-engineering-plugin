@@ -2477,7 +2477,7 @@ def cmd_adopt(a, repo):
         if not SHA.match(a.sha):
             return deny("sha-invalid")
         if not local_commits_own(repo, a.sha, tended(repo, a.sha, job_of(ledger(repo), a.job))):
-            return deny("author-not-trusted")
+            return deny("base-moved" if not repo.upstream and on_earlier_tip(repo, a.sha) else "author-not-trusted")
         job = job_of(ledger(repo), a.job)
         if repo.upstream and job and job["motion"] == "tend":
             why = upstream.message_reasons(sys.modules[__name__], repo.tip(), a.sha, None, tended(repo, a.sha, job))

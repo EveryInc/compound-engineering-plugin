@@ -1024,6 +1024,73 @@ describe("direct landing", () => {
     expect(d.go().json.landed).toBeUndefined()
   })
 
+  function movedBeforeAdoption(make: (w: World) => string) {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"]).json.job
+    w.git(w.repo, "checkout", "-q", "-b", "work", "origin/main")
+    const sha = make(w)
+    w.git(w.repo, "checkout", "-q", "main")
+    w.write("other.rb", "x\n")
+    w.commit("base", ["other.rb"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    const before = readFileSync(store(w), "utf8")
+    const result = w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha])
+    expect(readFileSync(store(w), "utf8")).toBe(before)
+    return { w, job, sha, before, result }
+  }
+
+  function ownCommit(w: World) {
+    w.write("app.rb", "two\n")
+    return w.commit("work", ["app.rb"])
+  }
+
+  function foreignCommit(w: World) {
+    w.write("app.rb", "two\n")
+    w.git(w.repo, "add", "-A", "--", "app.rb")
+    w.git(w.repo, "commit", "-q", "--author", "other <other@example.invalid>", "-m", "foreign")
+    return w.head()
+  }
+
+  test("initial adopt reports base-moved and accepts the work after rebase", () => {
+    const { w, job, sha, before, result } = movedBeforeAdoption(ownCommit)
+    expect(result).toEqual({ code: 1, json: { allowed: false, reasons: ["base-moved"] } })
+    expect(w.run(["test", "--token", w.token, "--sha", sha]).json.reasons).toEqual(["author-not-trusted"])
+    expect(readFileSync(store(w), "utf8")).toBe(before)
+    w.git(w.repo, "checkout", "-q", "work")
+    w.git(w.repo, "rebase", "-q", "origin/main")
+    const rebased = w.head()
+    w.git(w.repo, "checkout", "-q", "main")
+    expect(w.run(["adopt", "--token", w.token, "--job", job, "--sha", rebased])).toMatchObject({
+      code: 0,
+      json: { job, sha: rebased },
+    })
+  })
+
+  test.each<[string, (w: World) => string]>([
+    ["a foreign commit", foreignCommit],
+    ["an own commit stacked on a foreign commit", (w) => {
+      foreignCommit(w)
+      w.write("app.rb", "three\n")
+      return w.commit("own on foreign", ["app.rb"])
+    }],
+    ["a published commit", (w) => {
+      const sha = ownCommit(w)
+      w.w.published = [sha]
+      w.save()
+      return sha
+    }],
+    ["an own commit when GitHub cannot answer", (w) => {
+      w.w.commit_error = "HTTP 500"
+      w.save()
+      return ownCommit(w)
+    }],
+    ["the earlier tip itself", (w) => w.head()],
+    ["an unknown commit hash", () => "a".repeat(40)],
+  ])("initial adopt after main moves still refuses %s as author-not-trusted", (_name, make) => {
+    const { result } = movedBeforeAdoption(make)
+    expect(result).toEqual({ code: 1, json: { allowed: false, reasons: ["author-not-trusted"] } })
+  })
+
   test("a repository that lands directly merges no PR", () => {
     const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n")
     w.ready()
