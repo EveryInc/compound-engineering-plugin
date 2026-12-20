@@ -1887,11 +1887,12 @@ def not_the_maintainer(repo, policy):
     return "fork" if facts.get("fork") and "config.local.yaml" not in policy["source"] else None
 
 
-def one_answer_blocks(repo, rows):
+def one_answer_blocks(repo, policy, rows):
     """The parked repair of the default branch that every landing waits for, once a run has come back with nothing because of it.
 
     One run a day still looks, and so does one after the tip moved, the owner answered, or anything landed.
     """
+    local = policy["autonomous_landing"] == "direct" and policy["autonomous_ci"] == "ignored"
     for item, p in parked(rows).items():
         if p.get("needs") not in ("authority", "access") or p.get("tip") != repo.tip():
             continue
@@ -1903,7 +1904,7 @@ def one_answer_blocks(repo, rows):
         since = rows[at:]
         runs = [r for r in since if r["event"] == "run"]
         if runs and parse_iso(runs[-1]["at"]) > now() - timedelta(days=1) and not any(r["event"] in ("land", "close", "answer", "rejected", "adopt") for r in since) \
-                and (checks_at(repo, repo.tip())[0] not in ("green", "not-run") or fails_here(repo, rows)):
+                and (not local and checks_at(repo, repo.tip())[0] not in ("green", "not-run") or fails_here(repo, rows)):
             return p
     return None
 
@@ -1932,7 +1933,7 @@ def cmd_begin(a, repo):
         token = secrets.token_hex(TOKEN_HEX // 2)
         settle(repo, ledger(repo))
         rows = ledger(repo)
-        held = None if a.anyway or repo.upstream else one_answer_blocks(repo, rows)
+        held = None if a.anyway or repo.upstream else one_answer_blocks(repo, policy, rows)
         if held:
             first = not any(r["event"] == "blocked" and r["item"] == held["item"] and r["parked_at"] == held["at"] for r in rows)
             if first:
