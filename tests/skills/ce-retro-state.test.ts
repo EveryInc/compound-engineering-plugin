@@ -359,6 +359,62 @@ describe("retro-state ledger", () => {
     expect(existsSync(path.join(main, ".context"))).toBe(false)
   })
 
+  function windowsDiscoveryShell({ root, env }: ReturnType<typeof sandbox>, pathDirs: string[]) {
+    const main = repo(env, root)
+    const probe = [
+      "import importlib.util, json, shutil, subprocess, sys",
+      `spec = importlib.util.spec_from_file_location("rs", ${JSON.stringify(SCRIPT)})`,
+      "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+      "m.IS_WINDOWS = True",
+      "git, real = shutil.which('git'), subprocess.run",
+      "def run(argv, **kw):",
+      "    if argv[0] == 'git': return real([git, *argv[1:]], **kw)",
+      "    print(json.dumps({'shell': argv[0]})); sys.exit(0)",
+      "subprocess.run = run",
+      "m.os.environ['PATH'] = sys.argv[2]",
+      "sys.argv = ['retro-state.py', 'sessions', '--days', '7', '--out', sys.argv[1]]",
+      "m.main()",
+    ].join("\n")
+    const out = mkdtempSync(path.join(root, "run-"))
+    const winEnv = {
+      ...env,
+      SystemRoot: path.join(root, "Windows"),
+      ProgramW6432: "",
+      ProgramFiles: path.join(root, "no-program-files"),
+      "ProgramFiles(x86)": "",
+      LOCALAPPDATA: "",
+      CE_PEER_BASH: "",
+      CLAUDE_CODE_GIT_BASH_PATH: "",
+    }
+    const r = spawnSync("python3", ["-c", probe, out, pathDirs.join(path.delimiter)], { cwd: main, env: winEnv, encoding: "utf8" })
+    return { code: r.status, json: JSON.parse(r.stdout) }
+  }
+
+  function fakeBash(dir: string) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, "bash.exe"), "")
+    return path.join(dir, "bash.exe")
+  }
+
+  test.skipIf(process.platform === "win32")("on Windows, discovery runs Git Bash even when System32's WSL bash comes first on PATH", () => {
+    const box = sandbox()
+    const system32 = path.join(box.root, "Windows", "System32")
+    fakeBash(system32)
+    const gitBash = fakeBash(path.join(box.root, "Git", "bin"))
+    const r = windowsDiscoveryShell(box, [system32, path.dirname(gitBash)])
+    expect(r.code).toBe(0)
+    expect(r.json.shell).toBe(gitBash)
+  })
+
+  test.skipIf(process.platform === "win32")("on Windows, discovery refuses to fall back to System32's WSL bash", () => {
+    const box = sandbox()
+    const system32 = path.join(box.root, "Windows", "System32")
+    fakeBash(system32)
+    const r = windowsDiscoveryShell(box, [system32])
+    expect(r.code).toBe(EXIT_INVALID)
+    expect(r.json.reason).toContain("Git Bash")
+  })
+
   test("sessions and extract fold subagents under their parent and extract them together", () => {
     const { root, env } = sandbox()
     const main = repo(env, root)
