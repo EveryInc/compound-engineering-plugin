@@ -416,12 +416,20 @@ for (let i = 0; i < 25; i++) {
     }
   }, 90_000)
 
-  test("a load error the report omits points at bun's output", () => {
+  test("a load error ends the output naming the broken file or pointing at bun's output", () => {
     const dir = fixture(`import { test } from "bun:test"\ntest("ok", () => {})\n`)
     writeFileSync(path.join(dir, "broken.test.ts"), `import "./no-such-module"\n`)
     const r = runRunner(dir, ["./fixture.test.ts", "./broken.test.ts"])
     expect(r.status).not.toBe(0)
-    expect(lastLine(r.stderr)).toContain("lists no failing test")
+    // Bun 1.5 writes a load error to the junit report as an "(unhandled error)" case, so the recap names it;
+    // earlier bun leaves it out of the report, and the runner points at bun's output instead.
+    if (r.stderr.includes(RECAP)) {
+      const recap = recapOf(r.stderr)
+      expect(recap).toContain("broken.test.ts > (unhandled error)")
+      expect(recap).toContain("no-such-module")
+    } else {
+      expect(lastLine(r.stderr)).toContain("lists no failing test")
+    }
   }, 90_000)
 
   test("a filter that matches no files says no report was written", () => {
