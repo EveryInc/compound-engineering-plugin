@@ -947,11 +947,15 @@ def machine_busy():
         return False
 
 
+def require_token(token):
+    if not token:
+        raise Failure("token-missing: pass --token with the token `begin` returned")
+
+
 def require_lease(repo, token):
     """Inside locked(): the caller still holds the run, and its lease is renewed."""
     state = read_state(repo)
-    if not token:
-        raise Failure("token-missing: pass --token with the token `begin` returned")
+    require_token(token)
     if state.get("token") != token:
         raise Failure("lease-lost: another run holds or took over the lease")
     if parse_iso(state["at"]) + LEASE_TTL < now():
@@ -3612,6 +3616,7 @@ def cmd_flags(a, repo):
         if not (a.why or "").strip():
             return deny("why-missing")
     else:
+        require_token(a.token)
         d = upstream.stdin_json(sys.modules[__name__])
         flags = (d or {}).get("flags")
 
