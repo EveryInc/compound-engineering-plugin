@@ -622,11 +622,37 @@ describe("what running it taught", () => {
 
   test("what was looked at on this tip is remembered until it moves", () => {
     const w = new World().begin()
-    w.run(["looked", "--token", w.token, "--motion", "climb", "--what", "all of app"])
+    const tip = w.run(["observe"]).json.tip
+    expect(w.run(["looked", "--token", w.token, "--tip", tip, "--motion", "climb", "--what", "all of app"]).json)
+      .toEqual({ looked: "climb", tip })
     expect(w.run(["observe"]).json.looked.climb.what).toBe("all of app")
     w.write("app.rb", "new\n")
     w.commit("moved", ["app.rb"])
     w.git(w.repo, "push", "-q", "origin", "main")
+    expect(w.run(["observe"]).json.looked).toEqual({})
+  })
+
+  test("a survey cannot mark a newer tip as looked at", () => {
+    const w = new World().begin()
+    const tip = w.run(["observe"]).json.tip
+    w.write("app.rb", "new\n")
+    w.commit("moved during the survey", ["app.rb"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    const ledger = path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+    const before = readFileSync(ledger, "utf8")
+    const result = w.run(["looked", "--token", w.token, "--tip", tip, "--motion", "main-red", "--what", "checked CI"])
+    expect(result.json.reasons).toEqual(["base-moved"])
+    expect(readFileSync(ledger, "utf8")).toBe(before)
+    expect(w.run(["observe"]).json.looked).toEqual({})
+  })
+
+  test("looked cannot silently default to the current tip", () => {
+    const w = new World().begin()
+    const result = spawnSync("python3", [SCRIPT, "looked", "--token", w.token, "--motion", "stack", "--what", "lockfiles"], {
+      cwd: w.repo, env: w.env, encoding: "utf8",
+    })
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("--tip")
     expect(w.run(["observe"]).json.looked).toEqual({})
   })
 

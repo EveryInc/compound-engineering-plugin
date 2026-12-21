@@ -2406,8 +2406,10 @@ def cmd_looked(a, repo):
     """This motion was looked at on this tip and held nothing to do, so the next run need not read it all again."""
     with locked(repo):
         require_lease(repo, a.token)
-        append(repo, "looked", motion=a.motion, tip=repo.tip(), what=a.what)
-    return emit({"looked": a.motion, "tip": repo.tip()})
+        if a.tip != repo.tip():
+            return deny("base-moved")
+        append(repo, "looked", motion=a.motion, tip=a.tip, what=a.what)
+    return emit({"looked": a.motion, "tip": a.tip})
 
 
 def looked_at(repo, rows):
@@ -3693,6 +3695,7 @@ def main():
     p.add_argument("--wait", type=int, default=0, help="seconds to wait for a place, up to two hours; any other denial answers at once")
     p.add_argument("--gap", help="the open gap this job takes, where its kind fits a map (references/map.md)")
     p = add("looked", cmd_looked)
+    p.add_argument("--tip", required=True, help="the full tip from observe that was inspected")
     p.add_argument("--motion", required=True, choices=MOTIONS)
     p.add_argument("--what", required=True, help="what was read")
     p = add("adopt", cmd_adopt)
