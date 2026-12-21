@@ -37,6 +37,8 @@ function copyFixture(src: string, dest: string, omit: string[] = []) {
   const omitted = omit.map((rel) => path.resolve(src, rel))
   fs.cpSync(src, dest, {
     recursive: true,
+    // Keep a relative link relative, so it still points inside the cell workspace.
+    verbatimSymlinks: true,
     filter: (p) => {
       const abs = path.resolve(p)
       return !omitted.some((o) => abs === o || abs.startsWith(o + path.sep))
