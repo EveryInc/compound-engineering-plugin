@@ -511,6 +511,22 @@ describe("config-refresh of config.local.yaml", () => {
     expect(run(root, ["status", "--local-repo", primary]).json.local.state).not.toBe("legacy")
   })
 
+  test("tracked migration status sees a target already set in --local-repo", () => {
+    const copy = path.join(scratch, `skill-${counter++}`)
+    cpSync(skillDir, copy, { recursive: true })
+    writeFileSync(
+      path.join(copy, "references", "retired-config-keys.yaml"),
+      'old_peer:\n  kind: migrate\n  target: cross_model_peer\n  reason: "Renamed to cross_model_peer."\n',
+    )
+    const copyScript = path.join(copy, "scripts", "config-refresh.py")
+    const root = makeRepo({ tracked: "old_peer: grok\n" })
+    const primary = makeRepo({ local: "cross_model_peer: codex\n" })
+    expect(run(root, ["status"], copyScript).json.tracked.keys.retired[0].target_winning).toBeNull()
+    expect(run(root, ["status", "--local-repo", primary], copyScript).json.tracked.keys.retired[0].target_winning).toBe(
+      "config.local.yaml",
+    )
+  })
+
   test("a legacy full-template copy is cut down to its settings and team comments", () => {
     const peer = "# cross_model_peer: codex          # codex | claude | grok | cursor | composer"
     const local = `${withPeer(legacyLocal, peer)}\nplan_use_fable: true\nwork_delegate: codex\n`

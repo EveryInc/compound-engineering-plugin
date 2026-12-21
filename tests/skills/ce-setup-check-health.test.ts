@@ -56,7 +56,7 @@ async function runCheckHealth(
 }
 
 async function initGitRepo(root: string): Promise<void> {
-  await Bun.$`git init`.cwd(root).quiet()
+  await Bun.$`git init -q -b main`.cwd(root).env(isolatedGitEnv).quiet()
 }
 
 async function initConfiguredRepo(root: string, localConfig: string): Promise<void> {
@@ -73,12 +73,19 @@ describe("ce-setup check-health", () => {
     const linkedParent = await mkdtemp(path.join(os.tmpdir(), "ce-health-linked-"))
     try {
       await initConfiguredRepo(primary, "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: claude\n")
-      await Bun.$`git add -A`.cwd(primary).quiet()
-      await Bun.$`git -c user.email=test@example.test -c user.name=test -c commit.gpgsign=false commit -qm seed`.cwd(primary).quiet()
+      await Bun.$`git add -A`.cwd(primary).env(isolatedGitEnv).quiet()
+      await Bun.$`git -c user.email=test@example.test -c user.name=test -c commit.gpgsign=false commit -qm seed`
+        .cwd(primary)
+        .env(isolatedGitEnv)
+        .quiet()
       const linked = path.join(linkedParent, "wt")
-      await Bun.$`git worktree add -q ${linked}`.cwd(primary).quiet()
+      await Bun.$`git worktree add -q --detach ${linked}`.cwd(primary).env(isolatedGitEnv).quiet()
 
-      const result = await runCheckHealth(linked, process.env.PATH ?? "")
+      const result = await runCheckHealth(linked, process.env.PATH ?? "", {
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+      })
+      expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain(".compound-engineering/config.local.yaml inherited from the primary worktree")
       expect(result.stdout).toContain("Inherited local config is gitignored")
       // The engine preference came from the inherited file; this checkout has none.
