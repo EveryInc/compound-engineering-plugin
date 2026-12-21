@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
@@ -37,6 +37,16 @@ function posixShell(): string {
 }
 
 const SHELL = posixShell()
+
+/** The disposable root in the form Git Bash itself uses (`/c/Users/...` on Windows), so a preamble
+ *  that echoes its root unconverted hands Node a path it cannot open, as the Read and Write tools
+ *  could not (#2180). Elsewhere the native path is already the shell's form. */
+function shellForm(nativePath: string): string {
+  if (process.platform !== "win32") return nativePath
+  const r = spawnSync(SHELL, ["-c", 'cygpath -u "$1"', "sh", nativePath], { encoding: "utf8" })
+  expect(r.status, r.stderr).toBe(0)
+  return r.stdout.trim()
+}
 
 // One shell spawn per shipped block (16 and growing). That is ~2s alone but well past bun's
 // 5s default once `bun run test --parallel` has every worker competing for process creation,
@@ -114,7 +124,7 @@ describe("scratch-root preamble executes on this host", () => {
         // Redirect the real root into a disposable one; everything else runs verbatim.
         const rooted = redirect(script, index)
         const r = spawnSync(SHELL, ["-c", `CE_ROOT="$1"\n${rooted}\nprintf %s "$SCRATCH_ROOT"`,
-          "sh", parent], { encoding: "utf8" })
+          "sh", shellForm(parent)], { encoding: "utf8" })
         if (r.status !== 0 || !r.stdout || !existsSync(r.stdout)) {
           failures.push(`${file} [${index}] status=${r.status} stderr=${(r.stderr || "").trim()}`)
         }
@@ -156,10 +166,10 @@ describe("scratch-root preamble executes on this host", () => {
         // Occupy the primary path with a regular file: mkdir cannot create it, on every host.
         writeFileSync(path.join(parent, String(index)), "")
         const r = spawnSync(SHELL, ["-c", `CE_ROOT="$1"\n${redirect(script, index)}\nprintf %s "$SCRATCH_ROOT"`,
-          "sh", parent], { encoding: "utf8" })
+          "sh", shellForm(parent)], { encoding: "utf8" })
         const expected = path.join(parent, `${index}-fallback`)
-        // Git Bash prints the redirected `$CE_ROOT/<n>-fallback` with a forward slash on Windows;
-        // compare resolved paths so a separator difference does not read as a wrong root.
+        // `cygpath -m` prints `C:/...` with forward slashes on Windows; compare resolved paths so a
+        // separator difference does not read as a wrong root.
         if (r.status !== 0 || !r.stdout || path.resolve(r.stdout) !== path.resolve(expected) || !existsSync(expected)) {
           failures.push(`${file} [${index}] status=${r.status} root=${r.stdout} stderr=${(r.stderr || "").trim()}`)
         }
@@ -170,6 +180,37 @@ describe("scratch-root preamble executes on this host", () => {
       rmSync(parent, { recursive: true, force: true })
     }
   })
+
+  // On Git Bash, `/tmp` is a mount of the Windows Temp folder. A root echoed in that form opens in
+  // Bash but resolves to `<current drive>:\\tmp` in the native Read and Write tools and in
+  // subagents (#2180). Every host stands in for the mount with a symlinked alias and a `cygpath`
+  // stub that maps it back; the win32 run above uses the real `cygpath`.
+  test.skipIf(process.platform === "win32")(
+    "every shipped preamble hands out the native form of its root when cygpath exists",
+    () => {
+      const blocks = preambles()
+      const parent = mkdtempSync(path.join(tmpdir(), "ce-preamble-native-"))
+      try {
+        const native = path.join(parent, "native")
+        const mounted = path.join(parent, "mounted")
+        mkdirSync(native)
+        symlinkSync(native, mounted)
+        const stub = 'cygpath() { [ "$1" = -m ] || return 1; printf %s "$CE_NATIVE${2#"$CE_ROOT"}"; }'
+        const failures: string[] = []
+        blocks.forEach(({ file, script }, index) => {
+          const r = spawnSync(SHELL, ["-c", `CE_ROOT="$1"; CE_NATIVE="$2"\n${stub}\n${redirect(script, index)}\nprintf %s "$SCRATCH_ROOT"`,
+            "sh", mounted, native], { encoding: "utf8" })
+          if (r.status !== 0 || r.stdout !== path.join(native, String(index))) {
+            failures.push(`${file} [${index}] status=${r.status} root=${r.stdout} stderr=${(r.stderr || "").trim()}`)
+          }
+        })
+        expect(failures).toEqual([])
+      } finally {
+        spawnSync("chmod", ["-R", "u+rwx", parent])
+        rmSync(parent, { recursive: true, force: true })
+      }
+    },
+  )
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "an existing but unwritable /tmp root also falls back",
