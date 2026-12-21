@@ -8,7 +8,7 @@ When the bundled `scripts/check-health` is unavailable, perform these checks by 
 2. If inside a git repo, resolve the repo root with `git rev-parse --show-toplevel`.
 3. Check for obsolete `compound-engineering.local.md` at the repo root.
 4. Check whether `.compound-engineering/config.yaml` exists.
-5. Check whether `.compound-engineering/config.local.yaml` exists and, if it does, whether `git check-ignore -q .compound-engineering/config.local.yaml` succeeds.
+5. Resolve the effective local override: `<repo-root>/.compound-engineering/config.local.yaml`, or — when this checkout is a linked worktree with none and the first `git worktree list --porcelain` entry is a checkout itself — that primary worktree's copy (report its path as inherited). When either exists, check whether `git -C "<owning-worktree>" check-ignore -q .compound-engineering/config.local.yaml` succeeds in the worktree that owns it.
 6. Compare `.compound-engineering/config.example.yaml` with `references/config-template.yaml` when the template is readable; otherwise report that the example refresh must be done manually.
 7. Report a legacy Compound Codex tool map when `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` contains a standalone `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` line followed by a standalone `<!-- END COMPOUND CODEX TOOL MAP -->` line.
 8. Report the `node` row as available for cross-model peers when `node -p 'process.versions.node'` is 22.13 or newer and `command -v npx` succeeds; otherwise name which of the two is missing or too old.
