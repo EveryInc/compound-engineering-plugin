@@ -359,8 +359,6 @@ describe("retro-state ledger", () => {
     expect(existsSync(path.join(main, ".context"))).toBe(false)
   })
 
-  // Runs `sessions` as native Windows would and prints the shell discovery was launched with.
-  // It fakes SystemRoot and ProgramFiles, so it runs on POSIX hosts only.
   function windowsDiscoveryShell({ root, env }: ReturnType<typeof sandbox>, pathDirs: string[]) {
     const main = repo(env, root)
     const probe = [

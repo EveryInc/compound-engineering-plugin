@@ -431,19 +431,25 @@ METADATA_CHUNK = 400
 IS_WINDOWS = os.name == "nt"
 
 
-def windows_bash(env=os.environ, pathmod=os.path):
-    # Bare "bash" on Windows often finds System32's WSL launcher, which cannot see the host's
-    # session stores. Take an explicit setting, then Git for Windows, then any other bash on PATH.
-    wsl = {pathmod.normcase(pathmod.join(env.get("SystemRoot") or r"C:\Windows", d)) for d in ("System32", "Sysnative")}
-    found = [env.get(k, "").strip() for k in ("CE_PEER_BASH", "CLAUDE_CODE_GIT_BASH_PATH")]
+def windows_bash():
+    # Windows searches System32 before PATH, so a bare "bash" runs the WSL launcher, which
+    # cannot see the host's session stores. Take an explicit setting, then a standard Git for
+    # Windows install, then any other bash on PATH, and never System32's.
+    env = os.environ
+    system_root = env.get("SystemRoot") or r"C:\Windows"
+    wsl_dirs = {os.path.normcase(os.path.join(system_root, d)) for d in ("System32", "Sysnative")}
+    candidates = [env.get(key, "").strip() for key in ("CE_PEER_BASH", "CLAUDE_CODE_GIT_BASH_PATH")]
     local = env.get("LOCALAPPDATA")
-    for base in (env.get("ProgramW6432"), env.get("ProgramFiles") or r"C:\Program Files", env.get("ProgramFiles(x86)"), local and pathmod.join(local, "Programs")):
-        if base:
-            found += [pathmod.join(base, "Git", "bin", "bash.exe"), pathmod.join(base, "Git", "usr", "bin", "bash.exe")]
-    found += [pathmod.join(d, n) for d in env.get("PATH", "").split(pathmod.pathsep) if d for n in ("bash.exe", "bash")]
-    for path in found:
-        if path and pathmod.isfile(path) and pathmod.normcase(pathmod.dirname(pathmod.abspath(path))) not in wsl:
-            return pathmod.abspath(path)
+    git_roots = (env.get("ProgramW6432"), env.get("ProgramFiles") or r"C:\Program Files",
+                 env.get("ProgramFiles(x86)") or r"C:\Program Files (x86)", local and os.path.join(local, "Programs"))
+    for root in filter(None, git_roots):
+        candidates += [os.path.join(root, "Git", "bin", "bash.exe"), os.path.join(root, "Git", "usr", "bin", "bash.exe")]
+    for directory in filter(None, env.get("PATH", "").split(os.pathsep)):
+        candidates += [os.path.join(directory, "bash.exe"), os.path.join(directory, "bash")]
+    for path in filter(None, candidates):
+        path = os.path.abspath(path)
+        if os.path.isfile(path) and os.path.normcase(os.path.dirname(path)) not in wsl_dirs:
+            return path
     raise Failure(EXIT_INVALID, "invalid-input",
                   "session discovery needs Git Bash on Windows and System32's bash (WSL) is not used; "
                   "install Git for Windows or set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe")
