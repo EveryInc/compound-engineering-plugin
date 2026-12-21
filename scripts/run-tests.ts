@@ -66,7 +66,7 @@ const RECAP_MESSAGE_LINES = 4
 function failureRecap(cases: JunitCase[]): string {
   const failed = cases.filter((c) => c.failure)
   if (failed.length === 0) {
-    return "\nThe junit report lists no failing test; the failure (a load error or an error between tests) is in bun's output above."
+    return "\nThe junit report lists no failing test; bun still failed the pass (for example, a test set process.exitCode, or an older bun left out a load error). See bun's output above."
   }
   const entries = failed.map((c) => {
     const lines = (c.message || c.failure || "").split("\n").filter((line) => line.trim()).slice(0, RECAP_MESSAGE_LINES)
