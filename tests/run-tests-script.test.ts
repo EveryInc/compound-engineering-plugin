@@ -432,6 +432,14 @@ for (let i = 0; i < 25; i++) {
     }
   }, 90_000)
 
+  test("a failing exit with no failing test in the report points at bun's output", () => {
+    const dir = fixture(`import { test } from "bun:test"\ntest("sets the exit code", () => { process.exitCode = 1 })\n`)
+    const r = runRunner(dir)
+    expect(r.status).not.toBe(0)
+    expect(r.stderr).not.toContain(RECAP)
+    expect(lastLine(r.stderr)).toContain("lists no failing test")
+  }, 90_000)
+
   test("a filter that matches no files says no report was written", () => {
     const r = runRunner(fixture(""), ["no-such-test-file-xyz"])
     expect(r.status).not.toBe(0)
