@@ -307,7 +307,7 @@ describe("the reader", () => {
       "sys.stdin = None",
       "sys.exit(autonomous.main())",
     ].join("\n")
-    const r = spawnSync("python3", ["-c", probe, path.dirname(SCRIPT), "flags", ...args], {
+    const r = spawnSync("python3", ["-B", "-c", probe, path.dirname(SCRIPT), "flags", ...args], {
       cwd: w.repo, env: w.env, encoding: "utf8",
     })
     expect(r.status).toBe(3)
