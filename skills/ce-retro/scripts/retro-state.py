@@ -428,6 +428,25 @@ HOST_APPS = (
 )
 # Keeps each extract-metadata.py call well under the OS argument-length limit.
 METADATA_CHUNK = 400
+IS_WINDOWS = os.name == "nt"
+
+
+def windows_bash(env=os.environ, pathmod=os.path):
+    # Bare "bash" on Windows often finds System32's WSL launcher, which cannot see the host's
+    # session stores. Take an explicit setting, then Git for Windows, then any other bash on PATH.
+    wsl = {pathmod.normcase(pathmod.join(env.get("SystemRoot") or r"C:\Windows", d)) for d in ("System32", "Sysnative")}
+    found = [env.get(k, "").strip() for k in ("CE_PEER_BASH", "CLAUDE_CODE_GIT_BASH_PATH")]
+    local = env.get("LOCALAPPDATA")
+    for base in (env.get("ProgramW6432"), env.get("ProgramFiles") or r"C:\Program Files", env.get("ProgramFiles(x86)"), local and pathmod.join(local, "Programs")):
+        if base:
+            found += [pathmod.join(base, "Git", "bin", "bash.exe"), pathmod.join(base, "Git", "usr", "bin", "bash.exe")]
+    found += [pathmod.join(d, n) for d in env.get("PATH", "").split(pathmod.pathsep) if d for n in ("bash.exe", "bash")]
+    for path in found:
+        if path and pathmod.isfile(path) and pathmod.normcase(pathmod.dirname(pathmod.abspath(path))) not in wsl:
+            return pathmod.abspath(path)
+    raise Failure(EXIT_INVALID, "invalid-input",
+                  "session discovery needs Git Bash on Windows and System32's bash (WSL) is not used; "
+                  "install Git for Windows or set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe")
 
 
 def run_dir(path):
@@ -518,7 +537,7 @@ def cmd_sessions(args):
     cutoff = time.time() - args.days * 86400
     active = {("antigravity", s) for s in antigravity
               if any(modified_since(os.path.join(s, "conversation_summaries.db" + end), cutoff) for end in ("", "-wal"))}
-    discover = ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
+    discover = [windows_bash() if IS_WINDOWS else "bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
     files, seen, warnings = [], set(), []
     for harness, store in [(None, None), *stores]:
         # An inherited session-dir override would win over the home passed here; empty counts as unset.
