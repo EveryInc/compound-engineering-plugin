@@ -26,6 +26,19 @@ type RunResult = {
   stderr: string
 }
 
+function hermeticEnv(overrides: Record<string, string> = {}): Record<string, string> {
+  // Allowlist child env so inherited GIT_DIR/GIT_WORK_TREE, contributor Git
+  // defaults, harness vars, and proxies cannot leak into fixture repos or check-health.
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "/usr/bin:/bin",
+    LANG: process.env.LANG ?? "C.UTF-8",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_SYSTEM: "/dev/null",
+  }
+  if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR
+  return { ...env, ...overrides }
+}
+
 async function runCheckHealth(
   cwd: string,
   pathValue: string,
@@ -34,14 +47,13 @@ async function runCheckHealth(
 ): Promise<RunResult> {
   const proc = Bun.spawn(["bash", checkHealthScript, ...args], {
     cwd,
-    env: {
-      ...process.env,
+    env: hermeticEnv({
       HOME: cwd,
       PATH: pathValue,
       // A host CODEX_HOME would otherwise decide what the tool-map scan reads.
       CODEX_HOME: path.join(cwd, ".codex"),
       ...extraEnv,
-    },
+    }),
     stderr: "pipe",
     stdout: "pipe",
   })
@@ -56,7 +68,7 @@ async function runCheckHealth(
 }
 
 async function initGitRepo(root: string): Promise<void> {
-  await Bun.$`git init -q -b main`.cwd(root).env(isolatedGitEnv).quiet()
+  await Bun.$`git init -q -b main`.cwd(root).env(hermeticEnv({ HOME: root })).quiet()
 }
 
 async function initConfiguredRepo(root: string, localConfig: string): Promise<void> {
@@ -72,19 +84,17 @@ describe("ce-setup check-health", () => {
     const primary = await mkdtemp(path.join(os.tmpdir(), "ce-health-primary-"))
     const linkedParent = await mkdtemp(path.join(os.tmpdir(), "ce-health-linked-"))
     try {
+      const gitEnv = hermeticEnv({ HOME: primary })
       await initConfiguredRepo(primary, "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: claude\n")
-      await Bun.$`git add -A`.cwd(primary).env(isolatedGitEnv).quiet()
+      await Bun.$`git add -A`.cwd(primary).env(gitEnv).quiet()
       await Bun.$`git -c user.email=test@example.test -c user.name=test -c commit.gpgsign=false commit -qm seed`
         .cwd(primary)
-        .env(isolatedGitEnv)
+        .env(gitEnv)
         .quiet()
       const linked = path.join(linkedParent, "wt")
-      await Bun.$`git worktree add -q --detach ${linked}`.cwd(primary).env(isolatedGitEnv).quiet()
+      await Bun.$`git worktree add -q --detach ${linked}`.cwd(primary).env(gitEnv).quiet()
 
-      const result = await runCheckHealth(linked, process.env.PATH ?? "", {
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_SYSTEM: "/dev/null",
-      })
+      const result = await runCheckHealth(linked, process.env.PATH ?? "")
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain(".compound-engineering/config.local.yaml inherited from the primary worktree")
       expect(result.stdout).toContain("Inherited local config is gitignored")
