@@ -10,8 +10,8 @@ import {
 describe("resolveClaudeFamilyAlias", () => {
   test("resolves bare aliases to full Claude model names", () => {
     expect(resolveClaudeFamilyAlias("haiku")).toBe("claude-haiku-4-5")
-    expect(resolveClaudeFamilyAlias("sonnet")).toBe("claude-sonnet-5-5")
-    expect(resolveClaudeFamilyAlias("opus")).toBe("claude-opus-5-5")
+    expect(resolveClaudeFamilyAlias("sonnet")).toBe("claude-sonnet-5-6")
+    expect(resolveClaudeFamilyAlias("opus")).toBe("claude-opus-5-6")
   })
 
   test("passes through non-alias model names unchanged", () => {
@@ -65,9 +65,9 @@ describe("addProviderPrefix", () => {
 
 describe("normalizeModelWithProvider", () => {
   test("resolves bare aliases and adds provider prefix", () => {
-    expect(normalizeModelWithProvider("sonnet")).toBe("anthropic/claude-sonnet-5-5")
+    expect(normalizeModelWithProvider("sonnet")).toBe("anthropic/claude-sonnet-5-6")
     expect(normalizeModelWithProvider("haiku")).toBe("anthropic/claude-haiku-4-5")
-    expect(normalizeModelWithProvider("opus")).toBe("anthropic/claude-opus-5-5")
+    expect(normalizeModelWithProvider("opus")).toBe("anthropic/claude-opus-5-6")
   })
 
   test("adds provider prefix to full Claude model names", () => {
@@ -87,6 +87,9 @@ describe("rejectsSamplingParams", () => {
     expect(rejectsSamplingParams("claude-sonnet-5")).toBe(true)
     expect(rejectsSamplingParams("claude-sonnet-5-5")).toBe(true)
     expect(rejectsSamplingParams("claude-opus-5-5")).toBe(true)
+    expect(rejectsSamplingParams("claude-sonnet-5-6")).toBe(true)
+    expect(rejectsSamplingParams("claude-opus-5-6")).toBe(true)
+    expect(rejectsSamplingParams("claude-haiku-5-5")).toBe(true)
     expect(rejectsSamplingParams("claude-opus-4-8")).toBe(true)
     expect(rejectsSamplingParams("claude-opus-5")).toBe(true)
     expect(rejectsSamplingParams("claude-opus-4-7")).toBe(true)

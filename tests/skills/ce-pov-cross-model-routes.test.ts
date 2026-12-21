@@ -269,7 +269,7 @@ describe("ce-pov cross-model route safety", () => {
 
   test.each([
     ["codex", "--model gpt-6.1-sol codex exec", ["--config-option mode=read-only", "--config-option reasoning_effort=high"]],
-    ["claude", "--model claude-opus-5-5 claude exec", ["--config-option mode=default", "--config-option effort=high", "--allowed-tools Read,Glob,Grep,WebSearch,WebFetch --max-turns 15"]],
+    ["claude", "--model claude-opus-5-6 claude exec", ["--config-option mode=default", "--config-option effort=high", "--allowed-tools Read,Glob,Grep,WebSearch,WebFetch --max-turns 15"]],
     ["grok-cli", "--model grok-4.7 grok-build exec", ["--config-option reasoning_effort=xhigh"]],
     ["grok-cursor", "--model grok-4.7[context=256k,reasoning_effort=high,fast=true] cursor exec", ["--config-option mode=ask"]],
     ["cursor", "--non-interactive-permissions deny cursor exec", ["--config-option mode=ask"]],
@@ -354,8 +354,8 @@ describe("ce-pov output gate and receipts", () => {
     ["grok-cli", "codex", { modelId: "grok-4.7" }, "grok-4.7", false],
     ["claude", "codex", { quota: { model_usage: [
       { model: "claude-haiku-4-5", token_count: { totalTokens: 5000 } },
-      { model: "claude-opus-5-5-20260801", token_count: { totalTokens: 100 } },
-    ] } }, "claude-opus-5-5-20260801", false],
+      { model: "claude-opus-5-6-20261201", token_count: { totalTokens: 100 } },
+    ] } }, "claude-opus-5-6-20261201", false],
     ["grok-cursor", "codex", { modelId: "grok-4.7[context=256k,reasoning_effort=high,fast=true]" }, "grok-4.7[context=256k,reasoning_effort=high,fast=true]", false],
     ["codex", "claude", { quota: { model_usage: [{ model: "gpt-5.5", token_count: { totalTokens: 10 } }] } }, "gpt-5.5", true],
   ])("an end_turn %s reply is published with model_actual from the adapter's _meta", (route, host, meta, actual, mismatch) => {
@@ -467,7 +467,7 @@ describe("ce-pov output gate and receipts", () => {
 
   test("normalizes a reply split across message chunks with route and served-model receipts", () => {
     const text = pov()
-    const meta = { quota: { model_usage: [{ model: "claude-opus-5-5-20260801", token_count: { totalTokens: 10 } }] } }
+    const meta = { quota: { model_usage: [{ model: "claude-opus-5-6-20261201", token_count: { totalTokens: 10 } }] } }
     const { env } = sandbox(["claude"], acpStream({ text: [text.slice(0, 40), text.slice(40)], meta }))
     const dir = runDir()
     const result = run(["codex", "claude", payload(), dir], dir, env)
@@ -478,8 +478,8 @@ describe("ce-pov output gate and receipts", () => {
       cross_model_target: "claude",
       cross_model_harness: "claude",
       serving_family: "claude",
-      model_requested: "claude-opus-5-5",
-      model_actual: "claude-opus-5-5-20260801",
+      model_requested: "claude-opus-5-6",
+      model_actual: "claude-opus-5-6-20261201",
       independence_verified: true,
       position: "Choose A",
       reasoning: "Lower correction cost",
@@ -841,7 +841,7 @@ describe("ce-pov acpx transport preflight and launch", () => {
   test("an unknown model is a route pre-egress failure naming the available models", () => {
     const sb = sandbox(["claude"], path.join(STREAMS, "unknown-model"))
     const dir = runDir()
-    const result = run(["codex", "claude", payload(), dir], dir, sb.env)
+    const result = run(["codex", "claude", payload(), dir], dir, { ...sb.env, CROSS_MODEL_MODEL_OVERRIDE_TARGET: "claude", CROSS_MODEL_MODEL_OVERRIDE: "claude-opus-5-6" })
     expect(result.code).toBe(0)
     expect(result.stderr).toMatch(/transport unavailable \(pre-egress, route\): Cannot apply --model .*Available models: stub-model-a, stub-model-b/)
     expect(calls(sb)).toBe(1)
@@ -1230,5 +1230,34 @@ describe("ce-pov fixed route and egress allowlist", () => {
     const persona = readFileSync(path.join(__dirname, "../../skills/ce-pov/references/agents/pov-peer.md"), "utf8")
     expect(persona).toContain("public subject-level terms")
     expect(persona).toContain("Never place repository-derived")
+  })
+})
+
+
+describe("Claude peer falls back from Opus 5.6 to Opus 5.5", () => {
+  const claudeRun = (base: string, env: Record<string, string> = {}) => {
+    const sb = sandbox(["claude"], base)
+    const dir = runDir()
+    const r = run(["codex", "claude", payload(), dir], dir, { ...sb.env, ...env })
+    return { sb, dir, r }
+  }
+
+  test("a CLI that does not offer claude-opus-5-6 retries once on claude-opus-5-5 before any prompt", () => {
+    const base = path.join(temp("pov-stream-"), "s")
+    unadvertisedStream("claude-opus-5-6", "claude-opus-5-5, claude-sonnet-5-5", `${base}.1`)
+    acpStream({ text: pov() }, `${base}.2`)
+    const { sb, dir, r } = claudeRun(base)
+    expect(calls(sb)).toBe(2)
+    expect(r.stderr).toContain("Claude does not offer claude-opus-5-6 on this account; falling back to claude-opus-5-5")
+    expect(argv(sb).join(" ")).toContain("--model claude-opus-5-5")
+    expect(published(dir, "claude").model_requested).toBe("claude-opus-5-5")
+  })
+
+  test("a configured claude model stays exact", () => {
+    const base = path.join(temp("pov-stream-"), "s")
+    unadvertisedStream("claude-opus-5-6", "claude-opus-5-5", `${base}.1`)
+    const { sb, r } = claudeRun(base, { CROSS_MODEL_MODEL_OVERRIDE_TARGET: "claude", CROSS_MODEL_MODEL_OVERRIDE: "claude-opus-5-6" })
+    expect(calls(sb)).toBe(1)
+    expect(r.stderr).not.toContain("falling back")
   })
 })
