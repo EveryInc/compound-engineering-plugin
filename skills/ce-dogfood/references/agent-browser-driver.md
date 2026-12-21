@@ -24,6 +24,7 @@ Pass `--headed` so the user can watch the run, unless the machine has no display
 
 ```bash
 SHOTS="$(mktemp -d "${TMPDIR:-/tmp}/ce-dogfood-XXXXXX")"   # once per run; reuse for every screenshot
+if command -v cygpath >/dev/null 2>&1; then SHOTS="$(cygpath -m "$SHOTS")"; fi
 
 agent-browser --headed open "http://localhost:${PORT}/<route>"
 agent-browser snapshot -i            # interactive elements with refs

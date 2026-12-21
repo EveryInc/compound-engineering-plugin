@@ -37,6 +37,23 @@ describe("owner-scoped scratch root", () => {
     expect(prototype).toContain('TEMP_ROOT="$(cygpath -m "$TEMP_ROOT")"')
   })
 
+  // These mktemp directories reach the agent's file tools, a subagent, or a prompt file as text, which
+  // Git Bash never rewrites, so each converts its path with cygpath -m right after creating it (#2180).
+  test.each([
+    ["ce-plan", "references/deepening-workflow.md", "ce-plan-deepen-"],
+    ["ce-plan", "references/reasoning-elevation.md", "ce-elevation-"],
+    ["ce-brainstorm", "references/reasoning-elevation.md", "ce-elevation-"],
+    ["ce-dogfood", "SKILL.md", "ce-dogfood-"],
+    ["ce-dogfood", "references/agent-browser-driver.md", "ce-dogfood-"],
+    ["ce-dogfood", "references/phases.md", "ce-dogfood-"],
+    ["ce-compound", "references/session-history.md", "ce-compound-sessions-"],
+  ])("%s %s converts its %s temp path to the native form", (skill, file, name) => {
+    const text = readFileSync(path.join(SKILLS_ROOT, skill, file), "utf8")
+    const at = text.indexOf(`mktemp -d "\${TMPDIR:-/tmp}/${name}`)
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(text.slice(at, at + 200)).toContain("cygpath -m")
+  })
+
   test("per-run mktemp call sites do not use macOS forms that ignore TMPDIR", () => {
     const forbidden = [
       /\$\(\s*mktemp\s*\)/,
