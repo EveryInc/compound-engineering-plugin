@@ -351,6 +351,69 @@ describe("what can never happen", () => {
     expect(new World().run(["upstream"]).json.reasons).toEqual(["not-upstream"])
   })
 
+  const DENIED_STDIN_PROBE = [
+    "import json, sys, types",
+    "sys.path.insert(0, sys.argv[1])",
+    "sys.dont_write_bytecode = True",
+    "import upstream",
+    "class ForbiddenStdin:",
+    "    @property",
+    "    def buffer(self): raise AssertionError('stdin read after policy denial')",
+    "    def read(self, *a, **k): raise AssertionError('stdin read after policy denial')",
+    "    def readline(self, *a, **k): raise AssertionError('stdin read after policy denial')",
+    "sys.stdin = ForbiddenStdin()",
+    "reason = sys.argv[3]",
+    "upstream.active = lambda core, repo: ({'active': reason == 'not-upstream', 'autonomous_landing': 'direct'}, [reason])",
+    "out = {}",
+    "core = types.SimpleNamespace(deny=lambda *reasons, **extra: out.update(reasons=list(reasons), extra=extra) or 1)",
+    "code = getattr(upstream, sys.argv[2])(core, types.SimpleNamespace(), types.SimpleNamespace())",
+    "print(json.dumps({'code': code, **out}))",
+  ].join("\n")
+
+  test.each([
+    ["rules", "cmd_rules", "not-upstream"],
+    ["ready", "cmd_ready", "not-upstream"],
+    ["verdict", "cmd_verdict", "not-upstream"],
+    ["rules (inactive)", "cmd_rules", "policy-malformed"],
+    ["ready (inactive)", "cmd_ready", "policy-malformed"],
+    ["verdict (inactive)", "cmd_verdict", "policy-malformed"],
+  ])("%s returns a policy denial without reading stdin", (_label, fn, reason) => {
+    const r = spawnSync("python3", ["-c", DENIED_STDIN_PROBE, path.dirname(SCRIPT), fn, reason], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    })
+    expect(r.stderr).toBe("")
+    expect(r.status).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({ code: 1, reasons: [reason], extra: {} })
+  })
+
+  const UNREADABLE_STDIN_PROBE = [
+    "import io, json, sys, types",
+    "sys.path.insert(0, sys.argv[1])",
+    "sys.dont_write_bytecode = True",
+    "import upstream",
+    "sys.stdin = types.SimpleNamespace(buffer=io.BytesIO(b'not-json'))",
+    "upstream.active = lambda core, repo: ({'active': True, 'autonomous_landing': 'upstream'}, [])",
+    "out = {}",
+    "core = types.SimpleNamespace(deny=lambda *reasons, **extra: out.update(reasons=list(reasons), extra=extra) or 1)",
+    "code = getattr(upstream, sys.argv[2])(core, types.SimpleNamespace(), types.SimpleNamespace())",
+    "print(json.dumps({'code': code, **out}))",
+  ].join("\n")
+
+  test.each([
+    ["rules", "cmd_rules", "rules-unreadable"],
+    ["ready", "cmd_ready", "ready-unreadable"],
+    ["verdict", "cmd_verdict", "verdict-unreadable"],
+  ])("%s still denies unreadable stdin when upstream mode is active", (_label, fn, reason) => {
+    const r = spawnSync("python3", ["-c", UNREADABLE_STDIN_PROBE, path.dirname(SCRIPT), fn, reason], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    })
+    expect(r.stderr).toBe("")
+    expect(r.status).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({ code: 1, reasons: [reason], extra: {} })
+  })
+
   test("a run's choices are recorded, audited and read here too, and nothing is written to GitHub", () => {
     const w = new Fork()
     const j = w.finished()

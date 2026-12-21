@@ -322,9 +322,11 @@ def cmd_upstream(core, a, repo):
 
 def cmd_rules(core, a, repo):
     policy, why = active(core, repo)
+    if why:
+        return core.deny(*why)
     d = stdin_json(core)
-    if why or d is None:
-        return core.deny(*(why or ["rules-unreadable"]))
+    if d is None:
+        return core.deny("rules-unreadable")
     files = rule_files(core, repo)
     if d.get("digest") != digest_of(files):
         # What was read is not what would be recorded.
@@ -818,10 +820,12 @@ def template_for(core, repo, chosen):
 def cmd_ready(core, a, repo):
     """Keep a finished change's title and body, or a private draft, in the store."""
     policy, why = active(core, repo)
+    if why:
+        return core.deny(*why)
     d = stdin_json(core)
-    if why or d is None or d.get("kind") not in ("fix", "docs", "reply", "security") \
+    if d is None or d.get("kind") not in ("fix", "docs", "reply", "security") \
             or not all(isinstance(d.get(k), str) and d[k].strip() for k in ("title", "body")):
-        return core.deny(*(why or ["ready-unreadable"]))
+        return core.deny("ready-unreadable")
     rows, sha = core.ledger(repo), a.sha
     job = core.job_of(rows, a.job)
     if not job:
@@ -868,9 +872,11 @@ def verdict_of(rows, ready):
 def cmd_verdict(core, a, repo):
     """An independent reader's word on the exact change and text. A no, once said, stands for that text."""
     policy, why = active(core, repo)
+    if why:
+        return core.deny(*why)
     d = stdin_json(core)
-    if why or d is None:
-        return core.deny(*(why or ["verdict-unreadable"]))
+    if d is None:
+        return core.deny("verdict-unreadable")
     asked = {"truthful": True, "is_fix": True, "within_rules": True, "not_a_duplicate": True, "security": False, "names_a_model": False}
     if not all(isinstance(d.get(k), bool) for k in asked) or not all(isinstance(d.get(k), str) and d[k].strip() for k in ("reviewer", "reason")):
         return core.deny("verdict-unreadable")
