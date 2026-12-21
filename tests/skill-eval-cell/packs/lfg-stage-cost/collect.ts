@@ -35,11 +35,14 @@ const PRICES: Record<string, { input: number; output: number; cacheRead: number 
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
 }
 
+// Models whose fast mode (`speed: "fast"`) bills at twice the list price.
+const FAST_MODE_MODELS = new Set(["claude-opus-5-6", "claude-opus-5-5"])
+
 export function dollars(model: string, u: Usage, fast = false): number | null {
   const key = Object.keys(PRICES).find((k) => model.startsWith(k))
   if (!key) return null
   const p = PRICES[key]
-  const scale = fast && key === "claude-opus-5-5" ? 2 : 1
+  const scale = fast && FAST_MODE_MODELS.has(key) ? 2 : 1
   const input = p.input * scale
   return (
     (u.input * input + u.cacheWrite5m * input * 1.25 + u.cacheWrite1h * input * 2 + u.cacheRead * p.cacheRead * scale + u.output * p.output * scale) /

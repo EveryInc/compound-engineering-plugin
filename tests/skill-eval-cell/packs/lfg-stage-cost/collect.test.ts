@@ -104,6 +104,13 @@ describe("lfg stage-cost collector", () => {
     expect(dollars("gpt-6-astra", usage)).toBeNull()
   })
 
+  test("fast mode doubles the Opus 5.6 and 5.5 price", () => {
+    const usage = { input: 1e6, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 0 }
+    expect(dollars("claude-opus-5-6", usage, true)).toBeCloseTo(8)
+    expect(dollars("claude-opus-5-5", usage, true)).toBeCloseTo(8)
+    expect(dollars("claude-opus-5-6", usage)).toBeCloseTo(4)
+  })
+
   test("a run that errored, timed out, or left no exit record is not complete", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lfg-stage-cost-exit-"))
     expect(runCompleted(dir)).toBe(false)
