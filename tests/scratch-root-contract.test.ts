@@ -32,6 +32,11 @@ describe("owner-scoped scratch root", () => {
     expect(panel).toContain('chmod 600 "$PAYLOAD_PATH"')
   })
 
+  test("ce-prototype's TEMP_ROOT preamble, which the executing test does not extract, converts to the native path form", () => {
+    const prototype = readFileSync(path.join(SKILLS_ROOT, "ce-prototype", "references/preview.md"), "utf8")
+    expect(prototype).toContain('TEMP_ROOT="$(cygpath -m "$TEMP_ROOT")"')
+  })
+
   test("per-run mktemp call sites do not use macOS forms that ignore TMPDIR", () => {
     const forbidden = [
       /\$\(\s*mktemp\s*\)/,
@@ -58,7 +63,7 @@ describe("owner-scoped scratch root", () => {
       const content = readFileSync(file, "utf8")
       let offset = content.indexOf(ROOT_ASSIGNMENT)
       while (offset >= 0) {
-        const block = content.slice(offset, offset + 700)
+        const block = content.slice(offset, offset + 800)
         expect(block).toMatch(/(?:\[ ! -L "\$SCRATCH_ROOT" \]|if \[ -L "\$SCRATCH_ROOT" \])/)
         // `(umask 077; mkdir -p …)`, not `install -d -m 700 …`: the latter fails outright on
         // native Windows Git Bash ("cannot change permissions"), which trips the guard's own
@@ -69,6 +74,9 @@ describe("owner-scoped scratch root", () => {
         expect(block).not.toContain("install -d")
         expect(block).toMatch(/\[ !? ?-O "\$SCRATCH_ROOT" \]/)
         expect(block).toContain('chmod 700 "$SCRATCH_ROOT"')
+        // Git Bash echoes `/tmp/...`, which native Read/Write tools and subagents resolve against
+        // the current drive instead of the Temp folder Bash mounts there (#2180).
+        expect(block).toContain('SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"')
         offset = content.indexOf(ROOT_ASSIGNMENT, offset + ROOT_ASSIGNMENT.length)
       }
 
