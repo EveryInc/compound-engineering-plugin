@@ -71,6 +71,17 @@ if (process.platform !== "win32") {
     expect(fs.existsSync(path.join(out, "evidence-manifest.json"))).toBeTruthy()
   }))
 
+  integrationTest("a relative fixture symlink still points inside each host's workspace", () => fixture(({ root, repo, collect }) => {
+    const fixtureDir = path.join(repo, "fixture")
+    fs.mkdirSync(fixtureDir)
+    fs.writeFileSync(path.join(fixtureDir, "AGENTS.md"), "instructions")
+    fs.symlinkSync("AGENTS.md", path.join(fixtureDir, "CLAUDE.md"))
+    const out = path.join(root, "cell")
+    const result = collect(out, ["--fixture", fixtureDir])
+    expect(result.status, result.stderr).toBe(0)
+    expect(fs.readlinkSync(path.join(out, "hosts/codex/workspace/CLAUDE.md"))).toBe("AGENTS.md")
+  }))
+
   integrationTest("collector refuses output reuse and keeps previous stdout", () => fixture(({ root, collect }) => {
     const out = path.join(root, "cell")
     expect(collect(out).status).toBe(0)
