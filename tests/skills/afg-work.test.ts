@@ -1098,6 +1098,12 @@ describe("a repository with no hosted CI", () => {
     expect(direct(quiet({ workflows_error: "HTTP 500" })).go().json.reasons).toEqual(["main-not-green"])
   })
 
+  test("refuses in a shallow clone that hides the earlier commits", () => {
+    const w = quiet()
+    writeFileSync(path.join(w.repo, ".git/shallow"), back(w, 1) + "\n")
+    expect(direct(w).go().json.reasons).toEqual(["main-not-green"])
+  })
+
   test("lands past the workflows GitHub generates and a Dependabot update on main", () => {
     const w = quiet({ workflows: [
       { path: "dynamic/dependabot/dependabot-updates", state: "active" },

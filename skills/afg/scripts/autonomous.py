@@ -1172,7 +1172,6 @@ def never_started(repo, flow):
 
 
 def ci_signals(repo, sha, onto, ignored):
-    """The check runs, statuses and workflow runs that test this commit, or None when they cannot be read completely."""
     runs = gh_json("api", f"repos/{repo.name}/commits/{sha}/check-runs?per_page=100")
     stats = gh_json("api", f"repos/{repo.name}/commits/{sha}/status?per_page=100")
     flows = gh_json("api", f"repos/{repo.name}/actions/runs?head_sha={sha}&per_page=100")
@@ -1193,10 +1192,10 @@ def ci_signals(repo, sha, onto, ignored):
     return rows, contexts, ci
 
 
-# Earlier commits that must also be untested before a quiet tip counts as having no CI at all.
 UNCOVERED_LOOKBACK = 5
 
 
+@lru_cache(maxsize=None)
 def uncovered(repo, sha, onto, ignored):
     """True when no CI covers this repository: no workflow that tests commits, and nothing on recent commits either.
 
@@ -1211,14 +1210,15 @@ def uncovered(repo, sha, onto, ignored):
                 f.get("state") == "active" and str(f.get("path", "")).startswith((".github/workflows/", "dynamic/github-code-scanning/"))
                 for f in flows["workflows"]):
             return False
-        r = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", sha, check=False)
-        if r.returncode != 0:
+        earlier = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", sha).stdout.split()[1:]
+        # A shallow clone hides the history an outside service may have reported on.
+        if len(earlier) < UNCOVERED_LOOKBACK and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
             return False
-        for earlier in r.stdout.split()[1:]:
-            signals = ci_signals(repo, earlier, onto, ignored)
+        for commit in earlier:
+            signals = ci_signals(repo, commit, onto, ignored)
             if signals is None or any(signals):
                 return False
-    except Failure:
+    except UNREADABLE:
         return False
     return True
 
@@ -1236,6 +1236,7 @@ def checks_at(repo, sha, onto=None):
     rows, contexts, ci = signals
     idle = False
     if policy.get("autonomous_ci") == "if-running":
+        idle = not (rows or contexts or ci) and uncovered(repo, sha, onto, frozenset(ignored))
         for f in [f for f in ci if f.get("status") == "completed" and f.get("conclusion") == "failure"]:
             dead = never_started(repo, f)
             if dead:
@@ -1267,8 +1268,6 @@ def checks_at(repo, sha, onto=None):
         return "red", sorted(failed), sorted(passed)
     if idle and not pending:
         return "not-run", [], sorted(passed)
-    if policy.get("autonomous_ci") == "if-running" and not (rows or contexts or ci) and uncovered(repo, sha, onto, ignored):
-        return "not-run", [], []
     if pending or not passed:
         return "unknown", [], sorted(passed)
     return "green", [], sorted(passed)
