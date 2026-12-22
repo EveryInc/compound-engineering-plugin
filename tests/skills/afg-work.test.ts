@@ -1117,6 +1117,40 @@ describe("a repository with no hosted CI", () => {
     expect(d.go().json.landed).toBe(d.sha)
   })
 
+  function ownPr(w: World, files: Record<string, string>, more = 0) {
+    w.w.workflows = []
+    w.begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x", "--opens-pr"]).json.job
+    let head = w.pr(7, files, { login: ME })
+    if (more) {
+      w.git(w.repo, "checkout", "-q", "pr7")
+      for (let n = 0; n < more; n++) {
+        w.write(`p${n}.rb`, "x\n")
+        head = w.commit(`pr more ${n}`, [`p${n}.rb`])
+      }
+      w.git(w.repo, "push", "-q", "-f", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+      w.git(w.repo, "checkout", "-q", "main")
+      const shas = w.git(w.repo, "rev-list", "--reverse", "origin/main..pr7").split("\n")
+      w.w.prs[7].headRefOid = head
+      w.w.prs[7].api_commits = shas.map((sha) => ({ sha, author: { login: ME }, commit: { verification: { verified: true } } }))
+    }
+    for (const sha of w.git(w.repo, "rev-list", head).split("\n")) w.w.checks[sha] = []
+    w.save()
+    expect(w.run(["adopt", "--token", w.token, "--job", job, "--pr", "7", "--head", head]).code).toBe(0)
+    expect(w.run(["test", "--token", w.token, "--pr", "7"]).json.ok).toBe(true)
+    const scope = { ...w.reviewJson(head).scope, files_changed: Object.keys(files).length + more }
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], w.reviewJson(head, { scope })).json.ok).toBe(true)
+    return head
+  }
+
+  test("a long PR still waits when the branch it forked from carries an outside status", () => {
+    const w = new World(HANDS_OFF)
+    ownPr(w, { "app.rb": "two\n" }, 6)
+    w.w.statuses = { [w.git(w.repo, "rev-parse", "origin/main")]: [{ context: "outside-ci", state: "success" }] }
+    w.save()
+    expect(w.gate().reasons ?? []).toContain("checks-unknown")
+  })
+
   test("a PR this mode opened is not refused for unknown checks", () => {
     const w = new World(HANDS_OFF)
     w.w.workflows = []

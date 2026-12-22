@@ -1210,11 +1210,14 @@ def uncovered(repo, sha, onto, ignored):
                 f.get("state") == "active" and str(f.get("path", "")).startswith((".github/workflows/", "dynamic/github-code-scanning/"))
                 for f in flows["workflows"]):
             return False
+        # A long pull request can hold the whole lookback, so the landing branch's own recent commits count too.
+        fork = git("merge-base", sha, repo.tip()).stdout.strip()
         earlier = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", sha).stdout.split()[1:]
+        base = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", fork).stdout.split()
         # A shallow clone hides the history an outside service may have reported on.
-        if len(earlier) < UNCOVERED_LOOKBACK and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        if min(len(earlier), len(base) - 1) < UNCOVERED_LOOKBACK and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
             return False
-        for commit in earlier:
+        for commit in dict.fromkeys(c for c in earlier + base if c != sha):
             signals = ci_signals(repo, commit, onto, ignored)
             if signals is None or any(signals):
                 return False
