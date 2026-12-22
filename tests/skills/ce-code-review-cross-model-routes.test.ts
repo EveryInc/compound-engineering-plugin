@@ -521,6 +521,20 @@ describe("cross-model-adversarial-review diff delivery", () => {
     else expect(prompt(sb)).not.toContain(rule)
   })
 
+  // Antigravity ends the turn with an empty reply when a shell command is refused.
+  test.each([
+    ["small", "HEAD", {}],
+    ["large", "HEAD~1", { CROSS_MODEL_INLINE_MAX_TOKENS: "1" }],
+  ] as const)("the antigravity %s-diff prompt rules out shell commands", (size, base, env) => {
+    const sb = sandbox(["agy"])
+    const runDir = makeRunDir("- Review the changed fixture.\n")
+    const r = run(["claude", "antigravity", base, runDir], runDir, { ...sb.env, ...env })
+    expect(r.files).toContain("adversarial-antigravity.json")
+    const text = prompt(sb)
+    expect(text.includes("too large to inline safely")).toBe(size === "large")
+    expect(text).toContain("never run a shell command")
+  })
+
   test("the codex large-diff prompt also rules out escalation requests", () => {
     const sb = sandbox(["codex"])
     const runDir = makeRunDir("- Review the changed fixture.\n")
