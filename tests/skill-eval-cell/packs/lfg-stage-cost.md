@@ -33,7 +33,7 @@ The collector reads the run's main session log and every subagent log it links t
 - Context growth is the main thread's context (input plus cache) at the step's last response minus its context when the step began.
 - A log with no skill reads, such as every vanilla run, lands in one `unattributed` row.
 
-Dollars use list prices per million tokens: Opus 5.5 $4 input, $20 output; Sonnet 5.5 $2 and $10; Haiku 5.5 $0.10 and $0.50; Fable 5.1 $10 and $50. Cache reads are $0.20 for Opus and Sonnet, $0.01 for Haiku, and $0.25 for Fable; cache writes are 1.25 times input for the 5-minute TTL and 2 times for the 1-hour TTL; fast mode doubles the price. Codex models have no published price here, so Codex rows report tokens and their share is a token share.
+Dollars use list prices per million tokens: Opus 5.6 and 5.5 $4 input, $20 output; Sonnet 5.6 and 5.5 $2 and $10; Haiku 5.5 $0.10 and $0.50; Fable 5.1 $10 and $50. Cache reads are $0.20 for Opus, $0.10 for Sonnet, $0.01 for Haiku, and $0.25 for Fable (the measurements below used $0.20 for Sonnet, which overstated Sonnet cache-read cost); cache writes are 1.25 times input for the 5-minute TTL and 2 times for the 1-hour TTL; fast mode doubles the price. Codex models have no published price here, so Codex rows report tokens and their share is a token share.
 
 ## Tasks
 

@@ -24,20 +24,25 @@ const add = (a: Usage, b: Usage) => {
 }
 const contextOf = (u: Usage) => u.input + u.cacheWrite5m + u.cacheWrite1h + u.cacheRead
 
-// USD per million tokens, from the claude-api skill's model table (cached 2026-10-06).
+// USD per million tokens, from the Models overview and Pricing docs (checked 2026-12-21).
 // Haiku's cache-read rate is not listed there; 0.1x input is the documented general rule.
 const PRICES: Record<string, { input: number; output: number; cacheRead: number }> = {
   "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.25 },
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
 }
+
+// Models whose fast mode (`speed: "fast"`) bills at twice the list price.
+const FAST_MODE_MODELS = new Set(["claude-opus-5-6", "claude-opus-5-5"])
 
 export function dollars(model: string, u: Usage, fast = false): number | null {
   const key = Object.keys(PRICES).find((k) => model.startsWith(k))
   if (!key) return null
   const p = PRICES[key]
-  const scale = fast && key === "claude-opus-5-5" ? 2 : 1
+  const scale = fast && FAST_MODE_MODELS.has(key) ? 2 : 1
   const input = p.input * scale
   return (
     (u.input * input + u.cacheWrite5m * input * 1.25 + u.cacheWrite1h * input * 2 + u.cacheRead * p.cacheRead * scale + u.output * p.output * scale) /

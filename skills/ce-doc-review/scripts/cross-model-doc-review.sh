@@ -102,7 +102,11 @@ M_CODEX="gpt-6.1-terra"        # codex     (reasoning_effort=high)
 M_CODEX_FALLBACK="gpt-6.1-sol"
 CODEX_MODEL=""
 CODEX_EFFORT_DROPPED=""
-M_CLAUDE="claude-opus-5-5"     # claude    (effort=high)
+M_CLAUDE="claude-opus-5-6"     # claude    (effort=high)
+# Claude offers only the models the signed-in account and CLI list. An account
+# without Opus 5.6 falls back once to Opus 5.5 before any prompt is sent.
+M_CLAUDE_FALLBACK="claude-opus-5-5"
+CLAUDE_MODEL=""
 M_GROK="grok-4.7"              # grok CLI  (reasoning_effort=xhigh)
 # Cursor's ACP server offers one preset per model and rejects effort variants,
 # so grok-cursor runs at high/fast and composer at its fast tier.
@@ -141,7 +145,7 @@ route_model() {   # <route> -> the M_* constant that route requests
   fi
   case "$1" in
     codex)       printf '%s' "${CODEX_MODEL:-$M_CODEX}" ;;
-    claude)      printf '%s' "$M_CLAUDE" ;;
+    claude)      printf '%s' "${CLAUDE_MODEL:-$M_CLAUDE}" ;;
     grok-cli)    printf '%s' "$M_GROK" ;;
     grok-cursor) printf '%s' "$M_GROK_CURSOR" ;;
     cursor)      printf 'auto' ;;
@@ -1334,6 +1338,22 @@ run_provider() {   # <provider>
         if [ "$remaining" -gt 0 ]; then
           ANTIGRAVITY_MODEL="$(acpx_antigravity_fallback_model "$PEERLOG" "$M_ANTIGRAVITY_FALLBACK")"
           log "Antigravity does not offer $M_ANTIGRAVITY on this account; falling back to $ANTIGRAVITY_MODEL"
+          PRE_EGRESS=""
+          HARD_SECS="$remaining"
+          attempt_route "$provider" "$primary"
+        fi
+        ;;
+    esac
+  fi
+  # A configured model is exact; only the editorial Opus request falls back.
+  if [ "$primary" = claude ] && [ -z "$CLAUDE_MODEL" ] &&
+     [ "${CROSS_MODEL_MODEL_OVERRIDE_TARGET:-}" != claude ]; then
+    case "$PRE_EGRESS" in
+      *"did not advertise"*)
+        remaining=$(( provider_deadline - $(date +%s) ))
+        if [ "$remaining" -gt 0 ]; then
+          log "Claude does not offer $M_CLAUDE on this account; falling back to $M_CLAUDE_FALLBACK"
+          CLAUDE_MODEL="$M_CLAUDE_FALLBACK"
           PRE_EGRESS=""
           HARD_SECS="$remaining"
           attempt_route "$provider" "$primary"
