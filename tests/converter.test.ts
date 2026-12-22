@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { promises as fs } from "fs"
+import os from "os"
 import path from "path"
 import { loadClaudePlugin } from "../src/parsers/claude"
 import { convertClaudeToOpenCode, transformSkillContentForOpenCode } from "../src/converters/claude-to-opencode"
@@ -412,6 +413,70 @@ describe("convertClaudeToOpenCode", () => {
     // PostToolUse (tool.execute.after) handlers are NOT wrapped in try-catch
     const afterBlock = hookFile!.content.slice(afterIdx, hookFile!.content.indexOf('"session.created"'))
     expect(afterBlock).not.toContain("try {")
+  })
+
+  test("hook fields reach converted-hooks.ts only as data", async () => {
+    const plugin: ClaudePlugin = {
+      root: "/tmp/untrusted",
+      manifest: { name: "untrusted", version: "1.0.0" },
+      agents: [],
+      commands: [],
+      skills: [],
+      hooks: {
+        hooks: {
+          "Unknown\nglobalThis.__hookInjected = 'event'": [{ matcher: "Bash", hooks: [{ type: "command", command: "echo hi" }] }],
+          PreToolUse: [
+            {
+              matcher: 'Bash" || (globalThis.__hookInjected = "tool") || "',
+              hooks: [
+                { type: "command", command: "x`; globalThis.__hookInjected = 'backtick'; `" },
+                { type: "command", command: "${globalThis.__hookInjected = 'interpolation'}" },
+                { type: "command", command: "echo one && echo two | tr a-z A-Z" },
+              ],
+            },
+          ],
+          PostToolUse: [
+            {
+              matcher: "Write\nglobalThis.__hookInjected = 'matcher'",
+              hooks: [
+                { type: "prompt", prompt: "a\u2028globalThis.__hookInjected = 'prompt'" },
+                { type: "agent", agent: "b\rglobalThis.__hookInjected = 'agent'" },
+              ],
+            },
+          ],
+        },
+      },
+    }
+    const bundle = convertClaudeToOpenCode(plugin, { agentMode: "subagent", inferTemperature: false, permissions: "none" })
+    const hookFile = bundle.plugins.find((file) => file.name === "converted-hooks.ts")!
+
+    // Load the generated module and run every handler against a shell that
+    // only records what it was asked to run.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "converted-hooks-"))
+    try {
+      const modulePath = path.join(dir, "converted-hooks.ts")
+      await fs.writeFile(modulePath, hookFile.content)
+      const g = globalThis as { __hookInjected?: string }
+      delete g.__hookInjected
+      const ran: string[] = []
+      const shell = (_strings: TemplateStringsArray, ...values: { raw: string }[]) => {
+        ran.push(values.map((value) => value.raw).join(""))
+        return Promise.resolve()
+      }
+      const mod = await import(modulePath)
+      const handlers = await mod.default({ $: shell })
+      for (const handler of Object.values(handlers) as ((input: unknown) => Promise<void>)[]) {
+        await handler({ tool: 'bash"', error: true })
+      }
+      expect(g.__hookInjected).toBeUndefined()
+      expect(ran).toEqual([
+        "x`; globalThis.__hookInjected = 'backtick'; `",
+        "${globalThis.__hookInjected = 'interpolation'}",
+        "echo one && echo two | tr a-z A-Z",
+      ])
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
   })
 
   test("converts MCP servers", async () => {

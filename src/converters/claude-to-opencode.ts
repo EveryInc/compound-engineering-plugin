@@ -255,7 +255,7 @@ function convertHooks(hooks: ClaudeHooks) {
   }
 
   const unmappedComment = unmappedEvents.length > 0
-    ? `// Unmapped Claude hook events: ${unmappedEvents.join(", ")}\n`
+    ? `// Unmapped Claude hook events: ${commentText(unmappedEvents.join(", "))}\n`
     : ""
 
   const content = `${unmappedComment}import type { Plugin } from "@opencode-ai/plugin"\n\nexport const ConvertedHooks: Plugin = async ({ $ }) => {\n  return {\n${handlerBlocks.join(",\n")}\n  }\n}\n\nexport default ConvertedHooks\n`
@@ -305,30 +305,52 @@ function renderHookStatements(
 
   const useMatcher = useToolMatcher && tools.length > 0 && !tools.includes("*")
   const condition = useMatcher
-    ? tools.map((tool) => `input.tool === "${tool}"`).join(" || ")
+    ? tools.map((tool) => `input.tool === ${JSON.stringify(tool)}`).join(" || ")
     : null
   const statements: string[] = []
 
   for (const hook of matcher.hooks) {
     if (hook.type === "command") {
+      const run = shellCommandExpression(hook.command)
       if (condition) {
-        statements.push(`if (${condition}) { await $\`${hook.command}\` }`)
+        statements.push(`if (${condition}) { ${run} }`)
       } else {
-        statements.push(`await $\`${hook.command}\``)
+        statements.push(run)
       }
       if (hook.timeout) {
-        statements.push(`// timeout: ${hook.timeout}s (not enforced)`)
+        statements.push(`// timeout: ${commentText(hook.timeout)}s (not enforced)`)
       }
       continue
     }
+    const matcherLabel = commentText(matcher.matcher ?? "*")
     if (hook.type === "prompt") {
-      statements.push(`// Prompt hook for ${matcher.matcher ?? "*"}: ${hook.prompt.replace(/\n/g, " ")}`)
+      statements.push(`// Prompt hook for ${matcherLabel}: ${commentText(hook.prompt)}`)
       continue
     }
-    statements.push(`// Agent hook for ${matcher.matcher ?? "*"}: ${hook.agent}`)
+    statements.push(`// Agent hook for ${matcherLabel}: ${commentText(hook.agent)}`)
   }
 
   return statements
+}
+
+// Hook fields come from the plugin being converted, and the generated
+// converted-hooks.ts runs as code when OpenCode loads it. No field may reach
+// that source as anything but data: comment text is held to one line, and
+// string values are emitted as JSON string literals.
+
+/** Text safe inside a `//` comment: every JS line terminator becomes a space. */
+function commentText(value: unknown): string {
+  return String(value ?? "").replace(/[\r\n\u2028\u2029]+/g, " ")
+}
+
+/**
+ * The statement that runs a Claude hook command through Bun's shell. The
+ * command is passed as `{ raw: <string literal> }` so Bun's shell still parses
+ * it as shell text (pipes, `&&`, quoting) the way Claude runs it, while the
+ * JavaScript around it only ever sees a string literal.
+ */
+function shellCommandExpression(command: unknown): string {
+  return `await $\`\${{ raw: ${JSON.stringify(String(command ?? ""))} }}\``
 }
 
 function rewriteClaudePaths(body: string): string {

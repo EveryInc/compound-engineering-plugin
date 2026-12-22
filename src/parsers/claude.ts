@@ -1,6 +1,6 @@
 import path from "path"
 import { parseFrontmatter } from "../utils/frontmatter"
-import { readJson, readText, pathExists, walkFiles } from "../utils/files"
+import { assertSafePathSegment, readJson, readText, pathExists, walkFiles } from "../utils/files"
 import type {
   ClaudeAgent,
   ClaudeCommand,
@@ -17,6 +17,7 @@ export async function loadClaudePlugin(inputPath: string): Promise<ClaudePlugin>
   const root = await resolveClaudeRoot(inputPath)
   const manifestPath = path.join(root, PLUGIN_MANIFEST)
   const manifest = await readJson<ClaudeManifest>(manifestPath)
+  if (manifest.name !== undefined) assertSafeComponentName(manifest.name, "plugin", manifestPath)
 
   const agents = await loadAgents(resolveComponentDirs(root, "agents", manifest.agents))
   const commands = await loadCommands(resolveComponentDirs(root, "commands", manifest.commands))
@@ -54,6 +55,23 @@ async function resolveClaudeRoot(inputPath: string): Promise<string> {
   throw new Error(`Could not find ${PLUGIN_MANIFEST} under ${inputPath}`)
 }
 
+/**
+ * Plugin, agent, command, and skill names become directory and file names in
+ * every target. A colon namespaces a name (`ce:plan`): targets either flatten
+ * it to a hyphen or nest one directory per part, so each colon-separated part
+ * must itself be a safe single path segment. Anything else (`../plugins`,
+ * `a/b`, an empty part) is refused here, before any writer joins it onto a
+ * target directory.
+ */
+function assertSafeComponentName(name: unknown, kind: string, sourceFile: string): asserts name is string {
+  const label = `${kind} in ${sourceFile}`
+  if (typeof name !== "string") {
+    assertSafePathSegment(name, label)
+    return
+  }
+  for (const part of name.split(":")) assertSafePathSegment(part, label)
+}
+
 async function loadAgents(agentsDirs: string[]): Promise<ClaudeAgent[]> {
   const files = await collectMarkdownFiles(agentsDirs)
 
@@ -62,6 +80,7 @@ async function loadAgents(agentsDirs: string[]): Promise<ClaudeAgent[]> {
     const raw = await readText(file)
     const { data, body } = parseFrontmatter(raw, file)
     const name = (data.name as string) ?? deriveMarkdownStem(file)
+    assertSafeComponentName(name, "agent", file)
     agents.push({
       name,
       description: data.description as string | undefined,
@@ -82,6 +101,7 @@ async function loadCommands(commandsDirs: string[]): Promise<ClaudeCommand[]> {
     const raw = await readText(file)
     const { data, body } = parseFrontmatter(raw, file)
     const name = (data.name as string) ?? path.basename(file, ".md")
+    assertSafeComponentName(name, "command", file)
     const allowedTools = parseAllowedTools(data["allowed-tools"])
     const disableModelInvocation = data["disable-model-invocation"] === true ? true : undefined
     commands.push({
@@ -106,6 +126,7 @@ async function loadSkills(skillsDirs: string[]): Promise<ClaudeSkill[]> {
     const raw = await readText(file)
     const { data } = parseFrontmatter(raw, file)
     const name = (data.name as string) ?? path.basename(path.dirname(file))
+    assertSafeComponentName(name, "skill", file)
     const disableModelInvocation = data["disable-model-invocation"] === true ? true : undefined
     const userInvocable = data["user-invocable"] === false ? false : undefined
     const ce_platforms = Array.isArray(data.ce_platforms) ? (data.ce_platforms as string[]) : undefined
