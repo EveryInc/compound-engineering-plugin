@@ -1043,6 +1043,88 @@ describe("direct landing", () => {
   })
 })
 
+describe("a repository with no hosted CI", () => {
+  // Every GitHub answer is stated: the fake's defaults are a workflow file and a passing check on every commit.
+  function quiet(over: any = {}, more = "") {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\n" + more)
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      w.write(`m${n}.rb`, "x\n")
+      w.commit(`main ${n}`, [`m${n}.rb`])
+    }
+    w.git(w.repo, "push", "-q", "origin", "main")
+    for (const sha of w.git(w.repo, "rev-list", "main").split("\n")) w.w.checks[sha] = []
+    w.w.workflows = []
+    Object.assign(w.w, over)
+    w.save()
+    return w
+  }
+  const back = (w: World, n: number) => w.git(w.repo, "rev-parse", `origin/main~${n}`)
+  function direct(w: World) {
+    w.begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"]).json.job
+    w.git(w.repo, "checkout", "-q", "-b", "work", "origin/main")
+    w.write("app.rb", "two\n")
+    const sha = w.commit("work", ["app.rb"])
+    w.w.checks[sha] = []
+    w.save()
+    w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha])
+    w.run(["test", "--token", w.token, "--sha", sha])
+    w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha))
+    return { sha, go: () => w.run(["direct", "--token", w.token, "--sha", sha, "--job", job]) }
+  }
+
+  test("lands the tested, reviewed commit when CI need only run if it exists", () => {
+    const w = quiet()
+    const d = direct(w)
+    expect(d.go().json.landed).toBe(d.sha)
+  })
+
+  test("still refuses when CI is required", () => {
+    expect(direct(quiet({}, "autonomous_ci: required\n")).go().json.reasons).toEqual(["main-not-green"])
+  })
+
+  test.each([1, 4])("refuses while a commit %i back carries an outside status", (n) => {
+    const w = quiet()
+    w.w.statuses = { [back(w, n)]: [{ context: "outside-ci", state: "success" }] }
+    w.save()
+    expect(direct(w).go().json.reasons).toEqual(["main-not-green"])
+  })
+
+  test("refuses when a workflow file exists and nothing has reported yet", () => {
+    expect(direct(quiet({ workflows: [{ path: ".github/workflows/ci.yml", state: "active" }] })).go().json.reasons).toEqual(["main-not-green"])
+  })
+
+  test("refuses when the workflows cannot be read", () => {
+    expect(direct(quiet({ workflows_error: "HTTP 500" })).go().json.reasons).toEqual(["main-not-green"])
+  })
+
+  test("lands past the workflows GitHub generates and a Dependabot update on main", () => {
+    const w = quiet({ workflows: [
+      { path: "dynamic/dependabot/dependabot-updates", state: "active" },
+      { path: "dynamic/copilot-swe-agent/copilot", state: "active" },
+    ] })
+    const tip = back(w, 0)
+    w.w.flows[tip] = [{ event: "dynamic", path: "dynamic/dependabot/dependabot-updates", name: "Dependabot Updates", status: "completed", conclusion: "success", check_suite_id: 5 }]
+    w.w.checks[tip] = [{ name: "Dependabot", status: "completed", conclusion: "success", check_suite: { id: 5 } }]
+    w.save()
+    const d = direct(w)
+    expect(d.go().json.landed).toBe(d.sha)
+  })
+
+  test("a PR this mode opened is not refused for unknown checks", () => {
+    const w = new World(HANDS_OFF)
+    w.w.workflows = []
+    w.begin()
+    const job = w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x", "--opens-pr"]).json.job
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    for (const sha of w.git(w.repo, "rev-list", head).split("\n")) w.w.checks[sha] = []
+    w.save()
+    expect(w.run(["adopt", "--token", w.token, "--job", job, "--pr", "7", "--head", head]).code).toBe(0)
+    w.receipts(7, head)
+    expect(w.gate().reasons ?? []).toEqual([])
+  })
+})
+
 describe("closing", () => {
   const comment = "Fixed on main by the linked change, so closing."
   function issue(w: World) {

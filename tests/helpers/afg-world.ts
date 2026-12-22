@@ -69,7 +69,12 @@ if a[0] == "api":
     if m:
         runs = w["checks"].get(m[1], [{"name": "ci", "status": "completed", "conclusion": "success"}])
         out({"total_count": len(runs), "check_runs": runs})
-    if re.search(r"commits/[0-9a-f]+/status", u): out({"statuses": []})
+    m = re.search(r"commits/([0-9a-f]+)/status", u)
+    if m: out({"statuses": w.get("statuses", {}).get(m[1], [])})
+    if "/actions/workflows" in u:
+        if w.get("workflows_error"): print(w["workflows_error"], file=sys.stderr); sys.exit(1)
+        flows = w.get("workflows", [{"path": ".github/workflows/ci.yml", "state": "active"}])
+        out({"total_count": len(flows), "workflows": flows})
     if "/rules/branches/" in u:
         branch = re.search(r"/rules/branches/(.+)\\?per_page", u)[1]
         if w.get("rules_error") or branch in w.get("rules_error_on", []): print(w.get("rules_error") or "HTTP 500", file=sys.stderr); sys.exit(1)

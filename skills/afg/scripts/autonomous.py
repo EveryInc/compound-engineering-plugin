@@ -1171,19 +1171,14 @@ def never_started(repo, flow):
     return {j["id"] for j in bad} if bad else None
 
 
-def checks_at(repo, sha, onto=None):
-    """(state, failing names, names that succeeded). state is green, red, unknown, or not-run when GitHub started nothing.
-
-    With onto, a pull-request run that GitHub ties only to pull requests into another branch says nothing about this one.
-    """
-    policy = getattr(repo, "policy", None) or {}
-    ignored = set(policy.get("autonomous_ignored_checks", []))
+def ci_signals(repo, sha, onto, ignored):
+    """The check runs, statuses and workflow runs that test this commit, or None when they cannot be read completely."""
     runs = gh_json("api", f"repos/{repo.name}/commits/{sha}/check-runs?per_page=100")
     stats = gh_json("api", f"repos/{repo.name}/commits/{sha}/status?per_page=100")
     flows = gh_json("api", f"repos/{repo.name}/actions/runs?head_sha={sha}&per_page=100")
     rows, contexts, flow_rows = runs["check_runs"], stats["statuses"], flows["workflow_runs"]
     if runs["total_count"] > len(rows) or len(contexts) >= 100 or flows["total_count"] > len(flow_rows):
-        return "unknown", [], []
+        return None
     # Comments, schedules, manual runs and Dependabot's own updater attach to the same commit without testing it.
     # Code scanning is dynamic too and does test it, so the event alone does not say; GitHub sets the path.
     apart = [f for f in flow_rows if f.get("event") in NOT_CI
@@ -1195,6 +1190,50 @@ def checks_at(repo, sha, onto=None):
     rows = [c for c in rows if (c.get("check_suite") or {}).get("id") not in other - {None}]
     rows = [c for c in rows if c.get("name") not in ignored]
     contexts = [c for c in contexts if c.get("context") not in ignored]
+    return rows, contexts, ci
+
+
+# Earlier commits that must also be untested before a quiet tip counts as having no CI at all.
+UNCOVERED_LOOKBACK = 5
+
+
+def uncovered(repo, sha, onto, ignored):
+    """True when no CI covers this repository: no workflow that tests commits, and nothing on recent commits either.
+
+    A commit pushed seconds ago is quiet even where CI exists, and an outside service can post statuses with no
+    workflow at all, so both must hold. Anything that cannot be read counts as covered.
+    """
+    try:
+        flows = gh_json("api", f"repos/{repo.name}/actions/workflows?per_page=100")
+        # GitHub lists Dependabot, the dependency graph and Copilot as active workflows with no file; only a
+        # workflow file or code scanning tests commits.
+        if flows["total_count"] > len(flows["workflows"]) or any(
+                f.get("state") == "active" and str(f.get("path", "")).startswith((".github/workflows/", "dynamic/github-code-scanning/"))
+                for f in flows["workflows"]):
+            return False
+        r = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", sha, check=False)
+        if r.returncode != 0:
+            return False
+        for earlier in r.stdout.split()[1:]:
+            signals = ci_signals(repo, earlier, onto, ignored)
+            if signals is None or any(signals):
+                return False
+    except Failure:
+        return False
+    return True
+
+
+def checks_at(repo, sha, onto=None):
+    """(state, failing names, names that succeeded). state is green, red, unknown, or not-run when GitHub started nothing.
+
+    With onto, a pull-request run that GitHub ties only to pull requests into another branch says nothing about this one.
+    """
+    policy = getattr(repo, "policy", None) or {}
+    ignored = set(policy.get("autonomous_ignored_checks", []))
+    signals = ci_signals(repo, sha, onto, ignored)
+    if signals is None:
+        return "unknown", [], []
+    rows, contexts, ci = signals
     idle = False
     if policy.get("autonomous_ci") == "if-running":
         for f in [f for f in ci if f.get("status") == "completed" and f.get("conclusion") == "failure"]:
@@ -1228,6 +1267,8 @@ def checks_at(repo, sha, onto=None):
         return "red", sorted(failed), sorted(passed)
     if idle and not pending:
         return "not-run", [], sorted(passed)
+    if policy.get("autonomous_ci") == "if-running" and not (rows or contexts or ci) and uncovered(repo, sha, onto, ignored):
+        return "not-run", [], []
     if pending or not passed:
         return "unknown", [], sorted(passed)
     return "green", [], sorted(passed)
