@@ -2046,6 +2046,7 @@ def owner_question(rows, item):
 
 def parked(rows):
     out, taken = {}, {}
+    own_prs = {f"pr:{r['pr']}" for r in rows if r["event"] == "adopt" and r.get("pr")}
     for n, r in enumerate(rows):
         if r["event"] == "park":
             out[r["item"]] = r
@@ -2065,6 +2066,10 @@ def parked(rows):
         elif r["event"] == "adopt":
             # Work on it exists now; a job that only started may end with nothing.
             origin = (job_of(rows, r["job"]) or {}).get("origin")
+            # A local replacement does not answer the owner's question about its external source PR.
+            if (r.get("sha") and origin in out and origin.startswith("pr:") and origin not in own_prs
+                    and out[origin].get("needs") != "later"):
+                continue
             if not (origin or "").startswith("idea:") or not was_owners(rows, origin):
                 p = out.pop(origin, None)
                 if p and origin.startswith("idea:"):

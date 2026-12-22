@@ -507,6 +507,17 @@ print(json.dumps({"code": code, "json": json.loads(out.getvalue()), "slept": sle
     if (!args.includes("main-red")) expect(sim(w, ["job", "--token", w.token, ...args]).json.reasons).toEqual([reason])
   })
 
+  test("a local follow-up on the run's own PR still counts that PR against the cap", () => {
+    const w = new World(HANDS_OFF + "autonomous_open_pr_cap: 1\n").begin()
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    ledgerRow(w, { event: "job", job: "first", motion: "stack", origin: "internal", opens_pr: true })
+    ledgerRow(w, { event: "adopt", job: "first", pr: 7, head })
+    ledgerRow(w, { event: "park", item: "pr:7", needs: "fact" })
+    ledgerRow(w, { event: "job", job: "next", motion: "backlog", origin: "pr:7" })
+    ledgerRow(w, { event: "adopt", job: "next", sha: "b".repeat(40) })
+    expect(w.run(["job", "--token", w.token, ...PLAIN, "--opens-pr"]).json.reasons).toEqual(["open-pr-cap"])
+  })
+
   test("reads the settings again, so what was turned off meanwhile does not start", () => {
     const w = new World().begin()
     const r = wait(w, `
@@ -1145,8 +1156,8 @@ describe("what changed since a park", () => {
   const later = () => new Date(Date.now() + 60_000).toISOString().slice(0, 19) + "Z"
   const park = (w: World, item: string, ...more: string[]) =>
     w.run(["park", "--token", w.token, "--item", item, "--why", "x", "--recommend", "merge it", "--needs", "fact", "--tried", "z", ...more]).json
-  const parkedPr = () => {
-    const w = new World().begin()
+  const parkedPr = (config = HANDS_OFF) => {
+    const w = new World(config).begin()
     const head = w.pr(7, { "app.rb": "two\n" }, { login: "stranger" }, { statusCheckRollup: [{ name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }] })
     expect(park(w, "pr:7", "--updated", w.w.prs[7].updatedAt).parked).toBe("pr:7")
     return { w, head, since: () => w.run(["since", "--item", "pr:7"]).json }
@@ -1156,6 +1167,29 @@ describe("what changed since a park", () => {
     const { since } = parkedPr()
     expect(since()).toMatchObject({ snapshot: "taken", changed: false, head: { moved: false }, checks: [], transitions: {}, landed: [],
       talk: { comments: { count: 0 }, reviews: { count: 0 }, review_comments: { count: 0 } }, parked: { recommend: "merge it" } })
+  })
+
+  test("adopting a local replacement keeps the external PR's owner question until answered", () => {
+    const { w, since } = parkedPr(HANDS_OFF + "autonomous_landing: direct\n")
+    const job = w.run(["job", "--token", w.token, "--motion", "backlog", "--what", "replace", "--origin", "pr:7"]).json.job
+    w.git(w.repo, "checkout", "-q", "-b", "replacement", "origin/main")
+    w.write("app.rb", "replacement\n")
+    const sha = w.commit("replacement")
+    expect(w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha]).code).toBe(0)
+    expect(park(w, `commit:${sha}`).parked).toBe(`commit:${sha}`)
+
+    expect(w.run(["observe"]).json.prs[0]).toMatchObject({ number: 7, handling: "diff-only", parked: true })
+    expect(since()).toMatchObject({ snapshot: "taken", parked: { needs: "fact", recommend: "merge it" } })
+    expect(w.run(["direct", "--token", w.token, "--sha", sha, "--job", job, "--dry-run"]).json.reasons).toContain("origin-not-trusted")
+
+    w.w.prs[7].updatedAt = later()
+    w.save()
+    expect(w.run(["observe"]).json.prs[0].parked).toBe(false)
+    expect(since().changed).toBe(true)
+    expect(w.run(["answer", "--item", "pr:7", "--situation", "external", "--choice", "keep open",
+      "--reason-from", "none", "--scope", "once"]).code).toBe(0)
+    expect(since().reasons).toEqual(["not-parked"])
+    expect(w.run(["digest"]).json.parked).toMatchObject([{ item: `commit:${sha}` }])
   })
 
   test("a new commit is listed after the parked head", () => {
