@@ -67,6 +67,14 @@ test("parked pull requests from other authors stay visible while open", () => {
   expect(md).toContain("`pr:10` changed API: review compatibility")
   expect(md).not.toContain("`pr:11`")
   expect(out.run).toEqual([])
+
+  const job = w.run(["job", "--token", w.token, "--motion", "backlog", "--what", "replace", "--origin", "pr:10"]).json.job
+  w.git(w.repo, "checkout", "-q", "-b", "replacement", "origin/main")
+  w.write("app.rb", "replacement\n")
+  const sha = w.commit("replacement")
+  expect(w.run(["adopt", "--token", w.token, "--job", job, "--sha", sha]).code).toBe(0)
+  expect(board(w).md).toContain("`pr:10` changed API: review compatibility")
+  expect(w.run(["digest"]).json.parked).toContainEqual(expect.objectContaining({ item: "pr:10", needs: "fact" }))
 })
 
 // Every registered repository, as the session that reads the whole fleet asks for it.

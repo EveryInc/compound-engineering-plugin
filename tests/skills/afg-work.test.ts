@@ -510,12 +510,13 @@ print(json.dumps({"code": code, "json": json.loads(out.getvalue()), "slept": sle
   test("a local follow-up on the run's own PR still counts that PR against the cap", () => {
     const w = new World(HANDS_OFF + "autonomous_open_pr_cap: 1\n").begin()
     const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
-    ledgerRow(w, { event: "job", job: "first", motion: "stack", origin: "internal", opens_pr: true })
-    ledgerRow(w, { event: "adopt", job: "first", pr: 7, head })
+    ledgerRow(w, { event: "job", at: ago(30), job: "first", motion: "stack", origin: "internal", opens_pr: true })
+    ledgerRow(w, { event: "adopt", at: ago(30), job: "first", pr: 7, head })
     ledgerRow(w, { event: "park", item: "pr:7", needs: "fact" })
     ledgerRow(w, { event: "job", job: "next", motion: "backlog", origin: "pr:7" })
     ledgerRow(w, { event: "adopt", job: "next", sha: "b".repeat(40) })
     expect(w.run(["job", "--token", w.token, ...PLAIN, "--opens-pr"]).json.reasons).toEqual(["open-pr-cap"])
+    expect(w.run(["digest", "--hours", "24"]).json.parked).toEqual([])
   })
 
   test("reads the settings again, so what was turned off meanwhile does not start", () => {
@@ -1583,6 +1584,20 @@ describe("recorded decisions", () => {
 
 const store = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString().replace(/\.\d+Z/, "Z")
+
+test("adoption still takes up ordinary deferrals and PR-to-PR replacements", () => {
+  const w = new World().begin()
+  const rows = [
+    { event: "park", item: "pr:7", needs: "later" },
+    { event: "job", job: "local", motion: "backlog", origin: "pr:7" },
+    { event: "adopt", job: "local", sha: "a".repeat(40) },
+    { event: "park", item: "pr:8", needs: "authority" },
+    { event: "job", job: "remote", motion: "backlog", origin: "pr:8" },
+    { event: "adopt", job: "remote", pr: 9, head: "b".repeat(40) },
+  ]
+  appendFileSync(store(w), rows.map(r => JSON.stringify({ at: ago(1), ...r }) + "\n").join(""))
+  expect(w.run(["digest"]).json.parked).toEqual([])
+})
 
 test.each([["pull requests", true], ["commits", false]])("a busy day's digest of %s is short, counts what it leaves out, and keeps what the owner must see", (_n, prs) => {
   const w = new World().begin()
