@@ -819,6 +819,11 @@ fi
 if [ "$FIXED_ROUTE" = codex ]; then
   printf '\nYour sandbox is read-only and no approval is available: never request escalated or out-of-sandbox permissions (for example to launch a browser, use the network, or write outside the repository). Any permission request ends this review with no result. When a check needs more access than the sandbox gives, reason from the source instead and name the unrun check in reasoning.\n' >> "$PROMPT_FILE"
 fi
+# Antigravity ends the turn with an empty reply when a shell command is refused,
+# and its usual first step is `git status`.
+if [ "$FIXED_ROUTE" = antigravity ]; then
+  printf '\nNo shell is available and no approval is possible: never run a shell command, git included. A refused command ends this review with no result. Use only your file reading and search tools, and when a check needs a command, reason from the source instead and name the unrun check in reasoning.\n' >> "$PROMPT_FILE"
+fi
 
 # --- run machinery -----------------------------------------------------------
 # Every route streams the ACP session, so the idle cap is the liveness guard and
