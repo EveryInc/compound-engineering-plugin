@@ -778,11 +778,16 @@ describe("a review after a rebase", () => {
     if (back) w.git(w.repo, "revert", "--no-edit", "HEAD")
     w.git(w.repo, "push", "-q", "origin", "main")
     const second = commit(change)
-    return w.run(["direct", "--token", w.token, "--sha", second, "--job", job]).json
+    const result = w.run(["direct", "--token", w.token, "--sha", second, "--job", job]).json
+    return { ...result, w, first }
   }
 
-  test("still counts for the same change beside unrelated work", () => {
-    expect(moved({ "docs/a.md": "x\n" }).landed).toBeTruthy()
+  test("still counts for the same change beside unrelated work and appears in the audit after landing", () => {
+    const { w, first, landed } = moved({ "docs/a.md": "x\n" })
+    expect(landed).toBeTruthy()
+    const [report] = w.run(["audit", "--token", w.token]).json.jobs
+    expect(report.head).toBe(landed)
+    expect(report.review).toMatchObject({ carried_from: first })
   })
   test.each([
     ["the change differs", { "docs/a.md": "x\n" }, "three\n", {}, "review-missing", false],

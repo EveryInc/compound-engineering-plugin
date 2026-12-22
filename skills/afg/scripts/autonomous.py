@@ -1604,12 +1604,16 @@ def change_of(base, head):
 
 
 def carried_review(rows, subject, head, base):
+    return carried_review_on(rows, subject, head, base, ONTO)
+
+
+def carried_review_on(rows, subject, head, base, onto):
     """A review of this exact change on an earlier base, when nothing in the folders it touches has moved since."""
     jobs = {r["job"] for r in rows if r["event"] == "adopt" and (r.get("sha") == head or f"pr:{r.get('pr')}" == subject)}
     mine = {f"direct:{r['sha']}" if r.get("sha") else f"pr:{r.get('pr')}" for r in rows if r["event"] == "adopt" and r["job"] in jobs}
     # The latest word on this job's work, whatever it was about.
     last = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == "review" and r.get("subject") in mine
-                 and r.get("onto") == ONTO), None)
+                 and r.get("onto") == onto), None)
     if not last or not last.get("ok") or not last.get("change") or last["change"] != change_of(base, head):
         return None
     if git("merge-base", "--is-ancestor", last["from"], base, check=False).returncode != 0:
@@ -3567,7 +3571,7 @@ def job_report(repo, rows, job_id, head):
                   and r.get("head") == head and r.get("ok")), None)
         if not r and kind == "review":
             try:
-                r = carried_review(rows, subject, head, repo.tip())
+                r = audit_carried_review(repo, rows, subject, head, adopts[-1])
             except UNREADABLE:
                 r = None
             return {"base": r["base"], "carried_from": r["head"]} if r else None
@@ -3580,6 +3584,27 @@ def job_report(repo, rows, job_id, head):
         verdict = next((r for r in reversed(rows) if r["event"] == "upstream-verdict" and r["job"] == job_id and r["sha"] == head), None)
         return {**out, "reproduce": passed("reproduce"), "verdict": {"ok": verdict["ok"], "no": verdict["no"]} if verdict else None}
     return {**out, "test": passed("test"), "review": passed("review")}
+
+
+def audit_carried_review(repo, rows, subject, head, adoption):
+    """Use the adopted branch, and replay a script landing only with evidence available at its gate."""
+    key = "pr" if adoption.get("pr") else "sha"
+    onto = adoption.get("onto")
+    intent = None
+    for i, row in enumerate(rows):
+        if row.get(key) != adoption[key] or row.get("head") != head or row.get("onto") != onto:
+            continue
+        if row["event"] == "land-intent":
+            intent = i
+        elif row["event"] == "land":
+            if row.get("by") != "script" or intent is None:
+                return None
+            base = rows[intent].get("base")
+            if not base or not SHA.fullmatch(base):
+                return None
+            return carried_review_on(rows[:intent], subject, head, base, onto)
+    base = branch_tip(repo, onto, {})
+    return carried_review_on(rows, subject, head, base, onto) if base else None
 
 
 def cmd_audit(a, repo):
