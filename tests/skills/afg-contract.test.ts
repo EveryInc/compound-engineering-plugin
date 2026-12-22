@@ -423,7 +423,7 @@ describe("the page a person reads", () => {
     own(w, 7, "climb", "--kind", "speed")
     const out = w.run(["page", "--pr", "7"]).json
     expect(out.why_you).toEqual(["The contract says a person looks at this kind of work."])
-    expect(new Set(out.waiting_for)).toEqual(new Set(["rule-unjudged"]))
+    expect(out.waiting_for).toEqual(["rule-unjudged"])
     expect(readFileSync(out.page, "utf8")).toContain("Still missing before it can land")
     const text = readFileSync(out.page, "utf8")
     for (const part of ["1 file, 1 added, 1 removed", "app.rb", "Independent review", "clean", "git revert"]) expect(text).toContain(part)
