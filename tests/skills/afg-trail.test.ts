@@ -170,6 +170,64 @@ describe("the audit", () => {
     expect(a.jobs[0].test.base).toMatch(/^[0-9a-f]{40}$/)
   })
 
+  function rebasedReview() {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const files = { "lib/example.rb": "two\n" }
+    const reviewed = w.pr(7, files, { login: ME })
+    t(w, "adopt", "--job", id, "--pr", "7", "--head", reviewed)
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], w.reviewJson(reviewed)).json.ok).toBe(true)
+    const review = rows(w, "receipt")[0]
+
+    w.write("docs/other.md", "x\n")
+    const base = w.commit("unrelated change")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    w.git(w.repo, "rebase", "main", "pr7")
+    const head = w.head()
+    w.git(w.repo, "push", "-q", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+    w.git(w.repo, "checkout", "-q", "main")
+    w.w.prs[7].headRefOid = head
+    w.w.prs[7].api_commits[0].sha = head
+    w.save()
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", head).json.job).toBe(id)
+    return { w, review, base, head, reviewed }
+  }
+
+  test("a PR audit keeps the review carried by the landing gate", () => {
+    const { w, head, review, reviewed } = rebasedReview()
+    expect(t(w, "test", "--pr", "7").json.ok).toBe(true)
+    expect(w.land(7, head).json.landed).toBe(7)
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(head)
+    expect(report.review).toEqual({ base: review.base, carried_from: reviewed })
+  })
+
+  test.each(["late review", "other PR", "person", "missing base", "symbolic base", "different branch"])(
+    "a landed PR cannot inherit a review without matching gate evidence: %s", (reason) => {
+      const { w, head, base, review } = rebasedReview()
+      const onto = reason === "different branch" ? "release" : undefined
+      if (onto) add(w, { ...rows(w, "adopt").at(-1), onto })
+      if (reason === "late review") add(w, { ...review, ok: false })
+      const landing = { at: ago(0), pr: 7, head, motion: "stack", onto }
+      const recorded = reason === "missing base" ? undefined : reason === "symbolic base" ? "main" : base
+      add(w, { ...landing, event: "land-intent", pr: reason === "other PR" ? 8 : 7, base: recorded })
+      add(w, { ...landing, event: "land", by: reason === "person" ? "person" : "script", merge_sha: head })
+      if (reason === "late review") add(w, review)
+      expect(t(w, "audit").json.jobs[0].review).toBeNull()
+    },
+  )
+
+  test("pending work uses its recorded target, ignoring an unconfirmed intent and a different current policy", () => {
+    const { w, head, base, review, reviewed } = rebasedReview()
+    const onto = "release"
+    w.git(w.repo, "push", "-q", "origin", `${base}:refs/heads/release`, `${head}:refs/heads/main`)
+    add(w, { ...rows(w, "adopt").at(-1), onto })
+    add(w, { ...review, onto })
+    add(w, { at: ago(0), event: "land-intent", pr: 7, head, onto, base: head })
+    add(w, { ...review, ok: false })
+    expect(t(w, "audit").json.jobs[0].review).toEqual({ base: review.base, carried_from: reviewed })
+  })
+
   test("a passing test made before main moved still counts for the same head, with the base it ran on", () => {
     const w = new World().begin()
     const { head } = adopted(w)
