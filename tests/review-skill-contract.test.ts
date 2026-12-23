@@ -1256,6 +1256,10 @@ describe("ce-code-review contract", () => {
 
     expect(skill).toContain("The one permitted write is saving their full analysis")
     expect(template).toContain("This is the ONE write operation you are permitted to make")
+    // A failed artifact write must not cost the detail tier: the reviewer returns the
+    // full analysis and the parent saves it as the artifact.
+    expect(template).toMatch(/If the write fails[^\n]*Return the full analysis[^\n]*in place of the compact return/)
+    expect(skill).toMatch(/file write failed returns its full analysis[^\n]*save that return verbatim as the artifact/)
   })
 
   test("data-migration reviewer consolidates schema drift and migration safety", async () => {
