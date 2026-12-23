@@ -2460,6 +2460,9 @@ def cmd_looked(a, repo):
 def looked_at(repo, rows):
     out = {}
     for r in rows:
+        # Saved checks can start failing without a new commit. Only a later survey can clear that motion again.
+        if r["event"] == "main-check" and not r["ok"] and r["tip"] == repo.tip():
+            out.pop("main-red", None)
         if r["event"] == "looked" and r["tip"] == repo.tip() and parse_iso(r["at"]) > now() - timedelta(days=PARK_DAYS):
             out[r["motion"]] = {"at": r["at"], "what": r["what"]}
     return out
