@@ -611,10 +611,19 @@ describe("what running it taught", () => {
 
   test("a repair may start when the saved checks fail here although hosted checks are green", () => {
     const w = new World(HANDS_OFF.replace("run: true", "run: test -f absent")).begin()
+    const note = (motion: string, what: string) => w.run(["looked", "--token", w.token, "--motion", motion, "--what", what])
+    note("main-red", "checks passed")
+    note("backlog", "no issues")
+    expect(w.run(["observe"]).json.looked["main-red"].what).toBe("checks passed")
     expect(job(w, "main-red").json.reasons).toEqual(["main-not-red"])
     expect(w.run(["check", "--saved"]).code).toBe(3)
     expect(w.run(["check", "--saved", "--token", w.token]).json.ok).toBe(false)
+    const { looked } = w.run(["observe"]).json
+    expect(looked["main-red"]).toBeUndefined()
+    expect(looked.backlog.what).toBe("no issues")
     expect(job(w, "main-red").json.job).toBeString()
+    note("main-red", "repair in progress")
+    expect(w.run(["observe"]).json.looked["main-red"].what).toBe("repair in progress")
     const ok = new World().begin()
     expect(ok.run(["check", "--saved", "--token", ok.token]).json.ok).toBe(true)
     expect(job(ok, "main-red").json.reasons).toEqual(["main-not-red"])
