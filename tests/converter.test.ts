@@ -415,6 +415,31 @@ describe("convertClaudeToOpenCode", () => {
     expect(afterBlock).not.toContain("try {")
   })
 
+  test("runs hooks that share an OpenCode event in order and keeps the failure guard", async () => {
+    const plugin = await loadClaudePlugin(fixtureRoot)
+    plugin.hooks = {
+      hooks: {
+        PostToolUse: [{ hooks: [{ type: "command", command: "always" }] }],
+        PostToolUseFailure: [{ hooks: [{ type: "command", command: "failed" }] }],
+      },
+    }
+    const bundle = convertClaudeToOpenCode(plugin, { agentMode: "subagent", inferTemperature: false, permissions: "none" })
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "converted-hooks-"))
+    try {
+      const modulePath = path.join(dir, "converted-hooks.ts")
+      await fs.writeFile(modulePath, bundle.plugins.find((file) => file.name === "converted-hooks.ts")!.content)
+      const ran: string[] = []
+      const mod = await import(modulePath)
+      const handlers = await mod.default({ $: (_: TemplateStringsArray, command: { raw: string }) => ran.push(command.raw) })
+      await handlers["tool.execute.after"]({})
+      expect(ran).toEqual(["always"])
+      await handlers["tool.execute.after"]({ error: true })
+      expect(ran).toEqual(["always", "always", "failed"])
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("hook fields reach converted-hooks.ts only as data", async () => {
     const plugin: ClaudePlugin = {
       root: "/tmp/untrusted",

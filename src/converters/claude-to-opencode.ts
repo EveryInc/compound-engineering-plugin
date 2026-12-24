@@ -232,7 +232,7 @@ function convertMcp(servers: Record<string, ClaudeMcpServer>): Record<string, Op
 }
 
 function convertHooks(hooks: ClaudeHooks) {
-  const handlerBlocks: string[] = []
+  const bodies = new Map<string, string[]>()
   const hookMap = hooks.hooks
   const unmappedEvents: string[] = []
 
@@ -244,16 +244,21 @@ function convertHooks(hooks: ClaudeHooks) {
     }
     if (matchers.length === 0) continue
     for (const event of mapping.events) {
-      handlerBlocks.push(
-        renderHookHandlers(event, matchers, {
+      const parts = bodies.get(event) ?? []
+      parts.push(
+        renderHookBody(event, matchers, {
           useToolMatcher: mapping.type === "tool" || mapping.type === "permission",
           requireError: mapping.requireError ?? false,
           note: mapping.note,
         }),
       )
+      bodies.set(event, parts)
     }
   }
 
+  const handlerBlocks = Array.from(bodies, ([event, parts]) =>
+    `    "${event}": async (input) => {\n${parts.join("\n")}\n    }`,
+  )
   const unmappedComment = unmappedEvents.length > 0
     ? `// Unmapped Claude hook events: ${commentText(unmappedEvents.join(", "))}\n`
     : ""
@@ -266,7 +271,7 @@ function convertHooks(hooks: ClaudeHooks) {
   }
 }
 
-function renderHookHandlers(
+function renderHookBody(
   event: string,
   matchers: ClaudeHooks["hooks"][string],
   options: { useToolMatcher: boolean; requireError: boolean; note?: string },
@@ -286,9 +291,9 @@ function renderHookHandlers(
   const isPreToolUse = event === "tool.execute.before"
   const note = options.note ? `    // ${options.note}\n` : ""
   if (isPreToolUse) {
-    return `    "${event}": async (input) => {\n${note}    try {\n  ${wrapped}\n    } catch (err) {\n      console.error("[hook] ${event} error (non-fatal):", err)\n    }\n    }`
+    return `${note}    try {\n  ${wrapped}\n    } catch (err) {\n      console.error("[hook] ${event} error (non-fatal):", err)\n    }`
   }
-  return `    "${event}": async (input) => {\n${note}${wrapped}\n    }`
+  return `${note}${wrapped}`
 }
 
 function renderHookStatements(
