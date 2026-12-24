@@ -20,7 +20,7 @@ export type ClaudeManifest = {
   agents?: string | string[]
   commands?: string | string[]
   skills?: string | string[]
-  hooks?: string | string[] | ClaudeHooks
+  hooks?: string | ClaudeInlineHooks | Array<string | ClaudeInlineHooks>
   mcpServers?: Record<string, ClaudeMcpServer> | string | string[]
 }
 
@@ -99,3 +99,5 @@ export type ClaudeHookMatcher = {
 export type ClaudeHooks = {
   hooks: Record<string, ClaudeHookMatcher[]>
 }
+
+export type ClaudeInlineHooks = ClaudeHooks | ClaudeHooks["hooks"]

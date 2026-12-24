@@ -7,6 +7,7 @@ import type {
   ClaudeAgent,
   ClaudeCommand,
   ClaudeHooks,
+  ClaudeInlineHooks,
   ClaudeManifest,
   ClaudeMcpServer,
   ClaudePlugin,
@@ -154,17 +155,14 @@ async function loadHooks(root: string, hooksField?: ClaudeManifest["hooks"]): Pr
     hookConfigs.push(await readJson<ClaudeHooks>(defaultPath))
   }
 
-  if (hooksField) {
-    if (typeof hooksField === "string" || Array.isArray(hooksField)) {
-      const hookPaths = toPathList(hooksField)
-      for (const hookPath of hookPaths) {
-        const resolved = resolveWithinRoot(root, hookPath, "hooks path")
-        if (await pathExists(resolved)) {
-          hookConfigs.push(await readJson<ClaudeHooks>(resolved))
-        }
-      }
-    } else {
-      hookConfigs.push(hooksField)
+  for (const source of hooksField ? [hooksField].flat() : []) {
+    if (typeof source !== "string") {
+      hookConfigs.push(wrapInlineHooks(source))
+      continue
+    }
+    const resolved = resolveWithinRoot(root, source, "hooks path")
+    if (await pathExists(resolved)) {
+      hookConfigs.push(await readJson<ClaudeHooks>(resolved))
     }
   }
 
@@ -278,6 +276,11 @@ async function collectFiles(dirs: string[]): Promise<string[]> {
     for (const file of entries) files.add(file)
   }
   return [...files]
+}
+
+/** Claude Code declares inline manifest hooks as the bare event map, without the `hooks` key a hooks file has. */
+function wrapInlineHooks(inline: ClaudeInlineHooks): ClaudeHooks {
+  return "hooks" in inline ? (inline as ClaudeHooks) : { hooks: inline }
 }
 
 function mergeHooks(hooksList: ClaudeHooks[]): ClaudeHooks {

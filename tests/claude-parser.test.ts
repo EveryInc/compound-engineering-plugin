@@ -302,6 +302,29 @@ describe("loadClaudePlugin", () => {
     )
   })
 
+  test.each(["event map", "wrapped event map", "array of paths and event maps"])(
+    "loads hooks the manifest declares inline as %s",
+    async (form) => {
+      const root = await makeMinimalPluginRoot()
+      const inline = { PostToolUse: [{ matcher: "Write", hooks: [{ type: "command" as const, command: "echo inline" }] }] }
+      const fromFile = { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command" as const, command: "echo file" }] }] }
+      await fs.writeFile(path.join(root, "extra-hooks.json"), JSON.stringify({ hooks: fromFile }))
+      const hooks = {
+        "event map": inline,
+        "wrapped event map": { hooks: inline },
+        "array of paths and event maps": ["./extra-hooks.json", inline],
+      }[form]
+      await fs.writeFile(
+        path.join(root, ".claude-plugin", "plugin.json"),
+        JSON.stringify({ name: "test-plugin", version: "1.0.0", hooks }),
+      )
+
+      const plugin = await loadClaudePlugin(root)
+
+      expect(plugin.hooks?.hooks).toEqual(Array.isArray(hooks) ? { ...fromFile, ...inline } : inline)
+    },
+  )
+
   test("rejects hook paths that escape the plugin root", async () => {
     await expect(loadClaudePlugin(invalidHooksPathRoot)).rejects.toThrow(
       "Invalid hooks path: ../outside-hooks.json. Paths must stay within the plugin root.",
