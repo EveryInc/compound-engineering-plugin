@@ -24,7 +24,7 @@ export async function loadClaudePlugin(inputPath: string): Promise<ClaudePlugin>
 
   const agents = await loadAgents(await resolveMarkdownComponentPaths(root, "agents", manifest.agents))
   const commands = await loadCommands(await resolveMarkdownComponentPaths(root, "commands", manifest.commands))
-  const skills = await loadSkills(resolveComponentDirs(root, "skills", manifest.skills))
+  const skills = await loadSkills(await resolveComponentDirs(root, "skills", manifest.skills))
   const hooks = await loadHooks(root, manifest.hooks)
 
   const mcpServers = await loadMcpServers(root, manifest)
@@ -160,10 +160,8 @@ async function loadHooks(root: string, hooksField?: ClaudeManifest["hooks"]): Pr
       hookConfigs.push(wrapInlineHooks(source))
       continue
     }
-    const resolved = resolveWithinRoot(root, source, "hooks path")
-    if (await pathExists(resolved)) {
-      hookConfigs.push(await readJson<ClaudeHooks>(resolved))
-    }
+    const resolved = await resolveListedPath(root, source, "hooks path")
+    hookConfigs.push(await readJson<ClaudeHooks>(resolved))
   }
 
   if (hookConfigs.length === 0) return undefined
@@ -205,22 +203,21 @@ function parseAllowedTools(value: unknown): string[] | undefined {
   return undefined
 }
 
-function resolveComponentDirs(
+async function resolveComponentDirs(
   root: string,
   defaultDir: string,
   custom?: string | string[],
-): string[] {
+): Promise<string[]> {
   const dirs = [path.join(root, defaultDir)]
   for (const entry of toPathList(custom)) {
-    dirs.push(resolveWithinRoot(root, entry, `${defaultDir} path`))
+    dirs.push(await resolveListedPath(root, entry, `${defaultDir} path`))
   }
   return dirs
 }
 
 /**
  * Claude Code scans the default `agents/` or `commands/` directory only when the manifest leaves the key unset:
- * listed paths replace it. Each listed path must exist inside the plugin root, also after resolving links,
- * and a listed file must be Markdown.
+ * listed paths replace it. A listed file must be Markdown.
  */
 async function resolveMarkdownComponentPaths(
   root: string,
@@ -229,15 +226,10 @@ async function resolveMarkdownComponentPaths(
 ): Promise<string[]> {
   if (custom === undefined) return [path.join(root, defaultDir)]
   const label = `${defaultDir} path`
-  const realRoot = await fs.realpath(root)
   const paths: string[] = []
   for (const entry of toPathList(custom)) {
-    const resolved = resolveWithinRoot(root, entry, label)
-    const realPath = await fs.realpath(resolved).catch(() => {
-      throw new Error(`Invalid ${label}: ${entry}. Path not found.`)
-    })
-    if (!isContainedPath(realRoot, realPath)) throw outsideRootError(label, entry)
-    if (!resolved.endsWith(".md") && (await fs.stat(realPath)).isFile()) {
+    const resolved = await resolveListedPath(root, entry, label)
+    if (!resolved.endsWith(".md") && (await fs.stat(resolved)).isFile()) {
       throw new Error(`Invalid ${label}: ${entry}. Files must be Markdown (.md).`)
     }
     paths.push(resolved)
@@ -302,11 +294,8 @@ async function loadMcpPaths(
 ): Promise<Record<string, ClaudeMcpServer>[]> {
   const configs: Record<string, ClaudeMcpServer>[] = []
   for (const entry of toPathList(value)) {
-    const resolved = resolveWithinRoot(root, entry, "mcpServers path")
-    if (await pathExists(resolved)) {
-      const raw = await readJson<Record<string, unknown>>(resolved)
-      configs.push(unwrapMcpServers(raw))
-    }
+    const resolved = await resolveListedPath(root, entry, "mcpServers path")
+    configs.push(unwrapMcpServers(await readJson<Record<string, unknown>>(resolved)))
   }
   return configs
 }
@@ -329,6 +318,20 @@ function resolveWithinRoot(root: string, entry: string, label: string): string {
     return resolvedPath
   }
   throw outsideRootError(label, entry)
+}
+
+/** Claude Code rejects a manifest component path that doesn't exist or resolves outside the plugin root. */
+async function resolveListedPath(
+  root: string,
+  entry: string,
+  label: string,
+): Promise<string> {
+  const resolved = resolveWithinRoot(root, entry, label)
+  const realPath = await fs.realpath(resolved).catch(() => {
+    throw new Error(`Invalid ${label}: ${entry}. Path not found.`)
+  })
+  if (!isContainedPath(await fs.realpath(root), realPath)) throw outsideRootError(label, entry)
+  return resolved
 }
 
 function outsideRootError(label: string, entry: string): Error {

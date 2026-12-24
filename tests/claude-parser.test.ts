@@ -229,7 +229,7 @@ describe("loadClaudePlugin", () => {
     expect(plugin.hooks?.hooks.PostToolUse?.[0]?.hooks[0]).toMatchObject({ command: "echo custom" })
   })
 
-  async function writeManifestWithCustomFiles(fields: { agents?: string[]; commands?: string | string[] }): Promise<string> {
+  async function writeManifestWithCustomFiles(fields: Record<string, unknown>): Promise<string> {
     const root = await makeMinimalPluginRoot()
     for (const file of ["agents/default-agent.md", "commands/task.md", "commands/other.md", "extra/task.md", "extra/reviewer.md"]) {
       await fs.mkdir(path.join(root, path.dirname(file)), { recursive: true })
@@ -289,6 +289,9 @@ describe("loadClaudePlugin", () => {
   test.each([
     [{ agents: ["./extra/missing.md"] }, "Invalid agents path: ./extra/missing.md. Path not found."],
     [{ commands: "./missing-dir" }, "Invalid commands path: ./missing-dir. Path not found."],
+    [{ hooks: "./missing-hooks.json" }, "Invalid hooks path: ./missing-hooks.json. Path not found."],
+    [{ mcpServers: ["./missing-mcp.json"] }, "Invalid mcpServers path: ./missing-mcp.json. Path not found."],
+    [{ skills: "./missing-skills" }, "Invalid skills path: ./missing-skills. Path not found."],
     [{ agents: ["./extra/notes.txt"] }, "Invalid agents path: ./extra/notes.txt. Files must be Markdown (.md)."],
   ])("rejects a listed component path that is missing or not Markdown: %o", async (fields, message) => {
     const root = await writeManifestWithCustomFiles(fields)
