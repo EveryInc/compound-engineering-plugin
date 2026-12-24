@@ -394,17 +394,18 @@ def parsed_layer(path):
     return read_parsed(path) if os.path.isfile(path) else None
 
 
-def winning_layer(repo, layer, target):
+def winning_layer(repo, layer, target, local_repo=None):
     """The file whose active `target` would win over a migration into `layer`."""
     order = ["local", "tracked"] if layer == "tracked" else ["local"]
     for name in order:
-        parsed = parsed_layer(layer_path(repo, name))
+        layer_repo = local_repo if name == "local" and local_repo else repo
+        parsed = parsed_layer(layer_path(layer_repo, name))
         if parsed is not None and block_is_set(parsed.block(target)):
             return LAYER_FILES[name]
     return None
 
 
-def key_report(bundle, repo, layer, parsed):
+def key_report(bundle, repo, layer, parsed, local_repo=None):
     report = {"current": [], "retired": [], "unrecognized": []}
     for block in parsed.blocks():
         kind = bundle.classify(block.key)
@@ -416,7 +417,7 @@ def key_report(bundle, repo, layer, parsed):
             if entry.get("kind") == "migrate":
                 row["target"] = entry.get("target")
                 row["values"] = entry.get("values", {})
-                row["target_winning"] = winning_layer(repo, layer, entry.get("target"))
+                row["target_winning"] = winning_layer(repo, layer, entry.get("target"), local_repo)
             elif entry.get("kind") == "relocate":
                 row["file"] = entry.get("file")
                 row["target"] = entry.get("target")
@@ -853,22 +854,32 @@ def load_layer(bundle, repo, layer):
     return (path, parsed) + layer_state(bundle, parsed, layer)
 
 
-def describe_layer(bundle, repo, layer):
-    _path, parsed, state, reason = load_layer(bundle, repo, layer)
+def describe_layer(bundle, repo, layer, local_repo=None):
+    # A linked worktree with no local file reads the primary worktree's copy;
+    # --local-repo lets status report that inherited layer without moving the
+    # tracked file or the write target.
+    effective = local_repo if layer == "local" and local_repo else repo
+    _path, parsed, state, reason = load_layer(bundle, effective, layer)
     row = {"file": LAYER_FILES[layer], "state": state}
     if state != "missing":
         row["reason"] = reason
     if parsed is not None:
-        row["keys"] = key_report(bundle, repo, layer, parsed)
+        row["keys"] = key_report(bundle, repo, layer, parsed, local_repo)
     return row
 
 
-def cmd_status(bundle, repo, _args):
+def cmd_status(bundle, repo, args):
+    raw_local_repo = getattr(args, "local_repo", None)
+    local_repo = os.path.abspath(raw_local_repo) if raw_local_repo else None
+    # The override exists for a checkout that has no local file; a present file
+    # always outranks the inherited one.
+    if local_repo and os.path.isfile(layer_path(repo, "local")):
+        local_repo = None
     return emit({
         "ok": True,
         "bundled_version": bundle.version,
-        "tracked": describe_layer(bundle, repo, "tracked"),
-        "local": describe_layer(bundle, repo, "local"),
+        "tracked": describe_layer(bundle, repo, "tracked", local_repo),
+        "local": describe_layer(bundle, repo, "local", local_repo),
     })
 
 
@@ -1007,6 +1018,8 @@ def main(argv=None):
     for name in ("status", "draft", "verify", "apply"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--repo")
+        if name == "status":
+            cmd.add_argument("--local-repo")
         if name != "status":
             cmd.add_argument("--layer", choices=sorted(LAYER_FILES), required=True)
             cmd.add_argument("--changes", required=name != "draft")
