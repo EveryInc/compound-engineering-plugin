@@ -182,7 +182,7 @@ describe("loadClaudePlugin", () => {
     expect(plugin.mcpServers?.remote?.url).toBe("https://example.com/stream")
   })
 
-  test.each(["distinct", "overlapping"])("merges %s default and custom component paths", async (layout) => {
+  test.each(["distinct", "overlapping"])("combines %s default and custom component paths", async (layout) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "claude-parser-components-"))
     tempRoots.push(root)
     await fs.cp(customPathsRoot, root, { recursive: true })
@@ -195,8 +195,13 @@ describe("loadClaudePlugin", () => {
       await fs.writeFile(manifestPath, JSON.stringify(manifest))
     }
     const plugin = await loadClaudePlugin(root)
-    expect(plugin.agents.map((agent) => agent.name).sort()).toEqual(["custom-agent", "default-agent"])
-    expect(plugin.commands.map((command) => command.name).sort()).toEqual(["custom-command", "default-command"])
+    const listsDefaults = layout === "overlapping"
+    expect(plugin.agents.map((agent) => agent.name).sort()).toEqual(
+      listsDefaults ? ["custom-agent", "default-agent"] : ["custom-agent"],
+    )
+    expect(plugin.commands.map((command) => command.name).sort()).toEqual(
+      listsDefaults ? ["custom-command", "default-command"] : ["custom-command"],
+    )
     expect(plugin.skills.map((skill) => skill.name).sort()).toEqual(["custom-skill", "default-skill"])
     expect(plugin.hooks?.hooks.PreToolUse?.[0]?.hooks[0]).toMatchObject({ command: "echo default" })
     expect(plugin.hooks?.hooks.PostToolUse?.[0]?.hooks[0]).toMatchObject({ command: "echo custom" })
@@ -257,6 +262,16 @@ describe("loadClaudePlugin", () => {
     await expect(loadClaudePlugin(root)).rejects.toThrow(
       "Invalid agents path: ./linked.md. Paths must stay within the plugin root.",
     )
+  })
+
+  test.each([
+    [{ agents: ["./extra/missing.md"] }, "Invalid agents path: ./extra/missing.md. Path not found."],
+    [{ commands: "./missing-dir" }, "Invalid commands path: ./missing-dir. Path not found."],
+    [{ agents: ["./extra/notes.txt"] }, "Invalid agents path: ./extra/notes.txt. Files must be Markdown (.md)."],
+  ])("rejects a listed component path that is missing or not Markdown: %o", async (fields, message) => {
+    const root = await writeManifestWithCustomFiles(fields)
+    await fs.writeFile(path.join(root, "extra", "notes.txt"), "Notes.\n")
+    await expect(loadClaudePlugin(root)).rejects.toThrow(message)
   })
 
   test("rejects custom component paths that escape the plugin root", async () => {

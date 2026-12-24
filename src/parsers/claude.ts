@@ -1,6 +1,6 @@
 import { promises as fs } from "fs"
 import path from "path"
-import { isPathWithinRoot } from "../targets/managed-artifacts"
+import { isContainedPath } from "../targets/managed-artifacts"
 import { parseFrontmatter } from "../utils/frontmatter"
 import { assertSafePathSegment, readJson, readText, pathExists, walkFiles } from "../utils/files"
 import type {
@@ -220,25 +220,31 @@ function resolveComponentDirs(
 }
 
 /**
- * Claude Code loads the agents and commands a manifest lists instead of scanning the default directory.
- * Listed directories are merged with the default one here, but a manifest that names files gives the complete list.
+ * Claude Code scans the default `agents/` or `commands/` directory only when the manifest leaves the key unset:
+ * listed paths replace it. Each listed path must exist inside the plugin root, also after resolving links,
+ * and a listed file must be Markdown.
  */
 async function resolveMarkdownComponentPaths(
   root: string,
   defaultDir: string,
   custom?: string | string[],
 ): Promise<string[]> {
-  const [defaultPath, ...customPaths] = resolveComponentDirs(root, defaultDir, custom)
-  const customEntries = toPathList(custom)
-  let namesFile = false
-  for (const [index, customPath] of customPaths.entries()) {
-    if (!(await isRegularFile(customPath))) continue
-    namesFile = true
-    if (!(await isPathWithinRoot(root, customPath))) {
-      throw outsideRootError(`${defaultDir} path`, customEntries[index])
+  if (custom === undefined) return [path.join(root, defaultDir)]
+  const label = `${defaultDir} path`
+  const realRoot = await fs.realpath(root)
+  const paths: string[] = []
+  for (const entry of toPathList(custom)) {
+    const resolved = resolveWithinRoot(root, entry, label)
+    const realPath = await fs.realpath(resolved).catch(() => {
+      throw new Error(`Invalid ${label}: ${entry}. Path not found.`)
+    })
+    if (!isContainedPath(realRoot, realPath)) throw outsideRootError(label, entry)
+    if (!resolved.endsWith(".md") && (await fs.stat(realPath)).isFile()) {
+      throw new Error(`Invalid ${label}: ${entry}. Files must be Markdown (.md).`)
     }
+    paths.push(resolved)
   }
-  return namesFile ? customPaths : [defaultPath, ...customPaths]
+  return paths
 }
 
 async function isRegularFile(filePath: string): Promise<boolean> {
