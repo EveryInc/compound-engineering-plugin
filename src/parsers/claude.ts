@@ -172,25 +172,25 @@ async function loadHooks(root: string, hooksField?: ClaudeManifest["hooks"]): Pr
   return mergeHooks(hookConfigs)
 }
 
+/** Claude Code loads `.mcp.json` first and merges what the manifest declares into it. */
 async function loadMcpServers(
   root: string,
   manifest: ClaudeManifest,
 ): Promise<Record<string, ClaudeMcpServer> | undefined> {
-  const field = manifest.mcpServers
-  if (field) {
-    if (typeof field === "string" || Array.isArray(field)) {
-      return mergeMcpConfigs(await loadMcpPaths(root, field))
-    }
-    return field as Record<string, ClaudeMcpServer>
-  }
-
+  const configs: Record<string, ClaudeMcpServer>[] = []
   const mcpPath = path.join(root, ".mcp.json")
   if (await pathExists(mcpPath)) {
-    const raw = await readJson<Record<string, unknown>>(mcpPath)
-    return unwrapMcpServers(raw)
+    configs.push(unwrapMcpServers(await readJson<Record<string, unknown>>(mcpPath)))
   }
 
-  return undefined
+  const field = manifest.mcpServers
+  if (typeof field === "string" || Array.isArray(field)) {
+    configs.push(...(await loadMcpPaths(root, field)))
+  } else if (field) {
+    configs.push(field)
+  }
+
+  return field || configs.length > 0 ? mergeMcpConfigs(configs) : undefined
 }
 
 function parseAllowedTools(value: unknown): string[] | undefined {

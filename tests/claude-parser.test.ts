@@ -182,6 +182,28 @@ describe("loadClaudePlugin", () => {
     expect(plugin.mcpServers?.remote?.url).toBe("https://example.com/stream")
   })
 
+  test.each(["inline", "file"])("merges %s manifest MCP servers into .mcp.json", async (form) => {
+    const root = await makeMinimalPluginRoot()
+    await fs.writeFile(
+      path.join(root, ".mcp.json"),
+      JSON.stringify({ mcpServers: { base: { url: "https://base.example" }, shared: { url: "https://old.example" } } }),
+    )
+    const declared = { extra: { url: "https://extra.example" }, shared: { url: "https://new.example" } }
+    await fs.writeFile(path.join(root, "extra-mcp.json"), JSON.stringify({ mcpServers: declared }))
+    await fs.writeFile(
+      path.join(root, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name: "test-plugin", version: "1.0.0", mcpServers: form === "inline" ? declared : "./extra-mcp.json" }),
+    )
+
+    const plugin = await loadClaudePlugin(root)
+
+    expect(plugin.mcpServers).toEqual({
+      base: { url: "https://base.example" },
+      extra: { url: "https://extra.example" },
+      shared: { url: "https://new.example" },
+    })
+  })
+
   test.each(["distinct", "overlapping"])("combines %s default and custom component paths", async (layout) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "claude-parser-components-"))
     tempRoots.push(root)
