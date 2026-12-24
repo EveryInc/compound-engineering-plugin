@@ -116,7 +116,7 @@ describe("ce-pov cross-model panel contract", () => {
 
     expect(panel).toContain("authorizes the panel protocol's normal read-only consultation")
     expect(panel).toContain("Announce the selected peers before dispatch")
-    expect(panel).toMatch(/ask only when a retry adds an unexpected recipient or intermediary/)
+    expect(panel).toMatch(/Ask only when a retry adds an unexpected recipient or intermediary/)
     expect(panel).toContain("shared working tree")
   })
 
@@ -292,9 +292,9 @@ describe("ce-pov cross-model panel contract", () => {
     const panel = await skillFile("references/cross-model-panel.md")
     const prose = compact(panel)
 
-    expect(panel).toContain("pov-<target>.json")
-    expect(prose).toContain("grok-cli`/`grok-cursor` collapsing to `grok`")
-    expect(prose).toMatch(/Pass exactly that\s+path as `--result-path`/)
+    expect(prose).toContain('cross-model-pov.sh" --emit-target "<fixed-route>" "<model-id>"')
+    expect(prose).toContain("Use the returned target for `--label` and pass `<run-dir>/pov-<target>.json` as `--result-path`.")
+    expect(panel).toContain('--label "<target>" --result-path "<run-dir>/pov-<target>.json"')
   })
 
   test("keeps include and exclude path filters explicitly cooperative in the worker prompt", async () => {
@@ -363,6 +363,17 @@ describe("ce-pov cross-model panel contract", () => {
     expect(prose).toContain("independence_verified")
     expect(prose).toMatch(/unexpected recipient or intermediary.*ask/)
     expect(prose).toContain("return failure to the host")
+  })
+
+  test("requires a named model for a pinned Cursor peer and keeps generic Gemini on Antigravity", async () => {
+    const panel = await skillFile("references/cross-model-panel.md")
+    const participants = compact(between(panel, "## 1. Resolve", "## 2. Normalize"))
+
+    expect(participants).toContain("Choose `cursor-model` only when the user gives a specific Cursor model id or names a specific model via Cursor.")
+    expect(participants).toContain("A request for a Gemini peer without a named Cursor model binds `antigravity`.")
+    expect(participants).toContain("Pinned Cursor targets never enter automatic discovery, including bare `oracle`.")
+    expect(participants).toMatch(/Count voices sharing the Cursor intermediary as at most one independent confirmation/)
+    expect(panel).toMatch(/^\| Per-model Cursor target \| `cursor-model` \|$/m)
   })
 
   test("pins the four-part downstream handoff conjunction", async () => {
