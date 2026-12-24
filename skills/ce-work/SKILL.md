@@ -39,7 +39,9 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
    If cross-model execution is selected, read `references/cross-model-execution.md` before any content or authority crosses to the other model. It defines controller initialization, the post-init engine lock, bounded egress, transactions, recovery, and receipts.
 
-   On native execution, work that is one unit, or units that each depend on the one before, runs inline in this context without that reference. Otherwise, before choosing inline, serial, or parallel execution, and before dispatching any worker, read `references/execution-strategy.md`. It decides scheduling, worker packets, and integration. The host orchestrator keeps authoritative verification and makes the canonical commits.
+   On native execution, work that is one unit, or units that each depend on the one before, runs inline in this context without that reference. Otherwise, before choosing inline, serial, or parallel execution, and before dispatching any worker, read `references/execution-strategy.md`.
+
+   Hand a step to a read-only subagent when it would fill this context with output you will not need again, such as a wide search, long logs, or a debugging hunt. Keep only its answer. Small steps, and the code a change needs, stay here.
 
 ### Phase 2: Execute
 

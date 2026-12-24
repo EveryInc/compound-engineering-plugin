@@ -18,7 +18,7 @@ tags:
   - protocol
   - judgment
   - skill-eval
-last_updated: 2026-11-30
+last_updated: 2026-12-23
 ---
 
 # Portable Agent Skill Authoring
@@ -321,6 +321,8 @@ Always-loaded skill prose remains in context throughout the workflow. Extract su
 - Pass large context to subagents by file path plus a short gist rather than duplicating it into prompts.
 
 Dispatch a subagent only for a reason that survives better compaction. There are four: the work must read far more than it returns and the parent will not need the raw material again; independent judgment is the product (review, verification, ideation, judging), so the parent's context would anchor it; substantial units can run in parallel without shared files or state; or the harness can actually select a different model for it. Do the work in the parent when its input lives only in the parent (the conversation, decisions settled this session), when the parent will read the full output back anyway, or when it is a small change to code the parent already read. A fresh subagent sees only what its prompt carries, so a subagent told to "extract the conversation" without being handed it is a broken dispatch, not a cheap one: `ce-compound` once drafted every learning that way. Inlining is not free either. Tokens added to a long-lived parent, such as an `lfg` or `ce-babysit-pr` chain, are re-read on every later turn, and in one measured `ce-code-review` run the orchestrator's cache reads were twice those of its six subagents combined (`review-cost-is-in-entering-the-spine-not-the-findings.md`). Each delegated task still needs a distinct scope, output contract, and synthesis owner.
+
+Chained implementation units do not meet the first reason, because the parent still briefs, reviews, and commits each one. In live `ce-work` evals for #2208, a fresh worker per chained unit cost 2 to 3.6 times as much as working inline and lowered the parent's peak context by about 8% at best. In a session that already held more than 300k tokens, workers did not lower the peak either. Hand off the noisy step inside a unit, not the unit. State when to do it, too: "using subagents is your call" produced no hand-off in seven live runs, while naming the condition produced one in all nine runs of a reading-heavy plan.
 
 The brief is everything the child knows about the run. Telling the child that it does not inherit the conversation does not give it what the conversation held. A brief carries three things the child cannot recover on its own:
 
