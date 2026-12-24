@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
+import { convertClaudeToOpenCode } from "../src/converters/claude-to-opencode"
 import { loadClaudePlugin } from "../src/parsers/claude"
 import { filterSkillsByPlatform } from "../src/types/claude"
 import { materializeClaudePluginFixture } from "./helpers/claude-plugin-fixture"
@@ -199,6 +200,63 @@ describe("loadClaudePlugin", () => {
     expect(plugin.skills.map((skill) => skill.name).sort()).toEqual(["custom-skill", "default-skill"])
     expect(plugin.hooks?.hooks.PreToolUse?.[0]?.hooks[0]).toMatchObject({ command: "echo default" })
     expect(plugin.hooks?.hooks.PostToolUse?.[0]?.hooks[0]).toMatchObject({ command: "echo custom" })
+  })
+
+  async function writeManifestWithCustomFiles(fields: { agents?: string[]; commands?: string | string[] }): Promise<string> {
+    const root = await makeMinimalPluginRoot()
+    for (const file of ["agents/default-agent.md", "commands/task.md", "commands/other.md", "extra/task.md", "extra/reviewer.md"]) {
+      await fs.mkdir(path.join(root, path.dirname(file)), { recursive: true })
+      await fs.writeFile(path.join(root, file), `From ${file}.\n`)
+    }
+    await fs.writeFile(
+      path.join(root, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name: "test-plugin", version: "1.0.0", ...fields }),
+    )
+    return root
+  }
+
+  test("loads only the agents and commands a manifest names as files", async () => {
+    const root = await writeManifestWithCustomFiles({
+      agents: ["./extra/reviewer.md"],
+      commands: ["./extra/task.md", "./commands/other.md"],
+    })
+
+    const plugin = await loadClaudePlugin(root)
+
+    expect(plugin.agents.map((agent) => agent.name)).toEqual(["reviewer"])
+    expect(plugin.commands.map((command) => [command.name, command.body])).toEqual([
+      ["task", "From extra/task.md."],
+      ["other", "From commands/other.md."],
+    ])
+  })
+
+  test("a named command file and a default command of the same name give one OpenCode command", async () => {
+    const root = await writeManifestWithCustomFiles({ commands: "./extra/task.md" })
+
+    const bundle = convertClaudeToOpenCode(await loadClaudePlugin(root), {
+      agentMode: "subagent",
+      inferTemperature: false,
+      permissions: "none",
+    })
+
+    expect(bundle.commandFiles.map((command) => command.name)).toEqual(["task"])
+    expect(bundle.commandFiles[0]?.content).toContain("From extra/task.md.")
+  })
+
+  test.skipIf(process.platform === "win32")("follows a link to a named file only within the plugin root", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "claude-parser-outside-"))
+    tempRoots.push(outside)
+    await fs.writeFile(path.join(outside, "outside.md"), "Outside.\n")
+    const root = await writeManifestWithCustomFiles({ agents: ["./linked.md"] })
+    await fs.symlink(path.join(root, "extra", "reviewer.md"), path.join(root, "linked.md"))
+
+    expect((await loadClaudePlugin(root)).agents.map((agent) => agent.name)).toEqual(["linked"])
+
+    await fs.rm(path.join(root, "linked.md"))
+    await fs.symlink(path.join(outside, "outside.md"), path.join(root, "linked.md"))
+    await expect(loadClaudePlugin(root)).rejects.toThrow(
+      "Invalid agents path: ./linked.md. Paths must stay within the plugin root.",
+    )
   })
 
   test("rejects custom component paths that escape the plugin root", async () => {
