@@ -31,6 +31,8 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 
 `scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
 
+Its order: an explicit port argument; else a `--port` flag in a `package.json` dev/start script; else `PORT=` in `.env`, `.env.local`, or `.env.development`; else `3000`. Pass an explicit port when the user gave `--port N`, or when your active project instructions already in context state the dev-server port. Do not grep instruction files for one: prose mentions in docs, examples, and troubleshooting are unreliable and false-positive-prone, while config files and `.env` are trustworthy. Manual mode uses that port as-is: the user controls their own server, so do not scan for alternatives.
+
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh");
