@@ -162,12 +162,17 @@ acpx_antigravity_home() {   # <private-dir> -> GEMINI_HOME path
 
 # Wrapper for acpx `--agent <path>` so native `agy acp` receives `--gemini-dir`
 # without whitespace-splitting hazards and strips `--uid=*` if passed.
-acpx_agy_wrapper() {   # <private-dir> <gemini-home> -> wrapper path
-  local real wrapper="$1/agy-acp"
+acpx_agy_wrapper() {   # <private-dir> <gemini-home> <review|work> -> wrapper path
+  local real wrapper="$1/agy-acp" customizations
+  case "$3" in
+    review) customizations=' --include-default-customizations=false' ;;
+    work) customizations='' ;;
+    *) return 1 ;;
+  esac
   real="$(command -v agy)" || return 1
   {
     printf '#!/bin/sh\nn=$#\nwhile [ "$n" -gt 0 ]; do\n  a=$1; shift\n  case "$a" in --uid=*) ;; *) set -- "$@" "$a" ;; esac\n  n=$((n - 1))\ndone\n'
-    printf 'exec %s acp --gemini-dir %s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")"
+    printf 'exec %s acp --gemini-dir %s --process-per-session%s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")" "$customizations"
   } > "$wrapper" && chmod 700 "$wrapper" || return 1
   printf '%s' "$wrapper"
 }
@@ -598,7 +603,7 @@ if [ "${1:-}" = "--check-model" ]; then
   GEMINI_HOME_DIR="$(acpx_antigravity_home "$CHECK_DIR")" || { echo "cannot prepare a private Antigravity home" >&2; exit 2; }
   AGY_WRAPPER=""
   if ! acpx_antigravity_legacy; then
-    AGY_WRAPPER="$(acpx_agy_wrapper "$CHECK_DIR" "$GEMINI_HOME_DIR")" || { echo "cannot prepare the agy ACP launcher" >&2; exit 2; }
+    AGY_WRAPPER="$(acpx_agy_wrapper "$CHECK_DIR" "$GEMINI_HOME_DIR" work)" || { echo "cannot prepare the agy ACP launcher" >&2; exit 2; }
   fi
   printf '{"mcpServers":[]}\n' > "$CHECK_DIR/mcp.json"
   open_check_session() {
@@ -1209,7 +1214,7 @@ if [ "$ROUTE" = antigravity ]; then
     exit 2
   }
   if ! acpx_antigravity_legacy; then
-    AGY_WRAPPER="$(acpx_agy_wrapper "$SCRATCH" "$GEMINI_HOME_DIR")" || {
+    AGY_WRAPPER="$(acpx_agy_wrapper "$SCRATCH" "$GEMINI_HOME_DIR" work)" || {
       publish_unavailable "transport unavailable (pre-egress, route): cannot prepare the agy ACP launcher" || exit 2
       exit 2
     }

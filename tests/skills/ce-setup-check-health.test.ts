@@ -1491,7 +1491,7 @@ describe("ce-setup check-health Antigravity peer", () => {
   const enabledAntigravity = "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: antigravity\n"
 
   async function runAntigravity(
-    opts: { config?: string; agyCli?: boolean; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
+    opts: { config?: string; agyCli?: boolean | "outdated"; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
   ): Promise<RunResult & { root: string }> {
     const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-agy-"))
     const stubBin = path.join(root, "stub-bin")
@@ -1500,7 +1500,16 @@ describe("ce-setup check-health Antigravity peer", () => {
       await writeFile(file, "#!/bin/sh\nexit 0\n")
       await chmod(file, 0o755)
     }
-    if (opts.agyCli) await writeExecutable(path.join(stubBin, "agy"))
+    if (opts.agyCli) {
+      const agy = path.join(stubBin, "agy")
+      await writeExecutable(agy)
+      if (opts.agyCli !== "outdated") {
+        await writeFile(agy, `#!/bin/sh
+[ "$*" = "acp --help" ] || exit 1
+echo '--gemini-dir --process-per-session --include-default-customizations' >&2
+`)
+      }
+    }
     if (opts.runtime) await writeExecutable(path.join(stubBin, "agy_acp_server.par"))
     if (opts.helperBeside) await writeExecutable(path.join(stubBin, "localharness_external"))
     const extraEnv: Record<string, string> = {}
@@ -1554,6 +1563,12 @@ describe("ce-setup check-health Antigravity peer", () => {
     expect(result.stdout).toContain("🟡  antigravity -- unavailable: Gemini cross-model peer")
     expect(result.stdout).toContain("agy_acp_server.par not found on PATH")
     expect(result.stdout).toContain(registry)
+  })
+
+  test("an outdated agy shadows even a working standalone runtime", async () => {
+    const result = await runAntigravity({ agyCli: "outdated", runtime: true, helperBeside: true })
+    expect(result.stdout).toContain("update agy")
+    expect(result.stdout).not.toContain("🟢  antigravity")
   })
 
   test("agy CLI on PATH satisfies antigravity without agy_acp_server.par or localharness_external", async () => {

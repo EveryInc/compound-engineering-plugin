@@ -237,12 +237,17 @@ acpx_antigravity_home() {   # <private-dir> -> GEMINI_HOME path
 
 # Wrapper for acpx `--agent <path>` so native `agy acp` receives `--gemini-dir`
 # without whitespace-splitting hazards and strips `--uid=*` if passed.
-acpx_agy_wrapper() {   # <private-dir> <gemini-home> -> wrapper path
-  local real wrapper="$1/agy-acp"
+acpx_agy_wrapper() {   # <private-dir> <gemini-home> <review|work> -> wrapper path
+  local real wrapper="$1/agy-acp" customizations
+  case "$3" in
+    review) customizations=' --include-default-customizations=false' ;;
+    work) customizations='' ;;
+    *) return 1 ;;
+  esac
   real="$(command -v agy)" || return 1
   {
     printf '#!/bin/sh\nn=$#\nwhile [ "$n" -gt 0 ]; do\n  a=$1; shift\n  case "$a" in --uid=*) ;; *) set -- "$@" "$a" ;; esac\n  n=$((n - 1))\ndone\n'
-    printf 'exec %s acp --gemini-dir %s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")"
+    printf 'exec %s acp --gemini-dir %s --process-per-session%s "$@"\n' "$(printf '%q' "$real")" "$(printf '%q' "$2")" "$customizations"
   } > "$wrapper" && chmod 700 "$wrapper" || return 1
   printf '%s' "$wrapper"
 }
@@ -794,7 +799,7 @@ AGY_WRAPPER=""
 if [ "$FIXED_ROUTE" = antigravity ]; then
   GEMINI_HOME_DIR="$(acpx_antigravity_home "$PEER_WORKDIR")" || { cleanup_private_scratch; skip "transport unavailable (pre-egress, route): cannot prepare a private Antigravity home"; }
   if ! acpx_antigravity_legacy; then
-    AGY_WRAPPER="$(acpx_agy_wrapper "$PEER_WORKDIR" "$GEMINI_HOME_DIR")" || { cleanup_private_scratch; skip "transport unavailable (pre-egress, route): cannot prepare the agy ACP launcher"; }
+    AGY_WRAPPER="$(acpx_agy_wrapper "$PEER_WORKDIR" "$GEMINI_HOME_DIR" review)" || { cleanup_private_scratch; skip "transport unavailable (pre-egress, route): cannot prepare the agy ACP launcher"; }
   fi
 fi
 PI_WRAPPER=""
@@ -908,6 +913,10 @@ build_cmd() {
 # so it adds no latency to a fast run. Keep this block byte-identical across
 # the peer worker scripts (lifecycle parity).
 _HEARTBEAT_PID=""
+agy_diagnostics() {
+  [ "$PEER_ROUTE" = antigravity ] && [ "${CROSS_MODEL_ACP_DIAGNOSTICS:-0}" = 1 ]
+}
+
 start_heartbeat() {
   local every="${CROSS_MODEL_HEARTBEAT_SECS:-60}" parent_pid="$$"
   # Floor to 1s: a non-numeric or 0 value would make `sleep` return instantly and
@@ -1096,6 +1105,19 @@ attempt_route() {   # <provider> <route>
     fi
   fi
   outcome="$(acpx_outcome "$PEERLOG")"
+  if agy_diagnostics; then
+    local backend=agy stats
+    acpx_antigravity_legacy && backend=standalone
+    # Count only message frames. A model reply is not a trusted log message.
+    stats="$(jq -Rn -r '
+      reduce (inputs | fromjson? | select(.method == "session/update" and .params.update.sessionUpdate == "agent_message_chunk")) as $frame
+        ({chunks:0, backend_502:false}; .chunks += 1 |
+          .backend_502 = (.backend_502 or (($frame.params.update.content.text // "") | contains("Bad Gateway: Failed to connect to backend API")))) |
+      "chunks=\(.chunks) backend_502=\(.backend_502)"' < "$PEERLOG" 2>/dev/null)" || stats="counts=unavailable"
+    local stop="$outcome"
+    case "$stop" in end_turn|error|incomplete|not-sent|cancelled|max_tokens|refusal|max_turn_requests) ;; *) stop=other ;; esac
+    log "ACP backend=$backend outcome=$stop exit=$PEER_EXIT $stats"
+  fi
   case "$outcome" in
     end_turn)
       RUN_SUCCEEDED=true

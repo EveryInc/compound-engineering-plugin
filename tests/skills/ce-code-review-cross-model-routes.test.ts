@@ -1703,7 +1703,9 @@ describe("cross-model-adversarial-review antigravity route", () => {
       expect(forwarded[0]).toBe("acp")
       expect(forwarded[1]).toBe("--gemini-dir")
       expect(forwarded[2]).toMatch(/gemini-home$/)
-      expect(forwarded.slice(3)).toEqual(["--extra", "arg with spaces"])
+      expect(forwarded.slice(3)).toEqual([
+        "--process-per-session", "--include-default-customizations=false", "--extra", "arg with spaces",
+      ])
       const out = published(runDir, "adversarial-antigravity.json")
       expect(out.model_requested).toBe("gemini-4-neon")
       expect(out.model_actual).toBe("gemini-4-neon")
