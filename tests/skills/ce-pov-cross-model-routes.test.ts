@@ -934,6 +934,15 @@ describe("ce-pov codex account catalog (#2074)", () => {
 })
 
 describe("ce-pov antigravity route", () => {
+  // Antigravity ends the turn with an empty reply when a shell command is refused.
+  test("the prompt rules out shell commands", () => {
+    const sb = sandbox(["agy"])
+    const dir = runDir()
+    const result = run(["claude", "antigravity", payload(), dir], dir, sb.env)
+    expect(result.files).toContain("pov-antigravity.json")
+    expect(readFileSync(`${sb.logs.prompt}.1`, "utf8")).toContain("never run a shell command")
+  })
+
   test("--emit-adapter antigravity requests Argon read-only at thought_level=high with a private GEMINI_HOME (and thinking_level for legacy runtime)", () => {
     const command = emit("antigravity", sandbox(["agy"]).env)
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
