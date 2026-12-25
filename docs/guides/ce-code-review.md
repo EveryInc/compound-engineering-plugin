@@ -118,9 +118,9 @@ Four things worth knowing:
 - **Placement scopes it.** A file at the repo root governs the whole checkout. One at `skills/CODING_STANDARDS.md` governs only what is under `skills/`. Several can apply to the same file at once.
 - **Any format works.** Prose, bullets, tables, nested headings, with or without frontmatter. The content is the contract. A paragraph of plain English is a valid rules file.
 - **It replaces the instruction file as criteria, per changed file.** `CLAUDE.md` and `AGENTS.md` remain the criteria for any changed file that no `CODING_STANDARDS.md` governs, so a repo that has never written one keeps the review it already had. No file is ever graded against both kinds, and the report names the fallback in Coverage when it supplies the criteria.
-- **It can grow.** An instruction file is loaded into every agent's context on every turn, so it stays short and rules get cut for space. A criteria file is read once, by one reviewer, at review time. That is the reason to keep enforceable rules here rather than in `AGENTS.md`. This file has room, and adding to it costs nothing until review runs.
+- **It has room, within limits.** An instruction file is loaded into every agent's context on every turn, so it stays short and rules get cut for space. A criteria file is read once, by one reviewer, at review time. That is the reason to keep enforceable rules here rather than in `AGENTS.md`. Room is not free, though: every rule is one more thing the reviewer weighs on every change, and a file that gains a rule per incident ends up with several rules saying one thing. When a new mistake is another case of a rule already written, widen that rule. [`ce-compound`](./ce-compound.md) does this when it captures a lesson, and [`/ce-setup standards`](./ce-setup.md#review-docs) merges rules that have piled up.
 
-That last point is what makes review strictness compound. Notice a mistake worth preventing, write the rule down, and every review after that catches it.
+That last point is what makes review strictness compound. Notice a mistake worth preventing, write the rule down or widen the one that should have caught it, and every review after that catches it.
 
 ## Repo-owned review policy
 
