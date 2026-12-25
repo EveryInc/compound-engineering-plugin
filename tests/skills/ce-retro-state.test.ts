@@ -415,6 +415,39 @@ describe("retro-state ledger", () => {
     expect(r.json.reason).toContain("Git Bash")
   })
 
+  test("on Windows, retro-state normalizes MSYS discovery paths to native Windows paths before metadata extraction", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const out = mkdtempSync(path.join(root, "run-"))
+    const probe = [
+      "import importlib.util, json, os, shutil, subprocess, sys",
+      `spec = importlib.util.spec_from_file_location('rs', ${JSON.stringify(SCRIPT)})`,
+      "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+      "assert m.normalize_discovered_path('/c/Users/alice/.claude/projects/p/s.jsonl', True) == r'C:\\Users\\alice\\.claude\\projects\\p\\s.jsonl'",
+      "assert m.normalize_discovered_path('/d', True) == 'D:\\\\'",
+      "assert m.normalize_discovered_path(r'C:\\Users\\alice\\s.jsonl', True) == r'C:\\Users\\alice\\s.jsonl'",
+      "assert m.normalize_discovered_path('/c/Users/alice/s.jsonl', False) == '/c/Users/alice/s.jsonl'",
+      "m.IS_WINDOWS = True",
+      "m.windows_bash = lambda: '/bin/fake-git-bash'",
+      "git = shutil.which('git'); real = subprocess.run; seen_meta = []",
+      "def run(argv, **kw):",
+      "    if argv[0] == 'git': return real([git, *argv[1:]], **kw)",
+      "    if argv[0] == '/bin/fake-git-bash':",
+      "        return subprocess.CompletedProcess(argv, 0, '/c/Users/alice/.claude/projects/p/s.jsonl\\n', '')",
+      "    seen_meta.extend(argv)",
+      "    return subprocess.CompletedProcess(argv, 0, json.dumps({'_meta': True, 'files_processed': 1, 'parse_errors': 0}) + '\\n', '')",
+      "subprocess.run = run",
+      "sys.argv = ['retro-state.py', 'sessions', '--days', '7', '--out', sys.argv[1]]",
+      "m.main()",
+      "sys.stderr.write(json.dumps({'meta_argv': seen_meta}))",
+    ].join("\n")
+    const r = spawnSync("python3", ["-c", probe, out], { cwd: main, env, encoding: "utf8" })
+    expect(r.status).toBe(0)
+    const metaArgv: string[] = JSON.parse(r.stderr).meta_argv
+    expect(metaArgv).toContain("C:\\Users\\alice\\.claude\\projects\\p\\s.jsonl")
+    expect(metaArgv).not.toContain("/c/Users/alice/.claude/projects/p/s.jsonl")
+  })
+
   test("sessions and extract fold subagents under their parent and extract them together", () => {
     const { root, env } = sandbox()
     const main = repo(env, root)

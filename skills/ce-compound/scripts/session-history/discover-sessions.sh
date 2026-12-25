@@ -275,23 +275,54 @@ discover_omp() {
     } | awk '!seen[$0]++'
 }
 
+# On Windows shells (Git Bash / MSYS2 / Cygwin), `find` emits POSIX paths
+# like `/c/Users/...` that native Windows Python cannot open (#2183).
+# Convert output lines to native Windows paths in a single batch pass.
+emit_native_paths() {
+    case "$(uname -s 2>/dev/null || true)" in
+        MINGW*|MSYS*|CYGWIN*)
+            if command -v cygpath >/dev/null 2>&1; then
+                cygpath -w -f -
+            else
+                awk '{
+                    if ($0 ~ /^\/[A-Za-z](\/|$)/) {
+                        drive = toupper(substr($0, 2, 1))
+                        rest = substr($0, 3)
+                        gsub(/\//, "\\", rest)
+                        print drive ":" (rest == "" ? "\\" : rest)
+                    } else {
+                        print $0
+                    }
+                }'
+            fi
+            ;;
+        *)
+            cat
+            ;;
+    esac
+}
+
 # --- Dispatch ---
-case "$PLATFORM" in
-    claude)  discover_claude ;;
-    codex)   discover_codex ;;
-    cursor)  discover_cursor ;;
-    pi)      discover_pi ;;
-    omp)     discover_omp ;;
-    all)
-        # Pi and omp share the PI_CODING_AGENT_SESSION_DIR override: when it
-        # is set, both discover functions emit the same flat-dir files, and
-        # the downstream xargs call does not deduplicate. Emit each path once;
-        # platform attribution is unaffected because extract-metadata.py
-        # detects the file shape (title slot => omp, otherwise pi).
-        { discover_claude; discover_codex; discover_cursor; discover_pi; discover_omp; } | awk '!seen[$0]++'
-        ;;
-    *)
-        echo "Unknown platform: $PLATFORM" >&2
-        exit 1
-        ;;
-esac
+run_discovery() {
+    case "$PLATFORM" in
+        claude)  discover_claude ;;
+        codex)   discover_codex ;;
+        cursor)  discover_cursor ;;
+        pi)      discover_pi ;;
+        omp)     discover_omp ;;
+        all)
+            # Pi and omp share the PI_CODING_AGENT_SESSION_DIR override: when it
+            # is set, both discover functions emit the same flat-dir files, and
+            # the downstream xargs call does not deduplicate. Emit each path once;
+            # platform attribution is unaffected because extract-metadata.py
+            # detects the file shape (title slot => omp, otherwise pi).
+            { discover_claude; discover_codex; discover_cursor; discover_pi; discover_omp; } | awk '!seen[$0]++'
+            ;;
+        *)
+            echo "Unknown platform: $PLATFORM" >&2
+            return 1
+            ;;
+    esac
+}
+
+run_discovery | emit_native_paths

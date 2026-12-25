@@ -36,6 +36,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -429,6 +430,21 @@ HOST_APPS = (
 # Keeps each extract-metadata.py call well under the OS argument-length limit.
 METADATA_CHUNK = 400
 IS_WINDOWS = os.name == "nt"
+_MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
+
+
+def normalize_discovered_path(path, is_windows=None):
+    """Convert Git Bash / MSYS drive paths (/c/Users/...) to native Windows paths."""
+    if is_windows is None:
+        is_windows = IS_WINDOWS
+    if not is_windows:
+        return path
+    match = _MSYS_DRIVE_RE.match(path)
+    if not match:
+        return path
+    drive = match.group(1).upper()
+    rest = (match.group(2) or "").replace("/", "\\")
+    return f"{drive}:\\{rest}"
 
 
 def windows_bash():
@@ -549,13 +565,14 @@ def cmd_sessions(args):
         # An inherited session-dir override would win over the home passed here; empty counts as unset.
         env = dict(os.environ, **({HOME_VARS[harness]: store, "PI_CODING_AGENT_SESSION_DIR": ""} if harness else {}))
         found = subprocess.run(discover + (["--platform", harness] if harness else []), capture_output=True, text=True, env=env)
-        got = [f for f in found.stdout.splitlines() if f]
+        got = [normalize_discovered_path(f) for f in found.stdout.splitlines() if f]
         if found.returncode != 0:
             if not harness and not got:
                 raise Failure(EXIT_INVALID, "invalid-input", f"session discovery failed: {found.stderr.strip()}")
             warnings.append(f"discovery{' in ' + store if store else ''} exited {found.returncode}, so some stores may be missing: {found.stderr.strip()[:300]}")
         # Codex discovery also lists ~/.agents/sessions, which says nothing about this home.
-        if harness and any(f.startswith(os.path.join(store, "")) for f in got):
+        store_prefix = os.path.normcase(os.path.join(store, "")) if store else ""
+        if harness and any(os.path.normcase(f).startswith(store_prefix) for f in got):
             active.add((harness, store))
         for f in got:
             real = os.path.realpath(f)

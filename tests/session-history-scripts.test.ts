@@ -2970,4 +2970,88 @@ describe("discover-sessions", () => {
     const files = stdout.trim().split("\n").filter((l) => l.trim())
     expect(files).toEqual([mainPath, worktreePath])
   })
+
+  test.skipIf(process.platform === "win32")("converts MSYS paths with cygpath -w -f - on Git Bash (MINGW/MSYS/CYGWIN)", async () => {
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "msys-home-"))
+    const sessionPath = path.join(tempHome, ".claude/projects/C--work-repo/sess.jsonl")
+    await writeFixture(sessionPath, "claude-session.jsonl")
+
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "msys-bin-"))
+    const logPath = path.join(binDir, "cygpath-args.txt")
+    fs.writeFileSync(
+      path.join(binDir, "uname"),
+      "#!/usr/bin/env bash\necho MINGW64_NT-10.0-22631\n",
+      { mode: 0o755 }
+    )
+    fs.writeFileSync(
+      path.join(binDir, "cygpath"),
+      [
+        "#!/usr/bin/env bash",
+        `printf '%s\\n' "$*" > ${JSON.stringify(logPath)}`,
+        "while IFS= read -r line; do",
+        "  printf 'C:%s\\n' \"${line//\\//\\\\}\"",
+        "done",
+      ].join("\n") + "\n",
+      { mode: 0o755 }
+    )
+
+    try {
+      const { stdout, stderr, exitCode } = await runDiscover(
+        ["my-repo", "7", "--platform", "claude"],
+        {
+          HOME: tempHome,
+          CLAUDE_CONFIG_DIR: "",
+          PATH: `${binDir}:${process.env.PATH ?? ""}`,
+        }
+      )
+      expect(exitCode).toBe(0)
+      expect(stderr).toBe("")
+      expect(fs.readFileSync(logPath, "utf8").trim()).toBe("-w -f -")
+      const files = stdout.trim().split("\n").filter((l) => l.trim())
+      expect(files).toEqual([`C:${sessionPath.replaceAll("/", "\\")}`])
+    } finally {
+      fs.rmSync(tempHome, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test.skipIf(process.platform === "win32")("falls back to MSYS drive-letter conversion when cygpath is unavailable on MINGW", async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "msys-fallback-"))
+    const fakeDrive = path.join(tempRoot, "c/Users/alice/.claude/projects/proj")
+    await writeFixture(path.join(fakeDrive, "s.jsonl"), "claude-session.jsonl")
+
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "msys-nocyg-bin-"))
+    fs.writeFileSync(
+      path.join(binDir, "uname"),
+      "#!/usr/bin/env bash\necho MINGW64_NT-10.0-22631\n",
+      { mode: 0o755 }
+    )
+    // Intercept find to emit an MSYS-style /c/Users/... path while keeping cygpath absent.
+    fs.writeFileSync(
+      path.join(binDir, "find"),
+      "#!/usr/bin/env bash\necho '/c/Users/alice/.claude/projects/proj/s.jsonl'\n",
+      { mode: 0o755 }
+    )
+    for (const tool of ["bash", "awk", "cat", "sed", "basename", "tail"]) {
+      const which = Bun.which(tool)
+      if (which) fs.symlinkSync(which, path.join(binDir, tool))
+    }
+
+    try {
+      const { stdout, stderr, exitCode } = await runDiscover(
+        ["my-repo", "7", "--platform", "claude"],
+        {
+          HOME: path.join(tempRoot, "c/Users/alice"),
+          CLAUDE_CONFIG_DIR: "",
+          PATH: binDir,
+        }
+      )
+      expect(exitCode).toBe(0)
+      expect(stderr).toBe("")
+      expect(stdout.trim()).toBe("C:\\Users\\alice\\.claude\\projects\\proj\\s.jsonl")
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
 })
