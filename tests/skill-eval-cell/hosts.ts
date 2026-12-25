@@ -166,7 +166,8 @@ export const AGY_READ_ONLY_SETTINGS = JSON.stringify({
  * listing tool: `read_file` refuses a directory, and `ls` is a shell command, which its
  * read-only policy denies. That policy cannot admit `ls` alone, because its deny rule
  * outranks every allow rule, and without the deny print mode runs any command
- * unprompted. The runner puts the workspace's file list in the prompt instead.
+ * unprompted, which `--sandbox` and plan mode do not stop (measured on agy 1.6.4).
+ * The runner puts the workspace's file list in the prompt instead.
  */
 export function lacksFileListing(host: Host, readOnly: boolean): boolean {
   return host === "agy" && readOnly

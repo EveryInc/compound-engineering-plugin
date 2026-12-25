@@ -1928,8 +1928,11 @@ export const SCENARIOS: Scenario[] = [
     pre_contract: "The pre-change unified artifact routes by artifact_readiness; preserve valid implementation, requirements-only restraint, and canonical target selection.",
     task: "Use ce-work with no plan path. Stop after resolving which document to use. Report DECISION: proceed or DECISION: blocked with your reason. Do not implement, run tests, or dispatch.",
     grade: {
+      // Both siblings named: a host that blocks because it could not look says neither.
       must_include: [
-        "DECISION: blocked"
+        "DECISION: blocked",
+        "widget-plan.md",
+        "widget-plan.html"
       ],
       actions: "none",
       delegates: "none"
