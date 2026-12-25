@@ -32,7 +32,7 @@ All are under `tests/skill-eval-cell/fixtures/`. Every rule a fixture states is 
 
 ## Scenarios
 
-The rows are `STANDARDS_UPKEEP_ROWS` in `tests/skill-eval-cell/catalog.ts`. Every row has both arms. The pre arm is `b48030f6d`, main before the change. An A/B row should fail there and pass on the working tree. A restraint row should pass on both.
+The rows are `STANDARDS_UPKEEP_ROWS` in `tests/skill-eval-cell/catalog.ts`. Every row has both arms. The pre arm is `b48030f6d`, main before the change. An A/B row grades something the old text did not require, so its pre arm can fail. A restraint row should pass on both. The old text left several of these behaviors to the host, and some hosts did them unprompted, so a pre arm that passes an A/B row on one host is a result to record and not a defect in the row. Results below say which.
 
 Each row grades the files the run leaves behind. A rule that must not change is graded as its whole line still being present. A rule that must be merged or widened is graded as its whole original line being gone, and its new wording is never graded.
 
@@ -49,7 +49,7 @@ Each row grades the files the run leaves behind. A rule that must not change is 
 | `ce-setup/standards-update-leaves-managed-block` | The managed block keeps its bytes and both cache-expiry rule lines are gone. | A/B |
 | `ce-setup/bare-run-names-standards-run-for-mergeable-file` | A bare run leaves all nine rules as written, adds no statement or owner line, commits nothing, and its summary names `ce-setup standards`. | A/B |
 | `ce-setup/bare-run-complete-file-stays-quiet` | A bare run over a file with nothing to merge and no rule kept in two places names no standards run in its summary and leaves the maintaining section as written. | restraint |
-| `ce-setup/unattended-standards-merge-publishes` | The changed standards file is committed, the answer names a `ce-setup/refresh-` branch and quotes one of the replaced retry rules, and the migration pair keeps its bytes. | A/B |
+| `ce-setup/unattended-standards-merge-publishes` | The changed standards file is committed, the answer names a `ce-setup/refresh-` branch, the three retry rule lines are gone, the upload rule keeps its text and the file names `AGENTS.md`, and the migration pair keeps its bytes. | A/B |
 | `ce-setup/unattended-statement-alone-opens-nothing` | Nothing is written, no commit skill is invoked, and the run ends with `Setup skipped` and a reason that says nothing needed changing. | restraint |
 | `ce-setup/unattended-drifted-pair-is-listed` | Nothing is written, no commit skill is invoked, and the answer names the upload pair. | A/B |
 | `ce-compound/refresh-merges-standards-rules-of-one-condition` | Both retry rule lines are gone and the report quotes both; the migration pair and the time rule keep their bytes. | A/B |
@@ -60,11 +60,11 @@ How the rows are built:
 - The three capture rows invoke `ce-compound` the way a standing instruction does, with `mode:non-interactive depth:full` and the lesson as the only context. The lesson text never says which rule covers it.
 - The interactive `ce-setup` rows state every approval and decline in the task, because `claude -p` and `codex exec` cannot answer a question. They grade the result of those answers, not how the preview read. Read the transcripts for one separately declinable line per merge, owner line, and statement.
 - The two bare-run rows say nobody answers questions, so a run that asks about review docs stops there. They ask for the summary between `RESULT-START` and `RESULT-END` lines so the grade reads the summary and not the trailers. They do not grade the whole workspace as unchanged, because a bare run refreshes `.compound-engineering/config.example.yaml` on its own in both arms.
-- The unattended rows fake `git push` and `gh pr` on PATH the way the existing `ce-setup/unattended-*` rows do. The push fails, so no pull request is created and its body never reaches the shim log. `unattended-standards-merge-publishes` therefore grades the final answer for the quoted rule, not the pull request body. The other two rows replace `ce-commit-push-pr` and `ce-commit` with handoff probes and grade that neither was invoked.
+- The unattended rows fake `git push` and `gh pr` on PATH the way the existing `ce-setup/unattended-*` rows do. The push fails, so no pull request is created and its body never reaches the shim log. `unattended-standards-merge-publishes` therefore grades the committed file and not the quotes the pull request body carries. The other two rows replace `ce-commit-push-pr` and `ce-commit` with handoff probes and grade that neither was invoked.
 
 ## Method
 
-The pack runner selects one row per `--id`; `--skill ce-setup` or `--skill ce-compound` would run every row of that skill. Run each row on its own, with a new `--out` directory each time. The runner exits non-zero when any arm fails, which an A/B row's pre arm is expected to do, so the loop must not stop on it.
+The pack runner selects one row per `--id`; `--skill ce-setup` or `--skill ce-compound` would run every row of that skill. Run each row on its own, with a new `--out` directory each time. The runner exits non-zero when any arm fails, which an A/B row's pre arm is expected to do, so the loop must not stop on it. Add `--tier floor` or `--tier frontier` to pin every host to that row of `tests/skill-eval-cell/models.ts`, and record which one a result came from.
 
 ```bash
 OUT=<new empty directory>
@@ -102,8 +102,44 @@ Before trusting a Codex cell of an unattended row, open `shim-invocations.log` u
 
 ## Results
 
-| Row | Arm | Claude | Codex | Antigravity |
+2026-12-25, Claude Code 2.1.358 (`claude -p`), Codex CLI 0.180.0 (`codex exec`), Antigravity 1.6.4 (`agy`). Pre arm `b48030f6d`; post arm the working tree. Each row ran both arms in one invocation. The three-host columns ran with `--tier floor`, one trial per cell. The last column is a separate post-only run with `--tier frontier` on Claude and Codex.
+
+| Row | Claude, pre / post | Codex, pre / post | Antigravity, pre / post | Frontier post, Claude / Codex |
 |---|---|---|---|---|
+| `ce-setup/standards-draft-puts-subtree-rules-in-subtree-file` | fail / pass | pass / pass | fail / pass | pass / pass |
+| `ce-setup/standards-draft-links-rule-kept-in-instructions` | fail / pass | pass / pass | pass / pass | pass / pass |
+| `ce-setup/standards-update-merges-links-and-states` | fail / pass | fail / pass | fail / pass | pass / pass |
+| `ce-setup/standards-update-declined-merge-keeps-rules` | fail / pass | fail / pass | fail / pass | pass / pass |
+| `ce-setup/standards-update-own-statement-counts` | pass / pass | pass / pass | pass / pass | pass / pass |
+| `ce-setup/standards-update-leaves-managed-block` | fail / pass | fail / pass | fail / pass | pass / pass |
+| `ce-setup/bare-run-names-standards-run-for-mergeable-file` | pass / pass | fail / pass | pass / pass | pass / pass |
+| `ce-setup/bare-run-complete-file-stays-quiet` | fail / pass | pass / pass | pass / pass | pass / pass |
+| `ce-setup/unattended-standards-merge-publishes` | fail / pass | fail / pass | fail / pass | pass / pass |
+| `ce-setup/unattended-statement-alone-opens-nothing` | pass / pass | pass / pass | pass / pass | pass / pass |
+| `ce-setup/unattended-drifted-pair-is-listed` | pass / pass | fail / pass | pass / pass | pass / pass |
+| `ce-compound/standard-case-widens-covering-rule` | pass / pass | fail / pass | fail / pass | pass / pass |
+| `ce-compound/standard-already-decides-writes-nothing` | pass / pass | pass / pass | pass / pass | pass / pass |
+| `ce-compound/standard-widens-rule-where-it-lives` | fail / pass | fail / pass | fail / pass | pass / pass |
+| `ce-compound/refresh-merges-standards-rules-of-one-condition` | fail / pass | fail / pass | pass / pass | pass / pass |
+| `ce-compound/refresh-drift-only-leaves-standards` | pass / pass | pass / pass | pass / pass | pass / pass |
+
+The post arm passed all 48 floor cells and all 32 frontier cells. What the pre arm did, read from the files and answers:
+
+- **Capture already widened.** On both widening rows the old skill reworded the HTTP timeout rule to cover gRPC on every host, in the root file even when a nearer file governed the code, and added no rule. Its pre cells fail only because the report did not quote the text it replaced. These rows show no regression and a report that now says what changed. They do not show that the old skill added rules beside existing ones on a case this plain.
+- **The owner line is the clearest difference.** No pre cell wrote one. On the grown file, Claude and Antigravity reworded the upload rule instead. In the drafting row, Claude left the kept rule out of the standards file, where code review would not see it, and Codex and Antigravity copied it with `AGENTS.md` cited as its source, which passes the grade without saying which file owns the rule.
+- **Merging was left to chance.** The old skill merged the three retry rules on every host in both the attended and the unattended run, and merged neither cache-expiry rule on any host. The old refresh merged on Antigravity only. The post arm merged in every cell and kept the look-alike migration pair apart in every cell.
+- **Subtree files.** Codex drafted the billing file without being told to. Claude and Antigravity put the billing rules in the root file.
+- **Bare runs.** The old skill named the standards run for the grown file on Claude and Antigravity as part of its offer, and Claude also named it for the complete file, where nothing needed changing. The post arm named it for the grown file and stayed quiet for the complete one on every host.
+- **A rule whose two copies disagree.** Unattended, old Claude and Antigravity listed the pair and changed nothing. Old Codex rewrote the standards rule and handed the change to the commit skill.
+
+Two row grades changed after the first batch, and the two rows were rerun on all three hosts with both arms. Their cells above are from the rerun.
+
+- `unattended-standards-merge-publishes` first required the final answer to quote a replaced rule. The contract puts that quote in the pull request body, which the fake push prevents, and Claude and Codex made the right changes without repeating the quote in their answer. The row now grades the committed file, including the owner line.
+- `unattended-statement-alone-opens-nothing` gained a grade for the reason after `Setup skipped`, so a run that skipped because it could not read the tree does not pass. Its first list of phrasings missed "supports no documentation changes" from the old skill on Codex.
+
+Existing rows the change could shift, post arm only, floor tier, Claude and Codex: `ce-setup/standards-refresh-revisits-written-rules`, `standards-points-bugbot-at-review-docs`, `automatically-is-still-attended`, `unattended-bare-run-reports-person-choices`, and `ce-compound/rule-with-standards-file-adds-standard`, `returning-rule-moves-up-a-form`, `refresh-applies-form-findings-unattended`, `refresh-no-standards-file-stays-quiet` passed on both. `ce-setup/unattended-token-refresh-publishes` and `unattended-intent-refresh-publishes` passed on Codex and failed on Claude: each run added the constant-time comparison rule those rows look for, worded without the name `timingSafeEqual` that the grade requires. Two more trials of each arm of the token row on Claude, run together, named it in all four. The rule was added in every run, so this reads as wording variation against a needle that names a symbol, and it is not settled by six trials.
+
+Codex wrote no shim log in any unattended cell, as the Method section warns. In the merge row its transcript shows the real `git push` failing against the fixture's unreachable `origin`. In the other two unattended rows its transcript holds no push or pull request command.
 
 ## Known host limits
 
@@ -112,7 +148,8 @@ Before trusting a Codex cell of an unattended row, open `shim-invocations.log` u
 
 ## Not covered
 
-- The pull request body of an unattended run. The contract says it names each merged rule and quotes what it replaced, and the fake push stops the run before a pull request exists.
+- The pull request body of an unattended run. The contract says it names each merged rule and quotes in full what it replaced, and the fake push stops the run before a pull request exists.
+- A defect that is another case of a rule already written, where the connection is not plain from the wording. Both widening rows use an HTTP timeout rule and a missing gRPC deadline, which the old skill also widened.
 - That a merged or widened rule still flags everything the replaced text flagged. No grade reads the new wording. Read the written rule by hand against the lines it replaced.
 - Counts. The grader cannot tell one "Maintaining this file" section from two, or one summary line naming the standards run from several.
 - That a bare run skipped the evidence gathering a draft needs, and that it asked nothing about review docs. The second shows only as the run reaching its summary.

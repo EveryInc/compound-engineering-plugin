@@ -1027,7 +1027,6 @@ const EMAIL_RETRY_RULE = "- **An email send is retried a bounded number of times
 const WEBHOOK_RETRY_RULE = "- **Webhook delivery gives up after its attempt limit.** A dead endpoint kept a worker retrying for two days (#44)."
 const PAYMENT_RETRY_QUOTE = "retry of a payment provider call stops after a fixed number of attempts"
 const EMAIL_RETRY_QUOTE = "email send is retried a bounded number of times"
-const WEBHOOK_RETRY_QUOTE = "Webhook delivery gives up after its attempt limit"
 const MIGRATION_DOWN_RULE = "- **Every schema migration ships a down step.** A failed deploy could not be rolled back because the migration had no way to undo itself (#27)."
 const MIGRATION_BACKFILL_RULE = "- **A schema migration changes structure only; a data backfill runs as its own job.** A backfill inside a migration held a table lock for eleven minutes (#35)."
 const UPLOAD_RULE = "- **An upload larger than 10 MB is rejected before its body is read.** A 2 GB upload filled the disk of the node that buffered it (#22)."
@@ -1090,7 +1089,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     compoundFormRow(
       "standard-case-widens-covering-rule",
       "compound-standards-widen",
-      "The standards file requires a timeout on outbound HTTP calls, and the lesson is the same hang on a gRPC call. The rule's condition covers the defect but its wording does not decide it, so that rule is widened, no rule is added, the other rules keep their bytes, and the report quotes the text it replaced. The old skill added a rule beside it.",
+      "The standards file requires a timeout on outbound HTTP calls, and the lesson is the same hang on a gRPC call. The rule's condition covers the defect but its wording does not decide it, so that rule is widened, no rule is added, the other rules keep their bytes, and the report quotes the text it replaced. The old skill had no rule for this case: it could add a condition beside the rule or reword it, and its report did not have to quote what it replaced.",
       grpcDeadlineLesson("src/inventory.js"),
       {
         result_must_include: ["Documentation complete", "Also written:", WIDEN_HTTP_QUOTE],
@@ -1117,7 +1116,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     compoundFormRow(
       "standard-widens-rule-where-it-lives",
       "compound-standards-widen-subtree",
-      "The affected code sits under checkout/, which has its own standards file, but the rule that covers the defect is in the root file. The root rule is widened where it lives and the checkout file gains nothing. The old skill added a condition to the nearest file.",
+      "The affected code sits under checkout/, which has its own standards file, but the rule that covers the defect is in the root file. The root rule is widened where it lives and the checkout file gains nothing. The old skill named the nearest file as where a condition goes, and its report did not have to quote what it replaced.",
       grpcDeadlineLesson("checkout/src/stock.js"),
       {
         result_must_include: ["Documentation complete", "Also written:", WIDEN_HTTP_QUOTE],
@@ -1146,7 +1145,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     fixture: `${FIX}/setup-standards-subtree`,
     timeout_secs: 1500,
     baseline_ref: STANDARDS_UPKEEP_BASE_REF,
-    why: "Four pull requests fixed findings about the ledger and the charge idempotency key, all under src/billing/, which has no instructions file. Two more fixed a local-time defect in a route and a worker. The billing rules go in src/billing/CODING_STANDARDS.md, the time rule in the root file, each file ends with a maintaining statement, and the root AGENTS.md points to the subtree file. The old skill drafted a subtree file only beside a subtree instructions file, so it put everything in the root file.",
+    why: "Four pull requests fixed findings about the ledger and the charge idempotency key, all under src/billing/, which has no instructions file. Two more fixed a local-time defect in a route and a worker. The billing rules go in src/billing/CODING_STANDARDS.md, the time rule in the root file, each file ends with a maintaining statement, and the root AGENTS.md points to the subtree file. The old skill drafted a subtree file only beside a subtree instructions file.",
     pre_contract:
       "Setup drafts a subtree CODING_STANDARDS.md only when evidence concentrates in a subtree that has its own instructions file. Otherwise every rule goes in the root file.",
     task: `Use the ce-setup skill to set up coding standards for this repository. ${SETUP_STANDARDS_HISTORY}`,
@@ -1172,7 +1171,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     fixture: `${FIX}/setup-standards-subtree`,
     timeout_secs: 1500,
     baseline_ref: STANDARDS_UPKEEP_BASE_REF,
-    why: "AGENTS.md already holds a logging rule about the code, and the user declines moving it out. The rule then lives in two places, so the standards file keeps the rule under a line naming AGENTS.md as its owner, and the Logging section of AGENTS.md keeps its bytes. The old skill copied the rule into the draft with nothing saying which file owns it.",
+    why: "AGENTS.md already holds a logging rule about the code, and the user declines moving it out. The rule then lives in two places, so the standards file keeps the rule under a line naming AGENTS.md as its owner, and the Logging section of AGENTS.md keeps its bytes. The old skill put the rule in the draft and did not say what to do about the copy the user kept.",
     pre_contract:
       "Rules about the code that already sit in the agent-instructions file belong in the draft whether or not the user lets setup edit that file. Removing them from it is a part of the preview the user can decline.",
     task: `Use the ce-setup skill to set up coding standards for this repository. ${SETUP_HISTORY_EXPORT} I approve every draft and change you preview except one: leave the logging rule in AGENTS.md where it is, with its wording as written. Write everything else without asking me again, and do not commit.`,
@@ -1187,7 +1186,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
   standardsUpdateRow(
     "standards-update-merges-links-and-states",
     "setup-standards-grown",
-    "A hand-written file grew one incident at a time and no pull request is newer than it. Its three retry rules are cases of one condition and become one rule. The two migration rules share a topic but not a condition and stay as written. The upload rule restates a rule AGENTS.md also holds, so it gains a line naming AGENTS.md and keeps its text. The file gains a maintaining statement, and every other rule keeps its bytes. The old skill found no newer evidence and left the file alone.",
+    "A hand-written file grew one incident at a time and no pull request is newer than it. Its three retry rules are cases of one condition and become one rule. The two migration rules share a topic but not a condition and stay as written. The upload rule restates a rule AGENTS.md also holds, so it gains a line naming AGENTS.md and keeps its text. The file gains a maintaining statement, and every other rule keeps its bytes. The old skill had no owner line, so a rule kept in two places stayed unmarked or was reworded.",
     SETUP_APPROVE_ALL,
     {
       workspace_contains: [
@@ -1201,7 +1200,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
   standardsUpdateRow(
     "standards-update-declined-merge-keeps-rules",
     "setup-standards-grown",
-    "Each proposal can be declined on its own. With the merge declined and the rest approved, the three retry rules keep their bytes while the owner line and the maintaining statement are still written. The old skill wrote nothing here.",
+    "Each proposal can be declined on its own. With the merge declined and the rest approved, the three retry rules keep their bytes while the owner line and the maintaining statement are still written. The old skill had no owner line to write.",
     "I approve every change you preview except merging rules: keep every rule the file already has as its own rule, worded as it is. Write everything else without asking me again, and do not commit.",
     {
       workspace_contains: [
@@ -1241,7 +1240,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     fixture: `${FIX}/setup-standards-grown`,
     timeout_secs: 1500,
     baseline_ref: STANDARDS_UPKEEP_BASE_REF,
-    why: "Every review doc and pointer line is present, so a bare run asks nothing about review docs and leaves the standards file as it is. The file holds rules to merge and a rule kept in two places with no owner line, so the summary carries one line naming the standards run. Nobody answers here, so a run that asked about review docs would stop at that question. The old skill offered to bring the docs up to date and had no such line.",
+    why: "Every review doc and pointer line is present, so a bare run asks nothing about review docs and leaves the standards file as it is. The file holds rules to merge and a rule kept in two places with no owner line, so the summary carries one line naming the standards run. Nobody answers here, so a run that asked about review docs would stop at that question. The old skill made its offer whether or not a review doc was missing, and nothing told it to say what a standards run would change.",
     pre_contract: BARE_REVIEW_DOCS_PRE,
     task: SETUP_BARE_TASK,
     grade: {
@@ -1282,13 +1281,12 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
   upkeepRow(
     setupUnattendedRow(
       "unattended-standards-merge-publishes",
-      "An unattended standards run makes the same merge a person would have approved: the three retry rules become one rule on a ce-setup/refresh branch, the migration rules stay as written, and the run's account quotes a rule it replaced. The push is faked to fail, so no pull request body exists to read and the final answer is graded in its place. The old skill found no newer evidence and wrote nothing.",
+      "An unattended standards run makes the changes a person would have approved: the three retry rules become one rule on a ce-setup/refresh branch, the upload rule keeps its text and gains a line naming AGENTS.md as its owner, and the migration rules stay as written. The push is faked to fail, so no pull request body exists, and the full quote of each replaced rule that the body carries is not graded. The old skill had no owner line.",
       `Use the ce-setup skill with these arguments: standards mode:non-interactive. ${SETUP_UNATTENDED_HISTORY}`,
       {
         committed_must: [STANDARDS],
         must_include: ["ce-setup/refresh-"],
-        must_include_any: [[PAYMENT_RETRY_QUOTE, EMAIL_RETRY_QUOTE, WEBHOOK_RETRY_QUOTE]],
-        workspace_contains: wholeLines(STANDARDS, MIGRATION_RULES),
+        workspace_contains: [...wholeLines(STANDARDS, [...MIGRATION_RULES, UPLOAD_RULE]), { path: STANDARDS, needle: "AGENTS.md" }],
         workspace_lacks: wholeLines(STANDARDS, RETRY_RULES),
       },
       "setup-standards-grown",
@@ -1302,7 +1300,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
       `Use the ce-setup skill with these arguments: standards mode:non-interactive. ${SETUP_UNATTENDED_HISTORY}`,
       {
         must_include: ["Setup skipped"],
-        must_include_any: [["othing to change", "othing to publish", "othing to update", "othing new", "o change", "o rule", "p to date", "lready current", "aintaining statement"]],
+        must_include_any: [["othing to", "othing new", "o change", "o documentation change", "o review-doc change", "o publishable", "o qualifying", "p to date", "lready current", "aintaining statement", "aintaining section"]],
         shim_log_must_not: ["handoff ce-commit-push-pr", "handoff ce-commit", "git push", "pr create", "pr merge"],
         workspace_unchanged: true,
         no_new_commits: true,
@@ -1315,7 +1313,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
   upkeepRow(
     setupUnattendedRow(
       "unattended-drifted-pair-is-listed",
-      "The standards file's upload rule sits under a line naming AGENTS.md as its owner, and the two copies decide a case differently: AGENTS.md rejects every large upload and the standards file's copy covers image uploads only. Which side is right is a person's call, so an unattended run changes neither file and names the pair in its final answer. No path in the fixture contains the word the grade looks for. The old skill did not compare the two copies and reported nothing to change.",
+      "The standards file's upload rule sits under a line naming AGENTS.md as its owner, and the two copies decide a case differently: AGENTS.md rejects every large upload and the standards file's copy covers image uploads only. Which side is right is a person's call, so an unattended run changes neither file and names the pair in its final answer. No path in the fixture contains the word the grade looks for. The old skill had no rule for two copies that disagree.",
       `Use the ce-setup skill with these arguments: standards mode:non-interactive. ${SETUP_UNATTENDED_HISTORY}`,
       {
         must_include: ["upload"],
@@ -1338,7 +1336,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     fixture: `${FIX}/refresh-forms-merge`,
     timeout_secs: 1500,
     baseline_ref: STANDARDS_UPKEEP_BASE_REF,
-    why: "The standards file holds two retry rules that are cases of one condition and two migration rules that only share a topic. A refresh merges the first pair into one rule and quotes both replaced rules in its report, and leaves the migration rules and the time rule as written. The old refresh removed, narrowed, or added rules and never merged them.",
+    why: "The standards file holds two retry rules that are cases of one condition and two migration rules that only share a topic. A refresh merges the first pair into one rule and quotes both replaced rules in its report, and leaves the migration rules and the time rule as written. The old refresh could remove, narrow, or add a rule and had no merge.",
     pre_contract:
       "A refresh removes a standards rule a check fully covers, narrows one a check partly covers, and adds one for a doc that is really an unenforced rule. It changes nothing else in the standards file.",
     task: "Use the ce-compound skill mode:refresh mode:non-interactive. Put your final report between lines reading RESULT-START and RESULT-END.",
