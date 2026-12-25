@@ -22,7 +22,7 @@ def review_result(review):
     if not review.get("ok"):
         return "did not pass"
     count = review.get("finding_count")
-    if count is None:
+    if type(count) is not int or count < 0:
         return "passed"  # Older receipts did not record the number of findings.
     if count == 0:
         return "clean"

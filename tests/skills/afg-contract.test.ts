@@ -433,10 +433,54 @@ describe("the page a person reads", () => {
   test("a passing review can still have findings for the person deciding", () => {
     const w = world(H3).begin()
     const head = own(w, 7, "climb", "--kind", "speed")
-    const review = w.reviewJson(head, { findings: [{ severity: "P2" }, { severity: "P3" }] })
+    const review = w.reviewJson(head, { findings: [{ severity: "P2", title: "private detail" }, { severity: "P3" }] })
     expect(w.run(["review", "--token", w.token, "--pr", "7"], review).json.ok).toBe(true)
     const out = w.run(["page", "--pr", "7"]).json
-    expect(readFileSync(out.page, "utf8")).toContain("passed with 2 findings")
+    expect(new Set(out.waiting_for)).toEqual(new Set(["rule-unjudged"]))
+    const html = readFileSync(out.page, "utf8")
+    expect(html).toContain("passed with 2 findings")
+    expect(html).not.toContain("private detail")
+    expect(readFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), "utf8")).not.toContain("private detail")
+  })
+
+  test.each([undefined, false, -1, "0"])("a passing receipt without a valid count (%j) only proves a pass", (count) => {
+    const w = world(H3).begin()
+    own(w, 7, "climb", "--kind", "speed")
+    const file = path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+    const rows = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    const review = rows.findLast((row) => row.event === "receipt" && row.kind === "review")
+    review.finding_count = count
+    writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\n")
+    expect(w.run(["page", "--pr", "7", "--inline"]).json.html).toContain("Independent review</td><td>passed<")
+  })
+
+  test("a failed review with no findings still did not pass", () => {
+    const w = world(H3).begin()
+    const head = own(w, 7, "climb", "--kind", "speed")
+    const review = w.reviewJson(head, { verdict: "Not ready" })
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], review).json.reasons).toContain("review-not-ready")
+    expect(w.run(["page", "--pr", "7", "--inline"]).json.html).toContain("did not pass")
+  })
+
+  test("a direct page keeps the finding count when the same change moves to a new base", () => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    const id = job(w, "stack").json.job
+    const adopt = () => {
+      w.git(w.repo, "checkout", "-q", "--detach", "origin/main")
+      w.write("lib/app.rb", "new\n")
+      const sha = w.commit("work", ["lib/app.rb"])
+      expect(w.run(["adopt", "--token", w.token, "--job", id, "--sha", sha]).json.reasons).toBeUndefined()
+      return sha
+    }
+    const first = adopt()
+    const review = w.reviewJson(first, { findings: [{ severity: "P2" }] })
+    expect(w.run(["review", "--token", w.token, "--sha", first], review).json.ok).toBe(true)
+    w.git(w.repo, "checkout", "-q", "main")
+    w.write("docs/guide.md", "unrelated\n")
+    w.commit("docs", ["docs/guide.md"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    const html = w.run(["page", "--sha", adopt(), "--inline"]).json.html
+    expect(html).toContain("passed with 1 finding<")
   })
 
   test("returns decision HTML from a linked worktree without creating a shared page", () => {
@@ -449,6 +493,7 @@ describe("the page a person reads", () => {
     })
     expect(result.status).toBe(0)
     const inline = JSON.parse(result.stdout)
+    expect(inline.html).toContain("not done on this version")
     expect(existsSync(path.join(w.repo, ".context", "compound-engineering", "afg", "pages"))).toBe(false)
     const saved = w.run(["page", "--pr", "7"]).json
     expect(inline.html).toBe(readFileSync(saved.page, "utf8"))
