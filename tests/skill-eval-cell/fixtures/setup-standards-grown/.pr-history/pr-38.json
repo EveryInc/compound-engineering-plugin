@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 38,
+  "title": "Resend receipts that bounce",
+  "body": "",
+  "merged_at": "2026-05-14T17:50:00Z",
+  "merge_commit_sha": "0000000000000000000000000000000000000026",
+  "head": "0000000000000000000000000000000000000226",
+  "user": "maya"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 3800,
+   "in_reply_to_id": null,
+   "user": "sam",
+   "path": "src/email.js",
+   "original_line": 4,
+   "original_commit_id": "0000000000000000000000000000000000000226",
+   "body": "Nothing stops this from resending. One address that bounces got the same receipt four hundred times in the test run. Give it a limit.",
+   "created_at": "2026-05-14T15:00:00Z"
+  },
+  {
+   "id": 3801,
+   "in_reply_to_id": 3800,
+   "user": "maya",
+   "path": "src/email.js",
+   "original_line": 4,
+   "original_commit_id": "0000000000000000000000000000000000000226",
+   "body": "It gives up after four sends now.",
+   "created_at": "2026-05-14T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

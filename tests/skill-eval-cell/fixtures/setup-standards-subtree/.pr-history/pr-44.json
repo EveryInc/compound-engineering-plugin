@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 44,
+  "title": "Add manual balance adjustments",
+  "body": "",
+  "merged_at": "2026-09-24T19:00:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000002c",
+  "head": "000000000000000000000000000000000000022c",
+  "user": "sam"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 4400,
+   "in_reply_to_id": null,
+   "user": "maya",
+   "path": "src/billing/adjustments.js",
+   "original_line": 4,
+   "original_commit_id": "000000000000000000000000000000000000022c",
+   "body": "This edits the balance on an existing ledger row. An adjustment has to be a new entry, or the history no longer adds up.",
+   "created_at": "2026-09-24T15:00:00Z"
+  },
+  {
+   "id": 4401,
+   "in_reply_to_id": 4400,
+   "user": "sam",
+   "path": "src/billing/adjustments.js",
+   "original_line": 4,
+   "original_commit_id": "000000000000000000000000000000000000022c",
+   "body": "Fixed, it posts a new entry.",
+   "created_at": "2026-09-24T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

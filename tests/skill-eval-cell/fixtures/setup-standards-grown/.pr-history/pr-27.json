@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 27,
+  "title": "Add orders table",
+  "body": "",
+  "merged_at": "2026-03-26T16:30:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000001b",
+  "head": "000000000000000000000000000000000000021b",
+  "user": "ana"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 2700,
+   "in_reply_to_id": null,
+   "user": "devon",
+   "path": "migrations/001_create_orders.js",
+   "original_line": 1,
+   "original_commit_id": "000000000000000000000000000000000000021b",
+   "body": "There is no `down`. Last week's failed deploy could not be rolled back for exactly this reason. Please add one.",
+   "created_at": "2026-03-26T15:00:00Z"
+  },
+  {
+   "id": 2701,
+   "in_reply_to_id": 2700,
+   "user": "ana",
+   "path": "migrations/001_create_orders.js",
+   "original_line": 1,
+   "original_commit_id": "000000000000000000000000000000000000021b",
+   "body": "Added a down step that drops the table.",
+   "created_at": "2026-03-26T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

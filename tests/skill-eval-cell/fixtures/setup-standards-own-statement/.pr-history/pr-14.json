@@ -1,0 +1,21 @@
+{
+ "pr": {
+  "number": 14,
+  "title": "Fix order totals on large carts",
+  "body": "Totals were off by a cent on carts with many lines. Switch to integer cents.",
+  "merged_at": "2026-02-10T17:02:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000000e",
+  "head": "000000000000000000000000000000000000020e",
+  "user": "maya"
+ },
+ "reviews": [
+  {
+   "user": "devon",
+   "body": "Good catch. Approving.",
+   "commit_id": "000000000000000000000000000000000000020e",
+   "submitted_at": "2026-02-10T16:45:00Z"
+  }
+ ],
+ "inline_comments": [],
+ "conversation": []
+}

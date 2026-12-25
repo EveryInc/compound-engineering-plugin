@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 35,
+  "title": "Add region to orders",
+  "body": "",
+  "merged_at": "2026-04-28T18:20:00Z",
+  "merge_commit_sha": "0000000000000000000000000000000000000023",
+  "head": "0000000000000000000000000000000000000223",
+  "user": "ana"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 3500,
+   "in_reply_to_id": null,
+   "user": "devon",
+   "path": "migrations/002_add_order_region.js",
+   "original_line": 3,
+   "original_commit_id": "0000000000000000000000000000000000000223",
+   "body": "The UPDATE that fills `region` runs inside the migration. On staging it held the table lock for eleven minutes. Keep the migration to the column change and run the backfill as its own job.",
+   "created_at": "2026-04-28T15:00:00Z"
+  },
+  {
+   "id": 3501,
+   "in_reply_to_id": 3500,
+   "user": "ana",
+   "path": "migrations/002_add_order_region.js",
+   "original_line": 3,
+   "original_commit_id": "0000000000000000000000000000000000000223",
+   "body": "Moved the backfill to jobs/backfill-order-region.js, batched.",
+   "created_at": "2026-04-28T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}
