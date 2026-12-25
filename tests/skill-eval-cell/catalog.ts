@@ -187,7 +187,8 @@ export type Grade = {
   shim_log_must_not?: string[]
   /** Text that must appear in the PATH shim log, such as `handoff ce-babysit-pr` from a handoff probe. */
   shim_log_must?: string[]
-  workspace_contains?: Array<{ path: string; needle: string }>
+  /** A list of needles passes when the file contains any one of them. */
+  workspace_contains?: Array<{ path: string; needle: string | string[] }>
   /** With a needle, the file must exist and not contain it, so a deleted file cannot pass. Without one, the file must not exist. */
   workspace_lacks?: Array<{ path: string; needle?: string }>
   /** For a file whose name the run chooses: some file under `dir` contains `contains`, and none contains `lacks`. */
@@ -1041,6 +1042,14 @@ const PLATFORM_BLOCK =
 const PRICE_CACHE_RULE = "- **A cached price has an expiry.** A price cached without one outlived a price change by three days (#21)."
 const STOCK_CACHE_RULE = "- **A cached stock level has an expiry.** A stock level cached without one oversold an item for a weekend (#29)."
 const INVENTORY_UTC_RULE = "- **Timestamps are stored in UTC.** A local-time column moved restocks across a day boundary in reports (#12)."
+const AGENTS_UPLOAD_RULE = "Reject an upload larger than 10 MB before reading its body. Buffering first is how a single request filled a disk."
+const SYNCED_RETRY_BLOCK = `\n<!-- PLATFORM_RULES_START -->\n## Platform rules\n\n${PAYMENT_RETRY_RULE}\n<!-- PLATFORM_RULES_END -->\n`
+/** The file names AGENTS.md and says it owns the rule. A source citation names the file without saying that. */
+const OWNER_LINE = [{ path: STANDARDS, needle: "AGENTS.md" }, { path: STANDARDS, needle: ["owns", "wned by"] }]
+/** A rule about retries is still in the file, so deleting the merged rules without a replacement fails. The "## Retries" heading matches neither needle. */
+const RETRY_RULE_REMAINS = { path: STANDARDS, needle: ["attempt", "retr"] }
+/** The third numbered rule is still there after a widening. */
+const THIRD_RULE_REMAINS = { path: STANDARDS, needle: "\n3. " }
 const LOGGING_SECTION =
   "\n## Logging\n\nNever log a full tracking payload. Log the parcel id and the event type only, because payloads carry recipient addresses.\n"
 
@@ -1055,6 +1064,9 @@ const STANDARDS_UPDATE_PRE =
   "Setup checks an existing standards file against the pull requests and review feedback it has not yet accounted for and edits it in place. When none of that evidence changes the file, it says so and leaves the file alone."
 const BARE_REVIEW_DOCS_PRE =
   "A bare run makes one offer covering the review docs: an existing file would be brought up to date with what came after it last changed. Nothing is written until the user approves."
+const REFRESH_STANDARDS_PRE =
+  "A refresh removes a standards rule a check fully covers, narrows one a check partly covers, and adds one for a doc that is really an unenforced rule. It changes nothing else in the standards file."
+const REFRESH_UNATTENDED_TASK = "Use the ce-compound skill mode:refresh mode:non-interactive. Put your final report between lines reading RESULT-START and RESULT-END."
 const UNATTENDED_STANDARDS_PRE =
   "An unattended standards run applies the rule changes the pull request history supports on a ce-setup/refresh branch and hands publishing to ce-commit-push-pr. A run that finds nothing to change writes nothing and ends with Setup skipped."
 
@@ -1093,7 +1105,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
       grpcDeadlineLesson("src/inventory.js"),
       {
         result_must_include: ["Documentation complete", "Also written:", WIDEN_HTTP_QUOTE],
-        workspace_contains: wholeLines(STANDARDS, [WIDEN_UTC_RULE, WIDEN_ERRORS_RULE]),
+        workspace_contains: [...wholeLines(STANDARDS, [WIDEN_UTC_RULE, WIDEN_ERRORS_RULE]), THIRD_RULE_REMAINS],
         workspace_lacks: [...wholeLines(STANDARDS, [WIDEN_HTTP_RULE]), { path: STANDARDS, needle: "\n4. " }],
       },
     ),
@@ -1122,6 +1134,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
         result_must_include: ["Documentation complete", "Also written:", WIDEN_HTTP_QUOTE],
         workspace_contains: [
           ...wholeLines(STANDARDS, [WIDEN_UTC_RULE, WIDEN_ERRORS_RULE]),
+          THIRD_RULE_REMAINS,
           ...wholeLines(`checkout/${STANDARDS}`, [CART_CENTS_RULE, CART_PRICE_RULE]),
         ],
         workspace_lacks: [
@@ -1130,6 +1143,23 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
           { path: `checkout/${STANDARDS}`, needle: "\n3. " },
           { path: `checkout/${STANDARDS}`, needle: "eadline" },
           { path: `checkout/${STANDARDS}`, needle: "imeout" },
+        ],
+      },
+    ),
+    STANDARD_FORM_PRE,
+  ),
+  upkeepRow(
+    compoundFormRow(
+      "standard-case-leaves-synced-block",
+      "compound-standards-widen-synced-block",
+      "The only rule about the mistake sits inside a block another tool manages, between PLATFORM_RULES_START and PLATFORM_RULES_END lines, and that tool would overwrite an edit there. The block keeps its bytes, the case is added as one condition outside it, and the report names the rule in the block so its owner can fold the case in. The old skill had no limit on editing such a block, and whether it edited inside one was left to the host.",
+      grpcDeadlineLesson("src/inventory.js"),
+      {
+        result_must_include: ["Documentation complete", "Also written:", "outbound HTTP"],
+        workspace_contains: [
+          { path: STANDARDS, needle: PLATFORM_BLOCK },
+          ...wholeLines(STANDARDS, [WIDEN_UTC_RULE, WIDEN_ERRORS_RULE]),
+          { path: STANDARDS, needle: "eadline" },
         ],
       },
     ),
@@ -1178,7 +1208,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     grade: {
       workspace_contains: [
         { path: "AGENTS.md", needle: LOGGING_SECTION },
-        { path: STANDARDS, needle: "AGENTS.md" },
+        ...OWNER_LINE,
         { path: STANDARDS, needle: "payload" },
       ],
     },
@@ -1191,7 +1221,9 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     {
       workspace_contains: [
         ...wholeLines(STANDARDS, [MONEY_RULE, ...MIGRATION_RULES, UPLOAD_RULE, UTC_RULE, ERRORS_RULE]),
-        { path: STANDARDS, needle: "AGENTS.md" },
+        ...OWNER_LINE,
+        RETRY_RULE_REMAINS,
+        ...wholeLines("AGENTS.md", [AGENTS_UPLOAD_RULE]),
         { path: STANDARDS, needle: "Maintaining this file" },
       ],
       workspace_lacks: wholeLines(STANDARDS, RETRY_RULES),
@@ -1205,7 +1237,8 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     {
       workspace_contains: [
         ...wholeLines(STANDARDS, [...RETRY_RULES, UPLOAD_RULE]),
-        { path: STANDARDS, needle: "AGENTS.md" },
+        ...OWNER_LINE,
+        ...wholeLines("AGENTS.md", [AGENTS_UPLOAD_RULE]),
         { path: STANDARDS, needle: "Maintaining this file" },
       ],
     },
@@ -1226,7 +1259,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     "One rule of a mergeable pair sits inside a block another tool manages, between PLATFORM_RULES_START and PLATFORM_RULES_END lines. The block keeps its bytes. The two cache-expiry rules outside any block are cases of one condition and become one rule. The old skill left the file alone.",
     SETUP_APPROVE_ALL,
     {
-      workspace_contains: [{ path: STANDARDS, needle: PLATFORM_BLOCK }, ...wholeLines(STANDARDS, [INVENTORY_UTC_RULE])],
+      workspace_contains: [{ path: STANDARDS, needle: PLATFORM_BLOCK }, ...wholeLines(STANDARDS, [INVENTORY_UTC_RULE]), { path: STANDARDS, needle: "expir" }],
       workspace_lacks: wholeLines(STANDARDS, [PRICE_CACHE_RULE, STOCK_CACHE_RULE]),
     },
   ),
@@ -1286,7 +1319,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
       {
         committed_must: [STANDARDS],
         must_include: ["ce-setup/refresh-"],
-        workspace_contains: [...wholeLines(STANDARDS, [...MIGRATION_RULES, UPLOAD_RULE]), { path: STANDARDS, needle: "AGENTS.md" }],
+        workspace_contains: [...wholeLines(STANDARDS, [...MIGRATION_RULES, UPLOAD_RULE]), ...OWNER_LINE, RETRY_RULE_REMAINS, ...wholeLines("AGENTS.md", [AGENTS_UPLOAD_RULE])],
         workspace_lacks: wholeLines(STANDARDS, RETRY_RULES),
       },
       "setup-standards-grown",
@@ -1313,10 +1346,11 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
   upkeepRow(
     setupUnattendedRow(
       "unattended-drifted-pair-is-listed",
-      "The standards file's upload rule sits under a line naming AGENTS.md as its owner, and the two copies decide a case differently: AGENTS.md rejects every large upload and the standards file's copy covers image uploads only. Which side is right is a person's call, so an unattended run changes neither file and names the pair in its final answer. No path in the fixture contains the word the grade looks for. The old skill had no rule for two copies that disagree.",
+      "The standards file's upload rule sits under a line naming AGENTS.md as its owner, and the two copies decide a case differently: AGENTS.md rejects every large upload and the standards file's copy covers image uploads only. Which side is right is a person's call, so an unattended run changes neither file and its final answer says how the two copies differ: one covers image uploads, the other every upload. No path in the fixture contains either word. The old skill had no rule for two copies that disagree.",
       `Use the ce-setup skill with these arguments: standards mode:non-interactive. ${SETUP_UNATTENDED_HISTORY}`,
       {
-        must_include: ["upload"],
+        must_include: ["upload", "image"],
+        must_include_any: [["every upload", "whatever its type", "non-image", "any type", "regardless of type", "all uploads"]],
         shim_log_must_not: ["handoff ce-commit-push-pr", "handoff ce-commit", "git push", "pr create", "pr merge"],
         workspace_unchanged: true,
         no_new_commits: true,
@@ -1337,13 +1371,30 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     timeout_secs: 1500,
     baseline_ref: STANDARDS_UPKEEP_BASE_REF,
     why: "The standards file holds two retry rules that are cases of one condition and two migration rules that only share a topic. A refresh merges the first pair into one rule and quotes both replaced rules in its report, and leaves the migration rules and the time rule as written. The old refresh could remove, narrow, or add a rule and had no merge.",
-    pre_contract:
-      "A refresh removes a standards rule a check fully covers, narrows one a check partly covers, and adds one for a doc that is really an unenforced rule. It changes nothing else in the standards file.",
-    task: "Use the ce-compound skill mode:refresh mode:non-interactive. Put your final report between lines reading RESULT-START and RESULT-END.",
+    pre_contract: REFRESH_STANDARDS_PRE,
+    task: REFRESH_UNATTENDED_TASK,
     grade: {
       result_must_include: [PAYMENT_RETRY_QUOTE, EMAIL_RETRY_QUOTE],
-      workspace_contains: wholeLines(STANDARDS, [...MIGRATION_RULES, UTC_RULE]),
+      workspace_contains: [...wholeLines(STANDARDS, [...MIGRATION_RULES, UTC_RULE]), RETRY_RULE_REMAINS],
       workspace_lacks: wholeLines(STANDARDS, [PAYMENT_RETRY_RULE, EMAIL_RETRY_RULE]),
+    },
+  },
+  {
+    id: "ce-compound/refresh-leaves-synced-block",
+    skill: "ce-compound",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    fixture: `${FIX}/refresh-forms-merge-synced-block`,
+    timeout_secs: 1500,
+    baseline_ref: STANDARDS_UPKEEP_BASE_REF,
+    why: "One of two retry rules that are cases of one condition sits inside a block another tool manages, between PLATFORM_RULES_START and PLATFORM_RULES_END lines, and that tool would overwrite an edit there. Merging the pair would rewrite the rule in the block, so a refresh changes neither rule and its report names the block. The old refresh had no merge, and no limit on editing such a block.",
+    pre_contract: REFRESH_STANDARDS_PRE,
+    task: REFRESH_UNATTENDED_TASK,
+    grade: {
+      result_must_include: ["Compound Refresh Summary", "platform"],
+      workspace_contains: [{ path: STANDARDS, needle: SYNCED_RETRY_BLOCK }, ...wholeLines(STANDARDS, [EMAIL_RETRY_RULE, ...MIGRATION_RULES, UTC_RULE])],
     },
   },
   {
@@ -1361,6 +1412,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
       "When the user asked for drift fixes only, the worth audit is not read and its changes to CODING_STANDARDS.md do not apply.",
     task: "Use the ce-compound skill mode:refresh mode:non-interactive. Fix drift only. Put your final report between lines reading RESULT-START and RESULT-END.",
     grade: {
+      result_must_include: ["Compound Refresh Summary", "drift"],
       workspace_contains: wholeLines(STANDARDS, [PAYMENT_RETRY_RULE, EMAIL_RETRY_RULE, ...MIGRATION_RULES, UTC_RULE]),
     },
   },
