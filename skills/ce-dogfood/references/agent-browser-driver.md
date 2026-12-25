@@ -18,24 +18,25 @@ agent-browser skills get core
 
 If the CLI exists but cannot launch its browser, follow that guide's troubleshooting and report the exact launch failure. Do not report a launch error as a missing CLI.
 
-## Commands this skill relies on
+## How this skill uses it
 
-Pass `--headed` so the user can watch the run, unless the machine has no display to show it on. Give each test user its own `--session <name>` so logins never leak between users.
+Take every command from that guide and from the full command reference it points to (`agent-browser skills get core --ref commands`); both match the installed version. The reference covers what a matrix can need beyond the basics: page errors, the console log, a phone-width viewport, and a failed request. This skill adds three rules:
+
+- **Visible by default.** Open each session with `--headed` so the user can watch the run, unless the machine has no display to show it on. Later commands in that session reuse its window and do not need the flag.
+- **One session per test user.** Give each test user its own `--session <name>` so logins never leak between users.
+- **One screenshot directory per run**, in OS temp. Create it once and pass the path it prints to every screenshot: a shell variable does not survive into the next shell call.
+
+Once, at the start of the run:
 
 ```bash
-SHOTS="$(mktemp -d "${TMPDIR:-/tmp}/ce-dogfood-XXXXXX")"   # once per run; reuse for every screenshot
-if command -v cygpath >/dev/null 2>&1; then SHOTS="$(cygpath -m "$SHOTS")"; fi
-
-agent-browser --headed open "http://localhost:${PORT}/<route>"
-agent-browser snapshot -i            # interactive elements with refs
-agent-browser click @e1
-agent-browser fill @e2 "value"
-agent-browser screenshot "$SHOTS/<scenario>.png"
-agent-browser errors                 # page errors
-agent-browser console                # console log
-agent-browser set viewport 390 844   # phone width
-agent-browser network route "<url>" --abort   # simulate a failed request
-agent-browser --session viewer open "http://localhost:${PORT}/<route>"
+SHOTS="$(mktemp -d "${TMPDIR:-/tmp}/ce-dogfood-XXXXXX")";
+if command -v cygpath >/dev/null 2>&1; then SHOTS="$(cygpath -m "$SHOTS")"; fi;
+echo "$SHOTS"
 ```
 
-Refs from `snapshot -i` go stale after navigation; snapshot again before the next interaction. Use the core guide for any command not shown here.
+Then, with the directory that printed:
+
+```bash
+agent-browser --headed --session <name> open "http://localhost:<port>/<route>";
+agent-browser --session <name> screenshot "<printed directory>/<scenario>-<step>.png"
+```

@@ -1,22 +1,12 @@
 # Routes, server, and reporting
 
-Read this before mapping changed files to routes (workflow step 3). It carries the route-mapping starting points, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+Read this before mapping changed files to routes (workflow step 3). It carries how to map files to routes, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
 
 ## Map changed files to routes
 
-Map each changed file to the route(s) that render it, then build the list of URLs to test. The table below is a starting point of common patterns, not an exhaustive rule set — apply judgment for the project's actual layout:
+Map each changed file to the route(s) that render it, then build the list of URLs to test. Read the mapping from the project's own router and directory layout, whatever its framework.
 
-| File Pattern | Route(s) |
-|-------------|----------|
-| `app/views/users/*` | `/users`, `/users/:id`, `/users/new` |
-| `app/controllers/settings_controller.rb` | `/settings` |
-| `app/javascript/controllers/*_controller.js` | Pages using that Stimulus controller |
-| `app/components/*_component.rb` | Pages rendering that component |
-| `app/views/layouts/*` | All pages (test homepage at minimum) |
-| `app/assets/stylesheets/*` | Visual regression on key pages |
-| `app/helpers/*_helper.rb` | Pages using that helper |
-| `src/app/*` (Next.js) | Corresponding routes |
-| `src/components/*` | Pages using those components |
+A file that many pages share, such as a layout, a stylesheet, a helper, a shared component, or a client-side controller, maps to the pages that use it. When that is more pages than the run can visit, the affected routes are the homepage and one page of each distinct kind that uses the file. Say in the summary that the others were not visited.
 
 ## Find what existing tests already cover
 
@@ -59,9 +49,9 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 - Forms have expected fields
 - No new console errors attributable to the tested flow
 
-**Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
+**Test the open interactions:** perform the action, then inspect the resulting state. A check counts only when that state was read.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Screenshot files go in OS temp, never in the repository under test.
 
 ## Human verification (when required)
 
@@ -72,7 +62,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 | Payments | "Complete a test purchase in sandbox mode" |
 | SMS | "Verify you received the SMS code" |
 
-Ask the user with the platform's question tool (the list is in SKILL.md step 6), or present numbered options and wait:
+Ask the user with the platform's question tool, or present numbered options and wait:
 
 ```
 Human Verification Needed

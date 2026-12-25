@@ -20,28 +20,6 @@ agent-browser skills get core
 
 If the CLI exists but cannot launch its browser, follow the current core troubleshooting instructions and report the exact launch failure. Do not misreport a missing browser runtime or launch error as a missing CLI.
 
-## Commands Used by This Skill
+## Driving it
 
-Add `--headed` to commands when manual mode selected a visible browser. Pipeline mode defaults this fallback driver to headless.
-
-```bash
-# Navigate and inspect
-agent-browser open <url>
-agent-browser snapshot -i
-
-# Interact using refs from the latest snapshot
-agent-browser click @e1
-agent-browser fill @e1 "text"
-agent-browser type @e1 "text"
-agent-browser press Enter
-
-# Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
-
-# Navigation and waits
-agent-browser back
-agent-browser wait @e1
-```
-
-Use the installed core documentation for console-error inspection and any command not shown here. Do not switch to another browser driver after the first route is tested.
+Take every command from the core guide loaded above and from the full command reference it points to (`agent-browser skills get core --ref commands`); both match the installed version. This skill adds one rule: open the session with `--headed` when manual mode selected a visible browser; later commands in that session reuse its window. Pipeline mode runs this driver headless.
