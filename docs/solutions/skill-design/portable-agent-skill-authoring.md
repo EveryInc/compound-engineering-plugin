@@ -227,6 +227,8 @@ Prefer a local quantifier or threshold over a general reminder elsewhere in the 
 
 When a skill judges external text (review findings, issue bodies, user requests), do not key an exclusion on a word that text uses about itself, such as "silent" or "breaking". A literal model matches the word instead of testing the condition, so state the property that decides (`key-exclusions-on-the-deciding-property-not-an-echoed-word.md`).
 
+The same text argues its own case. When a condition turns on a benefit, a risk, a harm, or intent, name the evidence the agent must find and say that the judged text's own claim is not that evidence. And state the verdict for a case only in the block that owns that decision: a block that owns something else says the case is outside it and names no verdict, because a second verdict for the same case competes with the owner wherever it sits (`a-verdict-stated-outside-its-owning-block-competes-with-it.md`).
+
 ## Define completion, not effort
 
 Avoid open-ended instructions such as "continue until good" or "be thorough." Define observable completion instead:
