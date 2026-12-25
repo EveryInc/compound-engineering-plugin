@@ -19,7 +19,7 @@ function make(root: string) {
   const dir = path.join(repo, "tests", "skill-eval-cell")
   const bin = path.join(root, "bin")
   fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(bin)
-  for (const name of ["run.ts", "pack.ts", "regrade.ts", "provenance.ts", "grade.ts", "hosts.ts", "extract.ts", "cli.ts", "path-shim.ts", "converse.ts"]) {
+  for (const name of ["run.ts", "pack.ts", "regrade.ts", "provenance.ts", "grade.ts", "hosts.ts", "extract.ts", "cli.ts", "path-shim.ts", "converse.ts", "models.ts"]) {
     fs.copyFileSync(path.join(import.meta.dir, name), path.join(dir, name))
   }
   fs.mkdirSync(path.join(repo, "skills", "fixture"), { recursive: true })
@@ -357,6 +357,22 @@ else:
     expect(exit.exitCode).toBe(null)
     const summary = JSON.parse(fs.readFileSync(path.join(out, "summary.json"), "utf8"))
     expect(summary.cells.codex.process_outcome).toBe("timeout")
+  }))
+
+  integrationTest("a pinned model reaches the host and is recorded as requested", () => fixture(({ root, collect }) => {
+    const out = path.join(root, "pinned")
+    const result = collect(out, ["--model", "codex=some-model"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(fs.readFileSync(path.join(out, "input-manifest.json"), "utf8")).requested_model).toEqual({ codex: "some-model" })
+    expect(JSON.parse(fs.readFileSync(path.join(out, "hosts/codex/runtime.json"), "utf8")).requested_model).toBe("some-model")
+    const argv = JSON.parse(fs.readFileSync(path.join(out, "hosts/codex/argv.json"), "utf8"))
+    expect(argv[argv.indexOf("--model") + 1]).toBe("some-model")
+  }))
+
+  integrationTest("a pin for a host that is not running is refused", () => fixture(({ root, collect }) => {
+    const result = collect(path.join(root, "unrun-pin"), ["--model", "claude=some-model"])
+    expect(result.status, result.stderr).toBe(2)
+    expect(result.stderr).toContain("which this run does not include")
   }))
 
   integrationTest("CLI absence never produces a pass", () => fixture(({ root, bin, fake, collect }) => {

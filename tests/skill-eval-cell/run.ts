@@ -12,8 +12,9 @@ import path from "node:path"
 import { arg, checkArgs, flag } from "./cli"
 import { REPO_ROOT, WORKTREE_REF, extractSkill, mintCellDir } from "./extract"
 import { CONVERSE_HOSTS, codexAgentText, formatTranscript, hostTurnArgv, runUserSim, type ConversationEnd, type Turn } from "./converse"
-import { HOSTS, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
+import { HOSTS, lacksFileListing, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
 import { installHandoffRecorder, installPathShims, writeHandoffProbeSkill, type PathShim } from "./path-shim"
+import { requestedModels, type HostModels } from "./models"
 import { fingerprint, prepareOutput, sealEvidence, sha256, writeJSON } from "./provenance"
 
 function parseHosts(): Host[] | undefined {
@@ -61,6 +62,14 @@ function commitGitChange(workspace: string, fixture: string, change: GitChange, 
   git(["commit", "-q", "-F", msgFile])
 }
 
+/** Every file in the workspace outside `.git`, as `./`-prefixed lines. */
+function listWorkspaceFiles(workspace: string): string {
+  return spawnSync("find", [".", "-path", "./.git", "-prune", "-o", "-type", "f", "-print"], {
+    cwd: workspace,
+    encoding: "utf8",
+  }).stdout
+}
+
 function snapshotWorkspace(hostDir: string, workspace: string, seedSha: string) {
   const git = (args: string[]) =>
     spawnSync("git", args, { cwd: workspace, encoding: "utf8" })
@@ -74,11 +83,7 @@ function snapshotWorkspace(hostDir: string, workspace: string, seedSha: string) 
     path.join(hostDir, "git-log.txt"),
     log.status === 0 ? log.stdout : `(no git log)\n${log.stderr}`,
   )
-  const list = spawnSync("find", [".", "-path", "./.git", "-prune", "-o", "-type", "f", "-print"], {
-    cwd: workspace,
-    encoding: "utf8",
-  })
-  fs.writeFileSync(path.join(hostDir, "files.txt"), list.stdout)
+  fs.writeFileSync(path.join(hostDir, "files.txt"), listWorkspaceFiles(workspace))
   // What the run itself committed, across however many commits it made -- not what
   // the seed already tracked, and not merely HEAD's own changeset.
   // Every commit in the range, not the endpoint diff: a secret committed and then
@@ -183,7 +188,7 @@ async function runPlan(plan: HostPlan, cwd: string, timeoutMs: number): Promise<
 
 async function converse(
   host: Host, plan: HostPlan, cwd: string, hostDir: string,
-  opts: { prompt: string; persona: string; timeoutMs: number; maxTurns: number },
+  opts: { prompt: string; persona: string; timeoutMs: number; maxTurns: number; model?: string },
 ): Promise<RunResult & { turns: number; ended: ConversationEnd; argvs: string[][] }> {
   const sessionId = crypto.randomUUID()
   const deadline = Date.now() + opts.timeoutMs
@@ -199,7 +204,7 @@ async function converse(
   for (let i = 0; i < opts.maxTurns; i++) {
     const remaining = deadline - Date.now()
     if (remaining <= 0) { ended = "timeout"; last.timedOut = true; break }
-    const argv = hostTurnArgv(host, { first: i === 0, sessionId, message, cwd })
+    const argv = hostTurnArgv(host, { first: i === 0, sessionId, message, cwd, model: opts.model })
     argvs.push(argv)
     last = await runPlan({ ...plan, argv }, cwd, remaining)
     stderr += last.stderr
@@ -253,6 +258,10 @@ const USAGE = `usage: bun run test:skill-eval-cell -- --skill <name> --task "...
   --persona <file>        simulated-user conversation (claude, codex)
   --max-turns <n>         conversation cap with --persona; default 20
   --reasoning-effort <level>
+  --model host=<id>,host=<id>
+                          pin a host's model, e.g. claude=<id>,codex=<id>; an unpinned
+                          host runs its own default
+  --tier frontier|floor   pin every host to that row of models.ts instead of --model
   --read-only             host may read but not write or run a shell
   --git-init              make the workspace a git repo
   --git-untracked p,p     with --git-init: leave these paths untracked
@@ -269,7 +278,7 @@ const USAGE = `usage: bun run test:skill-eval-cell -- --skill <name> --task "...
 const FLAGS = {
   values: [
     "--skill", "--task", "--task-file", "--ref", "--hosts", "--fixture", "--fixture-omit", "--out",
-    "--timeout-secs", "--with-skill", "--handoff-probe", "--persona", "--max-turns", "--reasoning-effort",
+    "--timeout-secs", "--with-skill", "--handoff-probe", "--persona", "--max-turns", "--reasoning-effort", "--model", "--tier",
     "--git-untracked", "--git-staged", "--git-deleted", "--git-change", "--shim-git-push-requires-head-marker",
   ],
   booleans: ["--read-only", "--git-init", "--git-remote", "--shim-git-push", "--shim-gh-pr"],
@@ -297,6 +306,22 @@ async function main() {
   const resolution = resolveRunHosts({ explicit: parseHosts() })
   for (const line of resolution.warnings) console.error(line)
   const hosts = resolution.run
+  const tier = arg("--tier")
+  let models: HostModels
+  try { models = requestedModels(tier, arg("--model"), hosts) } catch (error) {
+    console.error((error as Error).message)
+    process.exit(2)
+  }
+  if (tier) {
+    for (const host of hosts.filter((h) => !models[h])) {
+      console.error(`warning: models.ts has no ${tier} model for ${host}; it runs its own default`)
+    }
+  }
+  const pinnedNotRun = (Object.keys(models) as Host[]).filter((h) => !hosts.includes(h))
+  if (pinnedNotRun.length > 0) {
+    console.error(`--model pins ${pinnedNotRun.join(", ")}, which this run does not include (running: ${hosts.join(", ") || "none"})`)
+    process.exit(2)
+  }
   const personaFile = arg("--persona")
   const personaText = personaFile ? fs.readFileSync(personaFile, "utf8") : null
   const maxTurns = Number(arg("--max-turns", "20"))
@@ -420,9 +445,10 @@ async function main() {
     ...(arg("--git-deleted") ? { git_deleted: arg("--git-deleted") } : {}),
     ...(fixtureOmit.length ? { fixture_omit: fixtureOmit } : {}),
     ...(gitChange ? { git_change: gitChange } : {}),
-    requested_model: null,
+    requested_model: Object.keys(models).length > 0 ? models : null,
+    requested_tier: tier ?? null,
     observed_model: null,
-    limits: ["model and login inherited from host; not captured", "user-level instructions, skills, and settings excluded for claude and codex only", "provider state and external resources are not frozen", ".git internals and symlink target contents are not hashed"],
+    limits: ["login inherited from host; a host without a --model pin runs its own default, and the model served is not captured", "user-level instructions, skills, and settings excluded for claude and codex only", "provider state and external resources are not frozen", ".git internals and symlink target contents are not hashed"],
   }, true)
 
   const summary: Record<string, unknown> = {
@@ -463,6 +489,13 @@ async function main() {
       workspace: hostWorkspace,
       task: taskText,
       companions: hostCompanions,
+      workspaceFiles: lacksFileListing(host, readOnly)
+        ? listWorkspaceFiles(hostWorkspace)
+            .split("\n")
+            .filter(Boolean)
+            .map((f) => f.replace(/^\.\//, ""))
+            .sort()
+        : undefined,
     })
     const promptFile = path.join(hostDir, "prompt.md")
     fs.writeFileSync(promptFile, hostPrompt)
@@ -473,6 +506,7 @@ async function main() {
       userConfigDir: userConfigDir(out, host),
       readOnly,
       reasoningEffort: arg("--reasoning-effort"),
+      model: models[host],
     })
     const shims: PathShim[] = []
     if (flag("--shim-git-push")) {
@@ -514,11 +548,11 @@ async function main() {
       executable: cli,
       version: version?.status === 0 ? version.stdout.trim().slice(0, 1024) : null,
       version_probe_ok: version?.status === 0,
-      requested_model: null,
+      requested_model: models[host] ?? null,
       observed_model: null,
     }, true)
     const conversation = personaText !== null
-      ? await converse(host, plan, hostWorkspace, hostDir, { prompt: hostPrompt, persona: personaText, timeoutMs, maxTurns })
+      ? await converse(host, plan, hostWorkspace, hostDir, { prompt: hostPrompt, persona: personaText, timeoutMs, maxTurns, model: models[host] })
       : null
     const result = conversation ?? (await runPlan(plan, hostWorkspace, timeoutMs))
     // A conversation runs its own per-turn commands, not the single-turn plan written above.

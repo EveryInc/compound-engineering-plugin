@@ -18,12 +18,13 @@ import { arg, checkArgs, flag } from "./cli"
 import { REPO_ROOT, WORKTREE_REF } from "./extract"
 import { CONVERSE_HOSTS, toollessClaudeArgv } from "./converse"
 import { cellEnv, type Host } from "./hosts"
+import { requestedModels, type HostModels } from "./models"
 import { fingerprint, sha256, valueHash, verifyEvidence } from "./provenance"
 import { JUDGED_SCENARIOS, type JudgedScenario } from "./judged/scenarios"
 
 export type Arm = "pre" | "post"
 
-export type Cell = { scenario: JudgedScenario; arm: Arm; host: Host; trial: number; dir: string }
+export type Cell = { scenario: JudgedScenario; arm: Arm; host: Host; trial: number; dir: string; model?: string }
 
 export type Grade = {
   metrics: Record<string, number | boolean | null>
@@ -43,7 +44,7 @@ export function resolveAsset(ref: string, libraryDir: string): string {
 
 const SCENARIO_DEFAULTS = { companions: [] as string[], hosts: ["claude", "codex"] as Host[], trials: 1, max_turns: 25, timeout_secs: 3600 }
 
-export type RunConfig = { scenarios: JudgedScenario[]; arms: Arm[]; hosts?: Host[]; trials?: number }
+export type RunConfig = { scenarios: JudgedScenario[]; arms: Arm[]; hosts?: Host[]; trials?: number; models?: HostModels; tier?: string }
 
 /** Only hosts with a scriptable resume can hold a conversation. */
 export function checkHosts(hosts: string[], source: string): void {
@@ -91,10 +92,17 @@ export function checkScenarioId(id: string): void {
   }
 }
 
+export function plannedModels(tier: string | undefined, model: string | undefined, hosts: Host[]): HostModels {
+  const models = requestedModels(tier, model, hosts)
+  const unused = Object.keys(models).filter((h) => !hosts.includes(h as Host))
+  if (unused.length > 0) throw new Error(`--model: ${unused.join(", ")} is pinned but no cell runs it`)
+  return models
+}
+
 export function planCells(
   scenarios: JudgedScenario[],
   outRoot: string,
-  opts: { arms: Arm[]; hosts?: Host[]; trials?: number },
+  opts: { arms: Arm[]; hosts?: Host[]; trials?: number; models?: HostModels },
 ): Cell[] {
   const cells: Cell[] = []
   for (const scenario of scenarios) {
@@ -106,7 +114,7 @@ export function planCells(
         for (let trial = 1; trial <= trials; trial++) {
           // Id segments are checked plain names, so nesting them keeps every scenario in its own directory.
           const dir = path.join(outRoot, "cells", ...scenario.id.split("/"), arm, `${host}-${trial}`)
-          cells.push({ scenario, arm, host, trial, dir })
+          cells.push({ scenario, arm, host, trial, dir, model: opts.models?.[host] })
         }
       }
     }
@@ -232,7 +240,7 @@ function exec(argv: string[], opts: { cwd: string; input?: string; timeoutMs: nu
   })
 }
 
-function cellArgv(cell: Cell): string[] {
+export function cellArgv(cell: Cell): string[] {
   const s = cell.scenario
   const argv = [
     "bun", path.join(import.meta.dir, "run.ts"),
@@ -247,6 +255,7 @@ function cellArgv(cell: Cell): string[] {
     "--ref", cell.arm === "pre" ? s.base_ref : WORKTREE_REF,
   ]
   if (s.companions.length > 0) argv.push("--with-skill", s.companions.join(","))
+  if (cell.model) argv.push("--model", `${cell.host}=${cell.model}`)
   return argv
 }
 
@@ -294,6 +303,7 @@ export function cellIdentity(cell: Cell): string {
   const tree = (name: string) => cell.arm === "post" ? fingerprint(path.join(REPO_ROOT, "skills", name)).sha256 : null
   return valueHash({
     scenario: s, arm: cell.arm, host: cell.host, trial: cell.trial,
+    ...(cell.model ? { model: cell.model } : {}),
     persona: sha256(fs.readFileSync(personaPath(s))),
     fixture: fingerprint(fixture).sha256,
     skills: Object.fromEntries([s.skill, ...s.companions].map((name) => [name, tree(name)])),
@@ -348,12 +358,14 @@ const USAGE = `usage: bun run test:skill-eval-judge -- --out <dir> [options]
   --hosts claude,codex    default: each scenario's hosts
   --trials <n>            default: each scenario's trials
   --concurrency <n>       default 8
+  --model host=<id>,host=<id>   pin a host's model for every cell; an unpinned host runs its own default
+  --tier frontier|floor   pin every host to that row of models.ts instead of --model
   --grader-model <model>  default sonnet
   --grade-only            regrade the cells already collected in --out, with that run's saved selection
   --help, -h              print this and exit`
 
 const FLAGS = {
-  values: ["--out", "--scenario", "--id", "--arm", "--hosts", "--trials", "--concurrency", "--grader-model"],
+  values: ["--out", "--scenario", "--id", "--arm", "--hosts", "--trials", "--concurrency", "--model", "--tier", "--grader-model"],
   booleans: ["--grade-only"],
 }
 
@@ -381,11 +393,13 @@ async function main() {
     if (!["ab", "pre", "post"].includes(armArg!)) throw new Error(`--arm must be ab, pre or post, not ${armArg}`)
     const hosts = arg("--hosts")?.split(",").map((h) => h.trim()) as Host[] | undefined
     if (hosts) checkHosts(hosts, "--hosts")
-    config = { scenarios, arms: armArg === "ab" ? ["pre", "post"] : [armArg as Arm], hosts, trials: positiveInt(arg("--trials"), "--trials") }
+    const tier = arg("--tier")
+    const models = plannedModels(tier, arg("--model"), hosts ?? scenarios.flatMap((s) => s.hosts))
+    config = { scenarios, arms: armArg === "ab" ? ["pre", "post"] : [armArg as Arm], hosts, trials: positiveInt(arg("--trials"), "--trials"), models, tier }
     fs.mkdirSync(out, { recursive: true })
     fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`)
   }
-  const cells = planCells(config.scenarios, path.resolve(out), { arms: config.arms, hosts: config.hosts, trials: config.trials })
+  const cells = planCells(config.scenarios, path.resolve(out), { arms: config.arms, hosts: config.hosts, trials: config.trials, models: config.models })
   if (cells.length === 0) throw new Error("the selection plans no cells")
 
   if (!flag("--grade-only")) {

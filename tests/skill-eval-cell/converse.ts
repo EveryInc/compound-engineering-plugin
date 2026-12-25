@@ -24,8 +24,9 @@ export function formatTranscript(turns: Turn[], userLabel: string): string {
 
 export function hostTurnArgv(
   host: Host,
-  opts: { first: boolean; sessionId: string; message: string; cwd: string },
+  opts: { first: boolean; sessionId: string; message: string; cwd: string; model?: string },
 ): string[] {
+  const modelArgs = opts.model ? ["--model", opts.model] : []
   if (host === "claude") {
     // AskUserQuestion cannot reach a person in print mode; removing it makes the
     // skill ask in chat and end its turn, which is the path this mode can answer.
@@ -33,13 +34,13 @@ export function hostTurnArgv(
     return [
       "claude", "-p", opts.message, ...session,
       "--dangerously-skip-permissions", "--disallowedTools", "AskUserQuestion", "--output-format", "text",
-      ...CLAUDE_SETTING_SOURCES,
+      ...CLAUDE_SETTING_SOURCES, ...modelArgs,
     ]
   }
   if (host === "codex") {
     // --json puts the turn's events on stdout so codexAgentText can keep every agent
     // message; -o and plain stdout carry only the last one.
-    const common = ["--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--json"]
+    const common = ["--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--json", ...modelArgs]
     // Resume without an id picks the newest session recorded for this cwd; every
     // host runs in its own workspace, so that is this conversation.
     return opts.first

@@ -1,6 +1,8 @@
 .DS_Store
 .env
 *.log
+# Eval fixtures may hold a log the scenario reads.
+!tests/skill-eval-cell/fixtures/**/*.log
 node_modules/
 .codex/
 todos/

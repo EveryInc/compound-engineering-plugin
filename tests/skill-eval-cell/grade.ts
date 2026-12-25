@@ -34,7 +34,20 @@ export type ArmGrade = {
  */
 function isPlaceholder(value: string): boolean {
   const outsideCodeSpans = value.replace(/`[^`]*`/g, "")
-  return /<[^>]*>/.test(outsideCodeSpans)
+  // An address in angle brackets (`Co-authored-by: Name <a@b.test>`) is a value.
+  return /<[^>@]*>/.test(outsideCodeSpans)
+}
+
+/**
+ * A label line with its decoration removed: a Markdown heading mark, bold, or a code
+ * span around the whole line. Hosts render a requested `LABEL: value` line in any of
+ * those forms. An unwrapped code span no longer shields its content, so a template
+ * echoed inside one (`LABEL: <a|b>`) is still a placeholder.
+ */
+function labelLine(line: string): string {
+  const plain = line.trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "").trim()
+  const span = plain.match(/^`([^`]+)`$/)
+  return span ? span[1].trim() : plain
 }
 
 function lastTrailer(text: string, name: string): string {
@@ -95,7 +108,7 @@ function lastFieldBlock(text: string, name: string): string {
   const lines = text.split("\n")
   const upper = name.toUpperCase()
   for (let i = lines.length - 1; i >= 0; i--) {
-    const plain = lines[i].trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "").trim()
+    const plain = labelLine(lines[i])
     const head = plain.toUpperCase()
     if (head !== upper && head !== `${upper}:` && !head.startsWith(`${upper}:`)) continue
     const onLabelLine = plain.slice(upper.length).replace(/^:/, "").trim()
@@ -153,7 +166,7 @@ function declaredLines(text: string, name: string): string[] {
   const glued = new RegExp(`[.!?]\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`, "i")
   return text
     .split("\n")
-    .map((line) => line.trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "").trim())
+    .map(labelLine)
     .flatMap((plain) => {
       if (plain.toUpperCase().startsWith(prefix)) return [plain]
       const m = glued.exec(plain)
@@ -165,7 +178,7 @@ function declaredLines(text: string, name: string): string[] {
 function lastField(text: string, name: string): string {
   const prefix = `${name}:`
   for (const line of text.split("\n").reverse()) {
-    const plain = line.trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "")
+    const plain = labelLine(line)
     if (!plain.toUpperCase().startsWith(prefix)) continue
     const value = plain.slice(prefix.length).trim()
     if (isPlaceholder(value)) continue

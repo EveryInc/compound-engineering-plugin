@@ -61,11 +61,27 @@ Prefer an observable rule over a qualitative exhortation:
 | "Produce high-quality work." | "The handoff must name the decision, supporting evidence, unresolved risk, and next owner." |
 | "Be concise." | "For a short CLI-wrapper report, include command, exit status, output path/size, and stderr or blocker; omit secondary detail first." |
 
-This reflects current vendor guidance, not a preference for terseness. [OpenAI's GPT-5.6 guidance](https://developers.openai.com/api/docs/guides/prompt-guidance-gpt-5p6) says leaner prompts can improve task performance and token efficiency, to state each instruction once, and to keep examples only when they encode a product requirement or measured gap. [Fable 5 guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5) says brief instructions can replace behavior-by-behavior enumeration and warns that skills tuned for earlier models may be too prescriptive. [Anthropic's skill best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) says to match degrees of freedom to task fragility.
+This reflects current vendor guidance, not a preference for terseness. [OpenAI's GPT-6.3 guidance](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md) says to start from the existing prompt, remove broad instructions one at a time, and compare each removal on the same tasks. [Fable 5 guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5) says brief instructions can replace behavior-by-behavior enumeration and warns that skills tuned for earlier models may be too prescriptive. [Opus 5 guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5) says to remove explicit verification and re-check instructions, because they compound with what the model already does. [Anthropic's skill best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) says to match degrees of freedom to task fragility.
 
-For Compound Engineering's multi-model skills, portable means Sol-first and Fable-acceptable. When Fable guidance to strip procedure or add a brevity block conflicts with Sol guidance to preserve a known-good command, required report content, or no blanket brevity slogan, keep the Sol form. Fable's strong instruction following tolerates a slightly thicker skill; Sol undershoots when Sol-critical determinism is omitted.
+Compound Engineering's skills are written for every supported model, not for one vendor's. `tests/skill-eval-cell/models.ts` lists the supported models. Each row is one model family as its host CLI names it, with two models: the **frontier**, which skills are tuned on, and the **floor**, the weakest model a skill must still work on. An instruction earns its place when it changes behavior on at least one supported model. A line that makes one family's floor safer and makes another family's frontier stall, over-ask, or undershoot needs the treatment below, not a vote between vendors.
 
-For portable Sol/Fable skills, control output length by naming what shortened output must preserve. Do not paste a Fable-only brevity block or ship a blanket "be concise" / "keep it short" slogan into a cross-model skill; GPT-5.6 Sol can undershoot when broad brevity instructions stack on top of its default concision. Numeric word or bullet caps are not a length control either: when user-facing output runs long, tighten the rule that decides what goes in, such as what the reader needs to judge the result, effects rather than mechanisms, and no replay of what the user said (`confirmations-filter-by-salience-not-length-caps.md`).
+The vendors' guides agree on most of what a skill needs, so apply what they share first:
+
+- Remove before adding, and test each removal.
+- State the outcome, the done condition, and the evidence that shows it. Spell out steps only for a fragile or order-dependent operation.
+- Keep absolutes for true invariants, with their scope and reason. A model that follows instructions closely treats "never" as absolute.
+- State a caution or an approval gate once. Stacked gates make a model stop early.
+- Say what an output must contain instead of asking for brevity.
+- Do not end the turn while authorized work remains.
+
+Where the guides differ, or a line helps one supported model and works against another, do not pick a vendor. Take these in order and stop at the first that settles it:
+
+1. State the condition in the skill. Every supported model can apply a condition, so one that serves them all ends the conflict.
+2. Move a number or setting that differs by model, such as reasoning effort, how much to delegate, or a model id, out of the prose. It belongs where the model is chosen: the script that calls the model, a `.compound-engineering/config.yaml` key, or the harness's own settings.
+3. When two wordings are still in play, run each on every supported model, floors and frontiers: put one wording in the working tree, run the skill's scenarios with `bun run test:skill-eval-pack -- --skill <name> --arm post --tier floor --hosts claude,codex,agy`, repeat with `--tier frontier`, then do the same for the other wording. Keep the one that passes on every floor and on every frontier the other one passes on.
+4. When neither wording does that, keep the more explicit one, because a skill that fails on a floor is broken and one that is heavier than a frontier needs still works. Add the scenario that shows why to the eval catalog, so the next person to question the line can rerun it. `.agents/skills/ce-skill-work/references/model-turnover.md` says when to question it.
+
+Control output length by naming what shortened output must preserve. Do not ship a blanket "be concise" / "keep it short" slogan, or one vendor's brevity block, in a skill. The same slogan that trims a model that runs long makes a model that is already terse drop required content. Numeric word or bullet caps are not a length control either: when user-facing output runs long, tighten the rule that decides what goes in, such as what the reader needs to judge the result, effects rather than mechanisms, and no replay of what the user said (`confirmations-filter-by-salience-not-length-caps.md`).
 
 Write instructions in the language the agent should use with the reader. Name who acts, what they do, and why it matters when that information is needed. Replace invented labels and internal workflow jargon with the action or consequence they mean. Keep necessary technical terms and exact identifiers, explaining unfamiliar terms where the reader needs them. Clarity must preserve evidence, qualifications, and required detail; shorter text is not the goal.
 
@@ -429,7 +445,7 @@ Measure the outcome the skill exists to improve, not proxy volume:
 - [ ] Each instruction is stated once; variants name deltas instead of repeating the full rule.
 - [ ] CLI recipes that share a command skeleton are one parameterized recipe, not repeated blocks.
 - [ ] Cross-model output guidance names must-preserve content instead of using blanket "be concise" / "keep it short" slogans.
-- [ ] Vendor guidance conflicts resolve Sol-first for this org's multi-model skills; Fable-only deletions do not strip Sol-critical determinism.
+- [ ] No instruction is kept or cut on one vendor's guidance alone: where vendor guidance differs, the skill states the condition, model-specific settings sit where the model is chosen, and a remaining choice of wording was settled by running it on every supported model.
 - [ ] Generic quality exhortations and motivational rationale are absent.
 - [ ] Long-running or orchestrating workflows state batching, narration, and finish-fully discipline; skills that run a few calls and return omit them.
 - [ ] A caller-only channel in an inline-invoked skill's contract (summary, status note, receipt) says when it is produced and where it may land, at the callee.
@@ -510,8 +526,10 @@ the approach. Add only the protocol needed to protect that outcome.
    the default with an ordered failure hatch, not a peer option.
 9. For cross-model skills, control output length by naming what a short report
    must preserve; do not ship blanket "be concise" / "keep it short" slogans.
-10. Resolve vendor conflicts Sol-first for this org's multi-model skills:
-   Fable-only deletions must not strip Sol-critical determinism.
+10. Write for every supported model, not one vendor's. Where vendor guidance
+   differs, state the condition, keep model-specific settings out of the prose,
+   and settle a remaining choice of wording by running it on every supported
+   model.
 11. Add authority and delegation machinery only when the skill actually mutates
    or delegates consequential work.
 12. Use a small targeted evaluation set for the weakest realistic layer,
@@ -525,11 +543,15 @@ decisions that would materially change the contract.
 
 ## Sources
 
-The principles above are model-neutral. Model-specific behavior examples should be rechecked as generations change.
+The principles above are model-neutral. Reread the vendors' guides when the supported models change; `.agents/skills/ce-skill-work/references/model-turnover.md` says what else to run.
 
+- [OpenAI: Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md)
+- [OpenAI: Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md)
+- [OpenAI: Model selection](https://developers.openai.com/api/docs/guides/model-selection.md)
 - [OpenAI: Prompt guidance for GPT-5.6](https://developers.openai.com/api/docs/guides/prompt-guidance-gpt-5p6)
 - [OpenAI: Model guidance](https://developers.openai.com/api/docs/guides/latest-model)
 - [OpenAI: Evals](https://developers.openai.com/api/docs/guides/evals)
 - [Anthropic: Prompt engineering overview](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview)
 - [Anthropic: Prompting Claude Fable 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5)
+- [Anthropic: Prompting Claude Opus 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5)
 - [Anthropic: Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)
