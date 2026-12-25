@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { AGY_READ_ONLY_SETTINGS, HOSTS, attestCurrentHost, cellEnv, lacksFileListing, peerHosts, planHost, privateCodexHome, resolveRunHosts, wrapPrompt } from "./hosts"
+import { AGY_READ_ONLY_SETTINGS, HOSTS, agyFinalMessage, attestCurrentHost, cellEnv, lacksFileListing, peerHosts, planHost, privateCodexHome, resolveRunHosts, wrapPrompt } from "./hosts"
 
 // A fake operator: the real HOME and ~/.codex must never be read or linked by these tests.
 const fake = fs.mkdtempSync(path.join(os.tmpdir(), "eval-cell-hosts-"))
@@ -123,7 +123,7 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
       "agy",
       "--disable-slash-commands",
       "--output-format",
-      "text",
+      "stream-json",
       "--dangerously-skip-permissions",
       "-p",
       "task",
@@ -135,7 +135,7 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
       "agy",
       "--disable-slash-commands",
       "--output-format",
-      "text",
+      "stream-json",
       "--settings",
       AGY_READ_ONLY_SETTINGS,
       "-p",
@@ -287,6 +287,26 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
     }
     expect(planHost("agy", { ...base, model: "m" }).argv.slice(-2)).toEqual(["-p", "p"])
     expect(planHost("codex", { ...base, model: "m" }).argv.at(-1)).toBe("p")
+  })
+
+  test("Antigravity's answer is the last message in its event stream", () => {
+    const step = (index: number, type: string, delta?: string) =>
+      JSON.stringify({ event: "step_update", step_update: { step_index: index, step_type: type, text_delta: delta } })
+    const events = [
+      JSON.stringify({ event: "init", init: { model: "some-model" } }),
+      step(1, "agent_response", "Waiting for the "),
+      step(1, "agent_response", "reviewers.\n"),
+      step(2, "tool"),
+      step(3, "agent_response", '{"status":'),
+      step(3, "agent_response", '"complete"}\n'),
+      JSON.stringify({ event: "result", result: { response: 'Waiting for the reviewers.\n{"status":"complete"}\n' } }),
+      "",
+    ].join("\n")
+    expect(agyFinalMessage(events)).toBe('{"status":"complete"}\n')
+    expect(agyFinalMessage([step(1, "agent_response", "Done."), step(2, "tool"), step(3, "agent_response", "\n")].join("\n"))).toBe("Done.")
+    // The init event is a JSON object, so a stream with no message must not stand in for the answer.
+    expect(agyFinalMessage([JSON.stringify({ event: "init", init: {} }), step(1, "tool")].join("\n"))).toBe("")
+    expect(agyFinalMessage("Error: not signed in\n")).toBeUndefined()
   })
 
   test("only a read-only Antigravity cell is given the workspace file list", () => {
