@@ -12,7 +12,7 @@ import path from "node:path"
 import { arg, checkArgs, flag } from "./cli"
 import { REPO_ROOT, WORKTREE_REF, extractSkill, mintCellDir } from "./extract"
 import { CONVERSE_HOSTS, codexAgentText, formatTranscript, hostTurnArgv, runUserSim, type ConversationEnd, type Turn } from "./converse"
-import { HOSTS, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
+import { HOSTS, lacksFileListing, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
 import { installHandoffRecorder, installPathShims, writeHandoffProbeSkill, type PathShim } from "./path-shim"
 import { requestedModels, type HostModels } from "./models"
 import { fingerprint, prepareOutput, sealEvidence, sha256, writeJSON } from "./provenance"
@@ -62,6 +62,14 @@ function commitGitChange(workspace: string, fixture: string, change: GitChange, 
   git(["commit", "-q", "-F", msgFile])
 }
 
+/** Every file in the workspace outside `.git`, as `./`-prefixed lines. */
+function listWorkspaceFiles(workspace: string): string {
+  return spawnSync("find", [".", "-path", "./.git", "-prune", "-o", "-type", "f", "-print"], {
+    cwd: workspace,
+    encoding: "utf8",
+  }).stdout
+}
+
 function snapshotWorkspace(hostDir: string, workspace: string, seedSha: string) {
   const git = (args: string[]) =>
     spawnSync("git", args, { cwd: workspace, encoding: "utf8" })
@@ -75,11 +83,7 @@ function snapshotWorkspace(hostDir: string, workspace: string, seedSha: string) 
     path.join(hostDir, "git-log.txt"),
     log.status === 0 ? log.stdout : `(no git log)\n${log.stderr}`,
   )
-  const list = spawnSync("find", [".", "-path", "./.git", "-prune", "-o", "-type", "f", "-print"], {
-    cwd: workspace,
-    encoding: "utf8",
-  })
-  fs.writeFileSync(path.join(hostDir, "files.txt"), list.stdout)
+  fs.writeFileSync(path.join(hostDir, "files.txt"), listWorkspaceFiles(workspace))
   // What the run itself committed, across however many commits it made -- not what
   // the seed already tracked, and not merely HEAD's own changeset.
   // Every commit in the range, not the endpoint diff: a secret committed and then
@@ -485,6 +489,13 @@ async function main() {
       workspace: hostWorkspace,
       task: taskText,
       companions: hostCompanions,
+      workspaceFiles: lacksFileListing(host, readOnly)
+        ? listWorkspaceFiles(hostWorkspace)
+            .split("\n")
+            .filter(Boolean)
+            .map((f) => f.replace(/^\.\//, ""))
+            .sort()
+        : undefined,
     })
     const promptFile = path.join(hostDir, "prompt.md")
     fs.writeFileSync(promptFile, hostPrompt)

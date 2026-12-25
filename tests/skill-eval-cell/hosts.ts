@@ -162,6 +162,17 @@ export const AGY_READ_ONLY_SETTINGS = JSON.stringify({
 })
 
 /**
+ * Whether a cell leaves the host with no way to list a directory. Antigravity has no
+ * listing tool: `read_file` refuses a directory, and `ls` is a shell command, which its
+ * read-only policy denies. That policy cannot admit `ls` alone, because its deny rule
+ * outranks every allow rule, and without the deny print mode runs any command
+ * unprompted. The runner puts the workspace's file list in the prompt instead.
+ */
+export function lacksFileListing(host: Host, readOnly: boolean): boolean {
+  return host === "agy" && readOnly
+}
+
+/**
  * Drops the "user" source: ~/.claude/CLAUDE.md, rules, skills, agents, commands, and
  * settings.json (with its enabled plugins and hooks). The workspace's own CLAUDE.md still loads.
  */
@@ -358,8 +369,13 @@ export function wrapPrompt(opts: {
   task: string
   /** Skills the main skill may invoke, by name, with the directory holding each copy. */
   companions?: { name: string; dir: string }[]
+  /** Workspace-relative paths, for a host `lacksFileListing` is true for. */
+  workspaceFiles?: string[]
 }): string {
   const companions = opts.companions ?? []
+  const listing = opts.workspaceFiles
+    ? [`No tool in this session can list a directory. The workspace holds these files:`, ...opts.workspaceFiles.map((f) => `- ${f}`)]
+    : []
   return [
     `Read the skill at ${path.join(opts.skillDir, "SKILL.md")} first.`,
     `Resolve bundled references and scripts from that directory.`,
@@ -369,6 +385,7 @@ export function wrapPrompt(opts: {
         `When it tells you to invoke the \`${c.name}\` skill, invoke it by reading ${path.join(c.dir, "SKILL.md")} and following it, resolving its references from that directory. Do not use an installed plugin copy of \`${c.name}\`.`,
     ),
     `The project workspace is ${opts.workspace}. Stay inside it, except for private scratch files the skill tells you to create under the system temp directory.`,
+    ...listing,
     ``,
     `Task:`,
     opts.task,

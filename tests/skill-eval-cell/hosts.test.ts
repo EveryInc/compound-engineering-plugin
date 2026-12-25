@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { AGY_READ_ONLY_SETTINGS, HOSTS, attestCurrentHost, cellEnv, peerHosts, planHost, privateCodexHome, resolveRunHosts, wrapPrompt } from "./hosts"
+import { AGY_READ_ONLY_SETTINGS, HOSTS, attestCurrentHost, cellEnv, lacksFileListing, peerHosts, planHost, privateCodexHome, resolveRunHosts, wrapPrompt } from "./hosts"
 
 // A fake operator: the real HOME and ~/.codex must never be read or linked by these tests.
 const fake = fs.mkdtempSync(path.join(os.tmpdir(), "eval-cell-hosts-"))
@@ -287,6 +287,16 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
     }
     expect(planHost("agy", { ...base, model: "m" }).argv.slice(-2)).toEqual(["-p", "p"])
     expect(planHost("codex", { ...base, model: "m" }).argv.at(-1)).toBe("p")
+  })
+
+  test("only a read-only Antigravity cell is given the workspace file list", () => {
+    expect(HOSTS.filter((host) => lacksFileListing(host, true))).toEqual(["agy"])
+    expect(HOSTS.filter((host) => lacksFileListing(host, false))).toEqual([])
+    const base = { skillDir: "/tmp/skill", workspace: "/tmp/ws", task: "Pick the plan." }
+    const listed = wrapPrompt({ ...base, workspaceFiles: ["docs/plans/a.md", "docs/plans/b.html"] })
+    expect(listed).toContain("- docs/plans/a.md\n- docs/plans/b.html")
+    expect(listed.indexOf("- docs/plans/a.md")).toBeLessThan(listed.indexOf("Task:"))
+    expect(wrapPrompt(base)).not.toContain("list a directory")
   })
 
   test("wrapPrompt points each companion skill at its bundled copy", () => {
