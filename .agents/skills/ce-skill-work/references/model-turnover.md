@@ -39,11 +39,11 @@ The risk is prose written for earlier models that now works against the new one:
 
 ## Floor changed
 
-A floor change is when lines kept as insurance for the old floor can be retired in bulk.
+Every floor change gets the first check below. Only a floor that moved to a stronger model gets the second, where lines kept as insurance for the old floor are retired in bulk. A floor that moved to a weaker model retires nothing.
 
-First confirm the skills hold on the new floor: run the step 2 batch above with `--tier floor`. A new floor is usually stronger than the old one, so a failure is rare. Treat one as an ordinary finding and fix it in edit mode.
+First confirm the skills hold on the new floor: run the step 2 batch above with `--tier floor`. Check each failure on the previous floor, as "Frontier changed" step 3 does for a frontier. A scenario that fails on both was not passing on that host before the change, so it is a finding about the scenario or the runner and not about the new floor. A scenario only the new floor fails is an ordinary finding: fix it in edit mode. Read a failing answer before calling it either, because an answer that makes the right decision in a form the grader does not read is a grader finding.
 
-Then look for lines the new floor no longer needs. A catalog scenario with its own `baseline_ref` is the record of a fix: its `pre` arm runs the skill as it stood before the fix. When the `pre` arm passes on the new floor, the model now does unprompted what the fix was added to make it do, and the fix has stopped earning its place.
+Then, when the floor moved to a stronger model, look for lines it no longer needs. A catalog scenario with its own `baseline_ref` is the record of a fix: its `pre` arm runs the skill as it stood before the fix. When the `pre` arm passes on the new floor, the model now does unprompted what the fix was added to make it do, and the fix has stopped earning its place.
 
 1. Run the `pre` arm on the new floor for each core workflow skill and any other the maintainer names: `bun run test:skill-eval-pack -- --skill <name> --arm pre --tier floor --hosts <host>`. Most `pre` arms fail on any model, because the fix changed what the skill is asked to do, which no model does unprompted. Nothing more is needed for those. Only a scenario with its own `baseline_ref` in the catalog counts: without one, the `pre` arm is skipped or runs the skill as it stood before the size rewrite, and a pass there says nothing about a line.
 2. A `pre` arm that passes is a candidate. Run that scenario three more times on every family's floor (`--id <scenario> --arm pre --tier floor --hosts claude,codex,agy`), since the line may be what another family's floor still needs. It is confirmed only when it passes every run on every floor.
