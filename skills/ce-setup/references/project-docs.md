@@ -49,7 +49,7 @@ When a judgment depends on how often something happened, such as findings the te
 Apply the bar for a rule.
 
 <!-- ce-standards-bar:start -->
-A defect class enters `CODING_STANDARDS.md` only when it appeared in a review finding the author fixed, a fix commit, a cleanup that removed it across the codebase, or a solution record, and no check covers it. State the class as a condition in a few sentences that stay true without naming volatile numbers or symbols, and group rules by area.
+A defect class enters `CODING_STANDARDS.md` only when it appeared in a review finding the author fixed, a fix commit, a cleanup that removed it across the codebase, or a solution record, and no check covers it. When the defect is another case of a rule already written, widen that rule in the file where it sits so that its condition covers the new case, and add no rule beside it. A rule that replaces earlier text, by widening one rule or merging several, must still plainly flag every change the replaced text flagged. State the class as a condition in a few sentences that stay true without naming volatile numbers or symbols, and group rules by area.
 <!-- ce-standards-bar:end -->
 
 Rules about the code that already sit in the agent-instructions files or in an AI reviewer's own file belong in the draft whether or not the user lets setup edit those files. Removing them from the file they sit in is a separate part of the preview the user can decline. The agent-instructions file then keeps its working guidance and its pointer lines, and a reviewer's file keeps its pointer.
