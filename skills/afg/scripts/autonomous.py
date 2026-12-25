@@ -3290,7 +3290,7 @@ def cmd_park(a, repo):
         named = job_for_subject(argparse.Namespace(pr=None, sha=number), rows)
         if policy["active"] and named:
             promised = contract_says(policy, named, named["motion"], repo.login, True)[1]
-    if a.needs == "authority" and kind == "pr" and not a.instruction:
+    if a.needs == "authority" and kind == "pr":
         try:
             refused, facts = gate(repo, load_policy(repo), ledger(repo), int(number))
             promised = facts.get("promised")
@@ -3299,7 +3299,8 @@ def cmd_park(a, repo):
         except (Failure, OSError, KeyError, TypeError, ValueError, AttributeError):
             # A gate that cannot be read shows nothing about who must decide.
             refused = None
-        if refused is not None and all(RUN_SUPPLIES.match(r) for r in refused):
+        # An instruction can require a person independently of the gate's review promise.
+        if not a.instruction and refused is not None and all(RUN_SUPPLIES.match(r) for r in refused):
             return deny("nothing-refuses", gate=refused)
     # Read under the same settings as observe, or the two name one main differently.
     load_policy(repo)
