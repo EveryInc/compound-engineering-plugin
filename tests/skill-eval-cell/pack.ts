@@ -17,6 +17,7 @@ import {
   type Scenario,
 } from "./catalog"
 import { arg, checkArgs, flag } from "./cli"
+import { requestedModels, type HostModels } from "./models"
 import { REPO_ROOT } from "./extract"
 import { gradeArm, type EvalArm } from "./grade"
 import { PACK_SCHEMA_VERSION, graderFingerprint, prepareOutput, valueHash, verifyEvidence, verifyWorkspaceGradePaths, workspaceGradePaths, writeJSON } from "./provenance"
@@ -47,7 +48,9 @@ function hasBaseline(scenario: Scenario): boolean {
   return scenario.cohort === "resized" || Boolean(scenario.baseline_ref)
 }
 
-function runCell(scenario: Scenario, arm: EvalArm, out: string, hosts?: string) {
+const CELL_FLAGS = ["--hosts", "--model", "--tier", "--reasoning-effort"] as const
+
+function runCell(scenario: Scenario, arm: EvalArm, out: string) {
   const ref = resolveArmRef(scenario, arm)
   if (!ref) throw new Error(`${scenario.id}: no ref for arm ${arm}`)
   const taskFile = path.join(path.dirname(out), `${arm}-task.md`)
@@ -88,7 +91,10 @@ function runCell(scenario: Scenario, arm: EvalArm, out: string, hosts?: string) 
   }
   if (scenario.shim_gh_pr) argv.push("--shim-gh-pr")
   if (scenario.fixture) argv.push("--fixture", path.join(REPO_ROOT, scenario.fixture))
-  if (hosts) argv.push("--hosts", hosts)
+  for (const name of CELL_FLAGS) {
+    const value = arg(name)
+    if (value) argv.push(name, value)
+  }
   const r = spawnSync(argv[0], argv.slice(1), {
     cwd: REPO_ROOT,
     env: { ...process.env, ...scenario.env },
@@ -127,6 +133,10 @@ options:
   --list                  print the matching scenarios and exit; runs nothing
   --arm pre|post|preview|ab   default ab
   --hosts claude,codex,agy,grok,opencode   default: the cell driver's default
+  --model host=<id>,host=<id>   pin a host's model, e.g. claude=<id>,codex=<id>;
+                          an unpinned host runs its own default
+  --tier frontier|floor   pin every host to that row of models.ts instead of --model
+  --reasoning-effort <level>   passed to every host
   --out <dir>             default: a new directory under OS temp
   --help, -h              print this and exit`
 
@@ -135,7 +145,7 @@ options:
 // A value flag with its value missing is refused too: `--all --arm` would
 // otherwise fall back to the default arm and start the whole catalog.
 const FLAGS = {
-  values: ["--id", "--skill", "--cohort", "--arm", "--hosts", "--out"],
+  values: ["--id", "--skill", "--cohort", "--arm", "--out", ...CELL_FLAGS],
   booleans: ["--wave1", "--all", "--list"],
 }
 
@@ -164,7 +174,11 @@ function main() {
     console.error("usage: --arm pre|post|preview|ab")
     process.exit(2)
   }
-  const hosts = arg("--hosts")
+  let explicitPins: HostModels
+  try { explicitPins = requestedModels(arg("--tier"), arg("--model"), []) } catch (error) {
+    console.error((error as Error).message)
+    process.exit(2)
+  }
   const selected = selectedScenarios()
   if (selected.length === 0) {
     console.error("no scenarios matched")
@@ -176,6 +190,9 @@ function main() {
   const root = prepareOutput(explicitOut ?? fs.mkdtempSync(path.join(os.tmpdir(), `ce-skill-eval-pack-${stamp}-`)))
   const pack: Record<string, unknown> = {
     schema_version: PACK_SCHEMA_VERSION, root, arm: requested,
+    requested_model: Object.keys(explicitPins).length > 0 ? explicitPins : null,
+    requested_tier: arg("--tier") ?? null,
+    reasoning_effort: arg("--reasoning-effort") ?? null,
     started_at: new Date().toISOString(), grader: graderFingerprint(), scenarios: {},
   }
   const packPath = path.join(root, "pack.json")
@@ -204,7 +221,7 @@ function main() {
       writeJSON(packPath, pack)
       try {
         verifyWorkspaceGradePaths(workspaceGradePaths(snapshot.grade))
-        info.summary = runCell(snapshot, arm, out, hosts)
+        info.summary = runCell(snapshot, arm, out)
         verifyEvidence(out)
         info.evidence_sha256 = valueHash(JSON.parse(fs.readFileSync(path.join(out, "evidence-manifest.json"), "utf8")))
         if (graderFingerprint().sha256 !== (pack.grader as { sha256: string }).sha256) {

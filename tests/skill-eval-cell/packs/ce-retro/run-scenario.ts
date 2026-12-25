@@ -417,8 +417,7 @@ async function main() {
   }
   const promptFile = path.join(out, "prompt.md")
   fs.writeFileSync(promptFile, prompt)
-  const plan = planHost(host, { cwd: runCwd, prompt, promptFile, userConfigDir: userConfigDir(out, host), reasoningEffort: effort })
-  if (model) plan.argv.splice(host === "claude" ? 3 : 2, 0, host === "claude" ? "--model" : "-m", model)
+  const plan = planHost(host, { cwd: runCwd, prompt, promptFile, userConfigDir: userConfigDir(out, host), reasoningEffort: effort, model })
   const sealed = host === "claude" ? sealClaude(cell) : sealCodex(cell, plan.env.CODEX_HOME!)
   const finalFile = path.join(out, "final.md")
   const argv = hostArgv(host, plan.argv, finalFile)

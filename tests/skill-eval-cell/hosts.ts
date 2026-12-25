@@ -246,6 +246,7 @@ export function planHost(
     userConfigDir: string
     readOnly?: boolean
     reasoningEffort?: string
+    model?: string
   },
 ): HostPlan {
   const env = cellEnv()
@@ -257,6 +258,7 @@ export function planHost(
     env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
     const argv = ["claude", "-p", opts.prompt, "--dangerously-skip-permissions", "--output-format", "text", ...CLAUDE_SETTING_SOURCES]
     if (opts.reasoningEffort) argv.push("--effort", opts.reasoningEffort)
+    if (opts.model) argv.push("--model", opts.model)
     if (opts.readOnly) {
       // --allowedTools only pre-approves; under --dangerously-skip-permissions every
       // other tool stays callable, so the boundary has to be drawn by --disallowedTools.
@@ -282,6 +284,7 @@ export function planHost(
       argv.push("--dangerously-bypass-approvals-and-sandbox")
     }
     if (opts.reasoningEffort) argv.push("-c", `model_reasoning_effort=${opts.reasoningEffort}`)
+    if (opts.model) argv.push("--model", opts.model)
     argv.push("--skip-git-repo-check", "-C", opts.cwd, opts.prompt)
     return { host, argv, env, stdin: "null", notes }
   }
@@ -297,6 +300,7 @@ export function planHost(
       argv.push("--dangerously-skip-permissions")
     }
     if (opts.reasoningEffort) argv.push("--effort", opts.reasoningEffort)
+    if (opts.model) argv.push("--model", opts.model)
     argv.push("-p", opts.prompt)
     return { host, argv, env, stdin: "null", notes }
   }
@@ -304,6 +308,7 @@ export function planHost(
     // OpenCode 2.x routes a plain `run` through its background service, which
     // ignores this process's OPENCODE_CONFIG_CONTENT deny; --standalone keeps it.
     const argv = ["opencode", "run", "--standalone", opts.prompt]
+    if (opts.model) argv.push("--model", opts.model)
     // Always disable project config: a fixture's .opencode/{plugins,agents} load
     // as trusted runtime before wrapPrompt's "don't use project .opencode" can
     // apply, contaminating the eval (and, in a reviewed repo, overriding the deny).
@@ -333,6 +338,7 @@ export function planHost(
   ]
   // Without this the run inherits the operator's ~/.grok default, which can be xhigh.
   if (opts.reasoningEffort) argv.push("--reasoning-effort", opts.reasoningEffort)
+  if (opts.model) argv.push("--model", opts.model)
   if (opts.readOnly) {
     argv.push("--deny", "Bash", "--deny", "Edit", "--deny", "Write")
     notes.push("read-only: Bash/Edit/Write denied")

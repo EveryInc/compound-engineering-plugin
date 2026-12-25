@@ -32,6 +32,13 @@ describe("skill-eval pack CLI", () => {
     }
   })
 
+  test("a model request that cannot be read is refused before scenarios are selected", () => {
+    const r = pack("--id", "no-such-scenario", "--tier", "floor", "--model", "claude=x")
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("pass one")
+    expect(r.stderr).not.toContain("no scenarios matched")
+  })
+
   test("no selector is refused; the whole catalog needs --all", () => {
     const r = pack("--arm", "post")
     expect(r.status).toBe(2)

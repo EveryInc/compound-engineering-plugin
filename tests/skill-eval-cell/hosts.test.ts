@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { AGY_READ_ONLY_SETTINGS, attestCurrentHost, cellEnv, peerHosts, planHost, privateCodexHome, resolveRunHosts, wrapPrompt } from "./hosts"
+import { AGY_READ_ONLY_SETTINGS, HOSTS, attestCurrentHost, cellEnv, peerHosts, planHost, privateCodexHome, resolveRunHosts, wrapPrompt } from "./hosts"
 
 // A fake operator: the real HOME and ~/.codex must never be read or linked by these tests.
 const fake = fs.mkdtempSync(path.join(os.tmpdir(), "eval-cell-hosts-"))
@@ -276,6 +276,17 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
     const codex = planHost("codex", { ...base, reasoningEffort: "xhigh" }).argv
     expect(pair(codex, "-c")).toEqual(["-c", "model_reasoning_effort=xhigh"])
     expect(codex.at(-1)).toBe("p")
+  })
+
+  test("each host takes a pinned model where it cannot be read as the prompt, and none without a pin", () => {
+    const base = { cwd: "/tmp/ws", prompt: "p", promptFile: "/tmp/p.md", userConfigDir }
+    for (const host of HOSTS) {
+      expect(planHost(host, base).argv, host).not.toContain("--model")
+      const argv = planHost(host, { ...base, model: "some-model" }).argv
+      expect(argv[argv.indexOf("--model") + 1], host).toBe("some-model")
+    }
+    expect(planHost("agy", { ...base, model: "m" }).argv.slice(-2)).toEqual(["-p", "p"])
+    expect(planHost("codex", { ...base, model: "m" }).argv.at(-1)).toBe("p")
   })
 
   test("wrapPrompt points each companion skill at its bundled copy", () => {
