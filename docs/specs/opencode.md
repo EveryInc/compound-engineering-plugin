@@ -30,7 +30,7 @@ https://opencode.ai/config.json
 - `permission` controls tool approvals and can be configured globally or per tool, including pattern-based rules.
 - `mcp`, `instructions`, `disabled_providers`, `enabled_providers`, and `plugin` are supported config sections.
 - `plugin` can list npm packages to load at startup.
-- `skills.paths` and `skills.urls` can add extra skill discovery locations, but CE should not depend on them until the layout is smoke-tested locally with OpenCode.
+- `skills.paths` and `skills.urls` can add extra skill discovery locations. CE's native plugin registers its `skills/` directory through `skills.paths`.
 
 ## Tools
 
@@ -62,7 +62,7 @@ https://opencode.ai/config.json
   - `~/.claude/skills/<name>/SKILL.md`
   - `.agents/skills/<name>/SKILL.md`
   - `~/.agents/skills/<name>/SKILL.md`
-- The config schema also exposes `skills.paths` and `skills.urls` for extra skill sources. Do not switch CE to those until tested against a local OpenCode install; direct `~/.config/opencode/skills/<name>/SKILL.md` remains the stable writer shape.
+- The config schema also exposes `skills.paths` and `skills.urls` for extra skill sources.
 - Skill frontmatter recognizes `name`, `description`, `license`, `compatibility`, and `metadata`; unknown fields are ignored.
 - Skill names must be lowercase alphanumeric with single hyphen separators and must match the directory name.
 
@@ -80,13 +80,6 @@ https://opencode.ai/config.json
 
 ## Notes for this repository
 
-- The current documented global CE install root should stay `~/.config/opencode`, not `~/.agents`, to avoid conflicts with harnesses that also read `~/.agents`.
-- The current CE writer shape is still appropriate in April 2026:
-  - `~/.config/opencode/opencode.json`
-  - `~/.config/opencode/agents/*.md`
-  - `~/.config/opencode/commands/*.md` only when a source plugin ships commands
-  - `~/.config/opencode/plugins/*.ts`
-  - `~/.config/opencode/skills/*/SKILL.md`
-- OpenCode's plugin system is useful for JS/TS hooks and custom tools, but current docs do not describe a native marketplace command that consumes CE's `.claude-plugin/marketplace.json` and installs the full skills/agents/commands payload.
-- Keep the custom Bun writer until OpenCode documents a native distribution path for packaged skills and agents.
-- The `compound-engineering` plugin currently emits skills and subagent Markdown files for OpenCode. It should not emit deprecated `tools` config; permission config is enough for non-default permission modes.
+- Compound Engineering installs on OpenCode as a native plugin: the user lists the repository in `plugins` (`plugin` on OpenCode 1.x) and OpenCode loads `.opencode/plugins/compound-engineering.js`. See `.opencode/INSTALL.md`.
+- That plugin adds the repository's `skills/` directory to `skills.paths` and registers one command per user-invocable skill. It writes nothing into `~/.config/opencode`.
+- The custom Bun writer that used to copy skills, agents, and commands into `~/.config/opencode` is retired. `bun run cleanup --target opencode` backs up what an old install left there.

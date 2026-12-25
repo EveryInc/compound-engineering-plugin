@@ -12,8 +12,8 @@ import { expandHome } from "./resolve-home"
  *
  * See: https://opencode.ai/docs/config/
  *
- * Both `install` and `cleanup` must agree on this resolution so that an
- * install at `OPENCODE_CONFIG_DIR=/custom/path` is later cleaned at the same
+ * `cleanup` resolves the root the way the retired installer did, so an
+ * install made under `OPENCODE_CONFIG_DIR=/custom/path` is cleaned at that
  * location.
  */
 export function resolveOpenCodeGlobalRoot(): string {

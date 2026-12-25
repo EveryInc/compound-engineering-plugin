@@ -17,11 +17,7 @@
   "repository": "https://github.com/EveryInc/compound-engineering-plugin",
   "scripts": {
     "codex:dev": "bun run scripts/codex-dev.ts",
-    "dev": "bun run src/index.ts",
-    "convert": "bun run src/index.ts convert",
     "cleanup": "bun run src/index.ts cleanup",
-    "list": "bun run src/index.ts list",
-    "cli:install": "bun run src/index.ts install",
     "test": "bun run scripts/run-tests.ts",
     "typecheck": "tsc --noEmit",
     "test:acpx-contract": "bun scripts/test-acpx-contract.ts",
@@ -44,11 +40,8 @@
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {
-    "@semantic-release/changelog": "^6.0.3",
-    "@semantic-release/git": "^10.0.1",
     "@types/js-yaml": "^4.0.9",
     "bun-types": "^1.0.0",
-    "semantic-release": "^25.0.3",
     "typescript": "^5.9"
   }
 }

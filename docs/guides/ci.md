@@ -1,6 +1,6 @@
 # CI coverage and efficiency
 
-CI protects the distributable plugin and converter. Release automation does not provide a second validation gate, so platform-specific regressions still belong before merge.
+CI protects the distributable plugin. Release automation does not provide a second validation gate, so platform-specific regressions still belong before merge.
 
 The `test` job always runs release metadata validation, strict plugin schema validation, baseline Linux tests, and typecheck. PR title validation and the docs audit retain their existing coverage. Ordinary `bun run test`, main pushes, and manual dispatches run the full suite.
 
@@ -18,7 +18,7 @@ PRs pass `--changed-since=<base SHA>` to the same test runner. `scripts/test-sco
 | Polish live sessions | Any file under `skills/ce-polish/` |
 | Autonomous mode (`afg`) | Any file under `skills/afg/` |
 
-Changing a grouped test selects its entire group. Shared helpers and fixtures, runner/CI/dependency/configuration changes, unknown paths, and unavailable or empty comparisons run full coverage. Inputs inside an owning directory include prose and resources: the subprocess tests read these files as well as executing scripts. Outside those owners, converter source, ordinary documentation, ungrouped tests, and skill Markdown need only baseline coverage. Unrecognized skill executables run the full suite.
+Changing a grouped test selects its entire group. Shared helpers and fixtures, runner/CI/dependency/configuration changes, unknown paths, and unavailable or empty comparisons run full coverage. Inputs inside an owning directory include prose and resources: the subprocess tests read these files as well as executing scripts. Outside those owners, `src/` source, ordinary documentation, ungrouped tests, and skill Markdown need only baseline coverage. Unrecognized skill executables run the full suite.
 
 The polish live-session group covers the endpoint, smoke, loop, and recovery suites. Its fake-agent/page helpers and recorded fixtures remain shared inputs that force full coverage. Other polish tests remain in baseline; a new test does not become skippable merely because its name starts with `ce-polish`.
 

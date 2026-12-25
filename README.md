@@ -427,7 +427,7 @@ See **[docs/install/upgrading.md](docs/install/upgrading.md)** for the per-host 
 
 ## Limitations
 
-OpenCode, Pi, and oh-my-pi (omp) use native package/plugin loading from this repository. The Bun CLI remains for repository development and converter maintenance, not normal installation.
+OpenCode, Pi, and oh-my-pi (omp) use native package/plugin loading from this repository. Bun is used for repository development and for the `cleanup` command that backs up copies left by old Bun installs, not for normal installation.
 
 Release versions are owned by release automation. Routine feature PRs should not hand-bump plugin or marketplace manifest versions.
 
@@ -435,7 +435,7 @@ Release versions are owned by release automation. Routine feature PRs should not
 
 ### Do I need Bun to install Compound Engineering?
 
-No. Bun is only needed for repo development tasks and converter maintenance.
+No. Bun is only needed for repo development tasks and for the `cleanup` command described in [docs/install/upgrading.md](docs/install/upgrading.md).
 
 ### Where do I see all available skills?
 
