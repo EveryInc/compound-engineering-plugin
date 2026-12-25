@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -419,6 +419,80 @@ describe("merge gate", () => {
     expect(r).toMatchObject({ ok: false, exit: 3, flaky: [flag] })
     expect(r.ran.map((x: any) => x.exit)).toEqual([3, 0])
     expect(readFileSync(r.log, "utf8")).toContain("attempt 2")
+  })
+
+  describe("shared check deadline", () => {
+    function setup(...commands: string[]) {
+      const checks = commands.map(run => `  - { run: '${run}' }\n`).join("")
+      const w = new World(HANDS_OFF.replace("  - { run: true }\n", checks)).begin()
+      w.pr(7, { "app.rb": "two\n" })
+      return w
+    }
+
+    const later = 'touch "$HOME/later-check-ran"'
+    const args = (w: World, seconds: string) => ["test", "--token", w.token, "--pr", "7", "--timeout", seconds]
+    function blocked(w: World) {
+      expect(existsSync(path.join(w.env.HOME!, "later-check-ran"))).toBe(false)
+      expect(w.gate().reasons).toContain("test-failed")
+    }
+
+    test("a zero timeout launches no check", () => {
+      const w = setup(later)
+      const r = w.run(args(w, "0"))
+      expect(r.code).toBe(1)
+      expect(r.json).toMatchObject({ ok: false, exit: "timeout", ran: [], flaky: [] })
+      expect(r.json.tail).toMatch(/deadline/i)
+      blocked(w)
+    })
+
+    test.each(["with", "without"])("a timed-out check stops the sequence %s an earlier failure", (mode) => {
+      const failed = mode === "with"
+      const w = setup(...(failed ? ["exit 3"] : []), "sleep 60", later)
+      const r = w.run(args(w, "1"))
+      expect(r.code).toBe(1)
+      expect(r.json.exit).toBe(failed ? 3 : "timeout")
+      expect(r.json.ran.map((x: any) => x.exit)).toEqual(failed ? [3, "timeout"] : ["timeout"])
+      expect(r.json.tail).toContain(failed ? "exit 3" : "Timed out")
+      expect(readFileSync(r.json.log, "utf8")).not.toContain("attempt 2")
+      blocked(w)
+    })
+
+    // Advance only the runner's clock after Git completes the named operation.
+    function expireAfter(w: World, operation: string) {
+      const r = spawnSync("python3", ["-B", "-c", `
+import os, sys, types
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import autonomous as m
+sys.argv = sys.argv[1:]
+run = m.subprocess.run
+def measured(command, *args, **kwargs):
+    result = run(command, *args, **kwargs)
+    if command[0] == "git" and "${operation}" in command:
+        m.time = types.SimpleNamespace(**{**vars(m.time), "monotonic": lambda: float("inf")})
+    return result
+m.subprocess.run = measured
+sys.exit(m.main())
+`, SCRIPT, ...args(w, "60")], { cwd: w.repo, env: w.env, encoding: "utf8", timeout: 50_000 })
+      expect(r.status).toBe(1)
+      return JSON.parse(r.stdout)
+    }
+
+    test("expiry after checking the tree cannot turn a partial pass into success", () => {
+      const w = setup("true", later)
+      const result = expireAfter(w, "--untracked-files=no")
+      expect(result).toMatchObject({ ok: false, exit: "timeout", ran: [{ exit: 0, attempts: 1 }] })
+      expect(result.tail).toMatch(/deadline/i)
+      blocked(w)
+    })
+
+    test("expiry during retry preparation preserves the first attempt", () => {
+      const w = setup("exit 3")
+      const result = expireAfter(w, "-ffdxq")
+      expect(result).toMatchObject({ ok: false, exit: 3, ran: [{ exit: 3, attempts: 1 }] })
+      expect(result.tail).toContain("exit 3")
+      expect(readFileSync(result.log, "utf8").match(/^\$ /gm)).toHaveLength(1)
+      expect(w.gate().reasons).toContain("test-failed")
+    })
   })
 
   test("a file a check runs, or the owner names, waits for a person", () => {
