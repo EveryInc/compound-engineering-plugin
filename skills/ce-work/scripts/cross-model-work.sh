@@ -35,7 +35,7 @@ fi
 # so grok-cursor runs at high/fast and composer at its fast tier.
 M_GROK_CURSOR="grok-4.7[context=256k,reasoning_effort=high,fast=true]"
 M_COMPOSER="composer-2.5[fast=true]"
-M_ANTIGRAVITY="gemini-4-argon"
+M_ANTIGRAVITY="gemini-4-neon"
 
 log() { printf '[cross-model-work] %s\n' "$*" >&2; }
 
@@ -372,7 +372,7 @@ acpx_antigravity_signin_reason() {
 }
 
 # Choose the single pre-egress fallback model when Antigravity reports that
-# M_ANTIGRAVITY (gemini-4-argon) is not advertised. Keeps M_ANTIGRAVITY_FALLBACK
+# M_ANTIGRAVITY (gemini-4-neon) is not advertised. Keeps M_ANTIGRAVITY_FALLBACK
 # whenever the runtime advertises it (or reports no list), and otherwise picks
 # the highest-tier advertised non-orchestrator gemini-* model.
 acpx_antigravity_fallback_model() {   # <stream-log> <preferred-fallback>
@@ -389,7 +389,7 @@ acpx_antigravity_fallback_model() {   # <stream-log> <preferred-fallback>
       ] | map(select((type == "string") and startswith("gemini-"))) | unique) as $avail |
       if ($avail | length) == 0 or ($avail | index($pref)) != null then $pref
       else
-        (["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] |
+        (["gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen"] |
           map(select(. as $m | ($avail | index($m)) != null)) | first) //
         ($avail | map(select(contains("orchestrator") | not)) | first) //
         ($avail | first) // $pref

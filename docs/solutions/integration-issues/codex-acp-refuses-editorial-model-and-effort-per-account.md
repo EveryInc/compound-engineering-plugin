@@ -45,7 +45,7 @@ The `codex` route of the ce-doc-review and ce-code-review cross-model peer alway
 
 ## Solution
 
-Each editorial value gets one retry before egress, on the same deadline. A value the user configured stays exact and fails with a clear reason. This is the same shape as the Antigravity Argon -> Flash fallback.
+Each editorial value gets one retry before egress, on the same deadline. A value the user configured stays exact and fails with a clear reason. This is the same shape as the Antigravity model fallback.
 
 - **Model.** When acpx reports `did not advertise` for the default `M_CODEX`, the worker retries once with `M_CODEX_FALLBACK` (`gpt-6.1-sol`), unless `cross_model_model` targets codex (`skills/ce-doc-review/scripts/cross-model-doc-review.sh:1252`).
 - **Effort.** When the adapter refused `reasoning_effort` and no `cross_model_effort` is set, the worker retries once without that option, so the account's default effort applies (`skills/ce-doc-review/scripts/cross-model-doc-review.sh:513`). The receipt then records `effort_requested: "unverified"` (`:118`). ce-pov does the same for its fixed `high` (`skills/ce-pov/scripts/cross-model-pov.sh:1069`).
