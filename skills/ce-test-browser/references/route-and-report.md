@@ -59,9 +59,9 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 - Forms have expected fields
 - No new console errors attributable to the tested flow
 
-**Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
+**Test the open interactions:** perform the action, then inspect the resulting state. A check counts only when that state was read.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Screenshot files go in OS temp, never in the repository under test.
 
 ## Human verification (when required)
 
@@ -72,7 +72,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 | Payments | "Complete a test purchase in sandbox mode" |
 | SMS | "Verify you received the SMS code" |
 
-Ask the user with the platform's question tool (the list is in SKILL.md step 6), or present numbered options and wait:
+Ask the user with the platform's question tool, or present numbered options and wait:
 
 ```
 Human Verification Needed

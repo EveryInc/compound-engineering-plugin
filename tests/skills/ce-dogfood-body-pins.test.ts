@@ -88,13 +88,12 @@ describe("ce-dogfood relocated procedure stays in references/phases.md", () => {
 describe("ce-dogfood agent-browser driver reference", () => {
   const driver = readFileSync(path.join(SKILL_DIR, "references", "agent-browser-driver.md"), "utf8")
 
+  // The bootstrap and the flags this skill adds are pinned. Generic commands are not:
+  // the core guide the bootstrap loads is the command reference for the installed version.
   for (const command of [
     "command -v agent-browser",
     "agent-browser skills get core",
-    "agent-browser snapshot -i",
-    "agent-browser errors",
-    "agent-browser --headed open",
-    "agent-browser --session viewer open",
+    "agent-browser --headed --session <name> open",
   ]) {
     test(`driver reference keeps: ${command}`, () => {
       expect(driver).toContain(command)

@@ -44,7 +44,3 @@ Read `references/route-and-report.md` from this skill's directory before step 3 
 8. **Human verification** where a flow needs a person to act outside the page, such as signing in with OAuth, reading an email or SMS code, or completing a payment: pause and ask. A third-party call the page makes without a person is an ordinary live check. **Pipeline mode does not pause** — log each such flow as Skip with the reason and continue.
 9. **Handle failures** by capturing the error state and the exact repro, then asking whether to fix now or skip. **Pipeline mode does not ask** — log the failure and continue.
 10. **Report the summary** in the format the reference gives. It names what existing tests already covered, and it recommends a regression test for each live finding that no automated test would catch. The recommendations are text in the summary; this skill does not write those tests.
-
-## Driver Reference
-
-When `agent-browser` is selected as the fallback, read `references/agent-browser-driver.md` from this skill's directory before running its commands. Host-native drivers follow their harness-provided instructions instead.

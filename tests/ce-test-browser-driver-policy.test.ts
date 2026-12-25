@@ -40,7 +40,10 @@ describe("ce-test-browser browser-driver policy", () => {
     expect(fallback).toContain("command -v agent-browser")
     expect(fallback).toContain("agent-browser skills get core")
     expect(fallback).toMatch(/CLI exists but cannot launch its browser/i)
-    expect(fallback).toContain("agent-browser open <url>")
+    // The reference carries no command list: the core guide it loads is the command
+    // reference for the installed version, and a copy here can only go stale.
+    expect(fallback).not.toContain("agent-browser open <url>")
+    expect(fallback).toContain("`--headed`")
     expect(fallback).toMatch(/use the `ce-setup` skill/i)
     expect(fallback).not.toContain("/ce-setup")
   })
