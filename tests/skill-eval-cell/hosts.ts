@@ -174,6 +174,34 @@ export function lacksFileListing(host: Host, readOnly: boolean): boolean {
 }
 
 /**
+ * The message Antigravity ended a print-mode run on, read from its `--output-format
+ * stream-json` events. Its `text` and `json` formats join every message of the run, so
+ * a progress line written before a tool call lands ahead of the answer. A stream the
+ * agent never spoke in has an empty answer: its first event is a JSON object, which a
+ * grade would otherwise read as the answer. Undefined when the output is not an event
+ * stream, as when the CLI prints an error and exits.
+ */
+export function agyFinalMessage(events: string): string | undefined {
+  const messages = new Map<number, string>()
+  let isStream = false
+  for (const line of events.split("\n")) {
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (typeof event?.event !== "string") continue
+    isStream = true
+    const step = event.step_update
+    if (step?.step_type !== "agent_response" || typeof step.text_delta !== "string") continue
+    messages.set(step.step_index, (messages.get(step.step_index) ?? "") + step.text_delta)
+  }
+  if (!isStream) return undefined
+  return [...messages.values()].findLast((text) => text.trim() !== "") ?? ""
+}
+
+/**
  * Drops the "user" source: ~/.claude/CLAUDE.md, rules, skills, agents, commands, and
  * settings.json (with its enabled plugins and hooks). The workspace's own CLAUDE.md still loads.
  */
@@ -303,7 +331,8 @@ export function planHost(
   if (host === "agy") {
     notes.push("print mode (-p) consumes the next token as the prompt, so flags must precede -p")
     notes.push("user-level ~/.gemini/config is not isolated; prompt directs the agent to the extracted skill copy")
-    const argv = ["agy", "--disable-slash-commands", "--output-format", "text"]
+    notes.push("stdout is the stream-json event stream; the runner keeps the last agent message as stdout.txt and the stream in stderr.txt")
+    const argv = ["agy", "--disable-slash-commands", "--output-format", "stream-json"]
     if (opts.readOnly) {
       // --dangerously-skip-permissions overrides --settings deny rules, so omit it in read-only mode.
       argv.push("--settings", AGY_READ_ONLY_SETTINGS)

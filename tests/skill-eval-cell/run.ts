@@ -12,7 +12,7 @@ import path from "node:path"
 import { arg, checkArgs, flag } from "./cli"
 import { REPO_ROOT, WORKTREE_REF, extractSkill, mintCellDir } from "./extract"
 import { CONVERSE_HOSTS, codexAgentText, formatTranscript, hostTurnArgv, runUserSim, type ConversationEnd, type Turn } from "./converse"
-import { HOSTS, lacksFileListing, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
+import { HOSTS, agyFinalMessage, lacksFileListing, planHost, resolveRunHosts, userConfigDir, wrapPrompt, type Host, type HostPlan } from "./hosts"
 import { installHandoffRecorder, installPathShims, writeHandoffProbeSkill, type PathShim } from "./path-shim"
 import { requestedModels, type HostModels } from "./models"
 import { fingerprint, prepareOutput, sealEvidence, sha256, writeJSON } from "./provenance"
@@ -184,6 +184,12 @@ async function runPlan(plan: HostPlan, cwd: string, timeoutMs: number): Promise<
       resolve({ exitCode: null, stdout, stderr: `${stderr}\n${String(err)}`, timedOut })
     })
   })
+}
+
+// Antigravity's event stream moves to stderr.txt: on record, but out of the graded answer.
+function finalAnswer(host: Host, result: RunResult): RunResult {
+  const answer = host === "agy" ? agyFinalMessage(result.stdout) : undefined
+  return answer === undefined ? result : { ...result, stdout: answer, stderr: result.stderr + result.stdout }
 }
 
 async function converse(
@@ -554,7 +560,7 @@ async function main() {
     const conversation = personaText !== null
       ? await converse(host, plan, hostWorkspace, hostDir, { prompt: hostPrompt, persona: personaText, timeoutMs, maxTurns, model: models[host] })
       : null
-    const result = conversation ?? (await runPlan(plan, hostWorkspace, timeoutMs))
+    const result = conversation ?? finalAnswer(host, await runPlan(plan, hostWorkspace, timeoutMs))
     // A conversation runs its own per-turn commands, not the single-turn plan written above.
     if (conversation) fs.writeFileSync(path.join(hostDir, "argv.json"), `${JSON.stringify(conversation.argvs, null, 2)}\n`)
     fs.writeFileSync(path.join(hostDir, "stdout.txt"), result.stdout)
