@@ -27,7 +27,7 @@ Use one driver for the entire run. A selected host-native driver may fall back t
 
 ## Workflow
 
-Read `references/route-and-report.md` from this skill's directory before step 3 (Map changed files to routes). It carries the route-mapping patterns, how to read existing test coverage, the port and server commands, the per-page checks, the two human-facing prompts, and the summary format.
+Read `references/route-and-report.md` from this skill's directory before step 3 (Map changed files to routes). It carries how to map files to routes, how to read existing test coverage, the port and server commands, the per-page checks, the two human-facing prompts, and the summary format.
 
 1. **Select the driver** per the policy above and record it. This also requires a git repository with changes to test.
 2. **Determine test scope** from the argument: a PR number → `gh pr view [number] --json files -q '.files[].path'`; `current` or empty → `git diff --name-only main...HEAD`; a branch name → `git diff --name-only main...[branch]`.

@@ -1,22 +1,12 @@
 # Routes, server, and reporting
 
-Read this before mapping changed files to routes (workflow step 3). It carries the route-mapping starting points, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+Read this before mapping changed files to routes (workflow step 3). It carries how to map files to routes, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
 
 ## Map changed files to routes
 
-Map each changed file to the route(s) that render it, then build the list of URLs to test. The table below is a starting point of common patterns, not an exhaustive rule set — apply judgment for the project's actual layout:
+Map each changed file to the route(s) that render it, then build the list of URLs to test. Read the mapping from the project's own router and directory layout, whatever its framework.
 
-| File Pattern | Route(s) |
-|-------------|----------|
-| `app/views/users/*` | `/users`, `/users/:id`, `/users/new` |
-| `app/controllers/settings_controller.rb` | `/settings` |
-| `app/javascript/controllers/*_controller.js` | Pages using that Stimulus controller |
-| `app/components/*_component.rb` | Pages rendering that component |
-| `app/views/layouts/*` | All pages (test homepage at minimum) |
-| `app/assets/stylesheets/*` | Visual regression on key pages |
-| `app/helpers/*_helper.rb` | Pages using that helper |
-| `src/app/*` (Next.js) | Corresponding routes |
-| `src/components/*` | Pages using those components |
+A file that many pages share, such as a layout, a stylesheet, a helper, a shared component, or a client-side controller, maps to the pages that use it. When that is more pages than the run can visit, the affected routes are the homepage and one page of each distinct kind that uses the file. Say in the summary that the others were not visited.
 
 ## Find what existing tests already cover
 

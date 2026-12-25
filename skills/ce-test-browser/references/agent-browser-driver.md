@@ -22,4 +22,4 @@ If the CLI exists but cannot launch its browser, follow the current core trouble
 
 ## Driving it
 
-Take every command from the core guide loaded above and from the full command reference it points to (`agent-browser skills get core --ref commands`); both match the installed version. This skill adds one rule: add `--headed` to commands when manual mode selected a visible browser. Pipeline mode runs this driver headless.
+Take every command from the core guide loaded above and from the full command reference it points to (`agent-browser skills get core --ref commands`); both match the installed version. This skill adds one rule: open the session with `--headed` when manual mode selected a visible browser; later commands in that session reuse its window. Pipeline mode runs this driver headless.
