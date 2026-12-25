@@ -499,7 +499,17 @@ function compareRequired({
 // The held-out pair is scored with the same gates, objectives, and thresholds
 // as the selection pair. It confirms a keep; it never selects. A holdout that
 // does not improve an objective the selection improved withholds the keep.
-function confirmHoldout({ spec, holdout, required, comparison, aggregation, selectionImproved, spreads }) {
+function confirmHoldout({
+  spec,
+  holdout,
+  required,
+  comparison,
+  aggregation,
+  selectionImproved,
+  spreads,
+  ladderEnabled = false,
+  requiredRepeats = 1,
+}) {
   const gateFailures = evaluateGates(spec, holdout.candidate)
   if (gateFailures.length) {
     return {
@@ -517,8 +527,8 @@ function confirmHoldout({ spec, holdout, required, comparison, aggregation, sele
     aggregation,
     baseline: holdout.baseline ?? {},
     candidate: holdout.candidate ?? {},
-    ladderEnabled: false,
-    confirmationRepeats: 1,
+    ladderEnabled,
+    confirmationRepeats: requiredRepeats,
     spreads,
   })
   const summary = {
@@ -532,6 +542,31 @@ function confirmHoldout({ spec, holdout, required, comparison, aggregation, sele
       agrees: false,
       decision: "error",
       reason: `holdout missing required metric: ${compared.missing.join(", ")}`,
+    }
+  }
+  // The holdout is measured under the same protocol as the selection pair:
+  // both sides must carry the protocol's repeat count before it can confirm.
+  const insufficientSamples = required
+    .map((objective) => {
+      const baseCount =
+        compared.baselineBundles[objective.name]?.samples?.length ||
+        positiveInteger(holdout.baseline?.sample_count, 1)
+      const candCount =
+        compared.candidateBundles[objective.name]?.samples?.length ||
+        positiveInteger(holdout.candidate?.sample_count, 1)
+      return { name: objective.name, baseCount, candCount }
+    })
+    .filter(({ baseCount, candCount }) => baseCount < requiredRepeats || candCount < requiredRepeats)
+    .map(
+      ({ name, baseCount, candCount }) =>
+        `${name} (baseline ${baseCount} of ${requiredRepeats} required, candidate ${candCount} of ${requiredRepeats} required)`,
+    )
+  if (insufficientSamples.length) {
+    return {
+      ...summary,
+      agrees: false,
+      decision: "error",
+      reason: `holdout has insufficient samples: ${insufficientSamples.join(", ")}`,
     }
   }
   if (compared.incompleteBaselines.length) {
@@ -833,6 +868,12 @@ export function decide(input) {
         aggregation,
         selectionImproved: improvedNames,
         spreads,
+        ladderEnabled,
+        requiredRepeats: ladderEnabled
+          ? confirmationRepeats
+          : protocol?.mode === "repeat"
+            ? protocol.repeat_count
+            : 1,
       })
       if (!holdout.agrees) {
         decision = holdout.decision
