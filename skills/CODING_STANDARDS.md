@@ -74,3 +74,7 @@ These were accepted case by case before the August 2026 standard. Today they are
 - One more mode, flag, or path-spelling case added to a block that states its condition: answer with the condition (AGENTS.md "State conditions, not procedures or cases").
 - A callee's commands re-specified inside a delegating skill: answer with the owning layer (`skill-gates-state-conditions-not-prescribed-git-commands.md`).
 - Read-only or tool-less hardening of a cross-model peer beyond what the skill states: answer with the accepted residual. Consent before sending content to a provider the user has not approved is still a finding.
+
+## Maintaining this file
+
+The root file's "Maintaining this file" sets the bar. A skill-authoring practice is stated in `docs/solutions/skill-design/portable-agent-skill-authoring.md`. This file holds only the check a reviewer applies to a diff, with a pointer to that statement, as "Temp directories" does.

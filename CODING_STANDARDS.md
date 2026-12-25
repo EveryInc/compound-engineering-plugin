@@ -66,3 +66,7 @@ Applies to `src/`, `scripts/`, and `skills/*/scripts/`.
 Applies to Python under `scripts/` and `skills/*/scripts/`.
 
 - A script that reads repository files or git output names its decoding instead of using the locale codec, which is cp1252 on Windows. Git output that carries paths decodes as UTF-8 with `errors="surrogateescape"`, because a path can hold bytes that are not UTF-8 and strict decoding crashes on them. A decoded path that is reused as a `cwd` or argument has to round-trip to the same bytes.
+
+## Maintaining this file
+
+A rule enters when a defect reached a review finding the author fixed, a fix commit, or a solution record, and no test or CI check covers it. When the defect is another case of a rule already here, widen or restate that rule instead of adding a bullet beside it. Remove a rule once a check enforces it.

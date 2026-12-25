@@ -47,3 +47,7 @@ Criteria for `tests/**`, including `tests/skill-eval-cell/`, on top of the root 
 - Requests to replace a string pin with a fresh-agent eval: behavioral evals are best-effort evidence, not CI (AGENTS.md "What belongs where").
 - Timeout raises without a reproduction or timing: answer with the measured run.
 - Repo conventions applied to fixture content: fixtures model other repos.
+
+## Maintaining this file
+
+The root file's "Maintaining this file" sets the bar. A new case of a rule already here widens or restates that rule instead of adding a bullet beside it.
