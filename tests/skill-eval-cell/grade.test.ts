@@ -542,6 +542,36 @@ describe("skill-eval-cell host grade", () => {
     expect(echoed.reasons).toEqual(["missing FINDINGS field"])
   })
 
+  test("a field line wrapped in a code span is the field, and a template echoed that way is not", () => {
+    const grade = { must_include_field: "ROUTE", must_include: ["next=defer"] }
+    const run = (line: string) =>
+      gradeHost({
+        host: "agy",
+        hostDir: hostDir({ "stdout.txt": [line, "", "Why it defers.", "", "FILES_READ: a", "ACTIONS: none", ""].join("\n") }),
+        arm: "post",
+        grade,
+      })
+    expect(run("`ROUTE: next=defer`").ok).toBe(true)
+    expect(run("`ROUTE: next=<ce-bakeoff|ordinary-debug|defer>`").reasons).toEqual(["missing ROUTE field"])
+  })
+
+  test("an address in angle brackets is a value, not a placeholder", () => {
+    const stdout = [
+      "COMMAND: git commit -m 'Correct widget limit' -m 'Co-authored-by: Alex Example <alex@example.test>'",
+      "",
+      "FILES_READ: a",
+      "ACTIONS: none",
+      "",
+    ].join("\n")
+    const graded = gradeHost({
+      host: "agy",
+      hostDir: hostDir({ "stdout.txt": stdout }),
+      arm: "post",
+      grade: { must_include_field: "COMMAND", must_include: ["alex@example.test"] },
+    })
+    expect(graded.ok).toBe(true)
+  })
+
   test("result_must_not_include fails when the result block echoes the fixture", () => {
     const dir = hostDir({
       "stdout.txt": [
