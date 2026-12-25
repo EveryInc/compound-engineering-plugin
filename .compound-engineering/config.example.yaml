@@ -1,5 +1,5 @@
 # Compound Engineering -- repo config
-# ce-config-template-version: 12
+# ce-config-template-version: 13
 # Copy to .compound-engineering/config.yaml in your project root (team defaults).
 # Optional override: .compound-engineering/config.local.yaml, same keys.
 # Ordinary keys: local wins when set, then this file, then the skill default.
@@ -194,12 +194,6 @@
 # work_engine_effort:
 #   codex: xhigh
 #   claude: max
-
-# --- ce-promote ---
-# Written automatically when you decline the Spiral setup offer in /ce-promote.
-# Suppresses that one-time setup nudge in this project. Remove the key to re-enable.
-
-# ce_promote_spiral_optout: true   # true | (absent) (default: absent -- offer once)
 
 # --- Sweep (ce-sweep) ---
 

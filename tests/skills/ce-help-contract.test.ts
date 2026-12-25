@@ -25,7 +25,6 @@ const STARTS: [string, string][] = [
   ["ce-compound", "ce-setup"],
   ["lfg", "ce-compound"],
   ["afg", "ce-babysit-pr"],
-  ["ce-compound-refresh", "ce-compound"],
   ["ce-retro", "ce-compound"],
   ["ce-retro", "ce-setup"],
   ["ce-retro", "ce-plan"],

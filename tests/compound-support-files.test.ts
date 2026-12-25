@@ -222,9 +222,8 @@ describe("refresh named-guidance comparison", () => {
   })
 })
 
-describe("ce-compound job router and the ce-compound-refresh shim", () => {
+describe("ce-compound job router", () => {
   const body = () => readFile(path.join(PLUGIN_ROOT, "ce-compound", "SKILL.md"), "utf8")
-  const shim = () => readFile(path.join(PLUGIN_ROOT, "ce-compound-refresh", "SKILL.md"), "utf8")
 
   test("the router, in the always-loaded body, lets only the token or an interactive request select a refresh", async () => {
     const router = (await body()).split("## Capture")[0]
@@ -233,24 +232,6 @@ describe("ce-compound job router and the ce-compound-refresh shim", () => {
     expect(router).toMatch(/non-interactive run without `mode:refresh` is always capture/)
     expect(router).toMatch(/earlier remark in the session does not count/)
     expect(router).toContain("refresh token rotation")
-  })
-
-  test("the shim forwards the token and arguments, and tells people the plain form", async () => {
-    const raw = await shim()
-    expect(raw).toMatch(/`mode:refresh` followed by every argument/)
-    expect(raw).toContain("Next time, use `/ce-compound refresh`.")
-  })
-
-  test("the shim's notice for unattended runs teaches the token, not the plain word", async () => {
-    expect(await shim()).toContain("Next time, use `/ce-compound mode:refresh mode:non-interactive`.")
-  })
-
-  test("the shim stays model-invocable so a standing instruction naming it keeps working", async () => {
-    expect(await shim()).not.toContain("disable-model-invocation")
-  })
-
-  test("the shim directory holds nothing but SKILL.md", async () => {
-    expect(await readdir(path.join(PLUGIN_ROOT, "ce-compound-refresh"))).toEqual(["SKILL.md"])
   })
 })
 

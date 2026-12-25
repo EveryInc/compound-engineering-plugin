@@ -119,6 +119,12 @@ export const STALE_SKILL_DIRS = [
   // their scripts moved into ce-compound/scripts/session-history/ and the skills were removed.
   "ce-session-inventory",
   "ce-session-extract",
+
+  // Removed with no replacement skill. Refreshing learnings is a job of
+  // ce-compound; the other two were manual skills nothing else called.
+  "ce-compound-refresh",
+  "ce-promote",
+  "ce-test-xcode",
 ]
 
 /** Old agent names (used as generated skill dirs or flat .md files). */
@@ -378,6 +384,13 @@ const LEGACY_SKILL_DESCRIPTION_ALIASES: Record<string, string[]> = {
     "Check Compound Engineering health and repo-local config. Reports optional tool capabilities, removes obsolete local config, refreshes the config example, and helps safely gitignore machine-local settings. Use when verifying setup, troubleshooting missing optional tools, or onboarding a repo.",
     "Check Compound Engineering health and repo-local config.",
   ],
+  "ce-promote": [
+    "Draft user-facing announcement and marketing copy for a feature that just shipped — an X post or thread, a changelog blurb, a LinkedIn post, an email, a blog intro, or a short demo script. Spiral-agnostic by default; voice-matched via the Spiral CLI when it is installed and authed. Use when the user says 'promote this', 'draft the announcement', 'write the launch copy', 'market this feature', 'announce this feature', 'write the release tweet', or 'ce-promote'.",
+  ],
+  "ce-test-xcode": [
+    "Build and test iOS apps on simulator using XcodeBuildMCP. Use after making iOS code changes, before creating a PR, or when verifying app behavior and checking for crashes on simulator.",
+    "Build and test iOS apps on simulator with XcodeBuildMCP.",
+  ],
 }
 
 /**
@@ -529,6 +542,13 @@ const LEGACY_ONLY_SKILL_DESCRIPTIONS: Record<string, string> = {
     "Search Slack for interpreted organizational context -- decisions, constraints, and discussion arcs -- and produce a synthesized research digest with cross-cutting analysis. Use when the user says 'search slack for', 'what did we discuss about', 'slack context for', or 'what does the team think about'. Differs from slack:find-discussions, which returns raw message results without synthesis.",
   "ce-update":
     "Check if the compound-engineering plugin is up to date and recommend the\nupdate command if not. Use when the user says \"update compound engineering\",\n\"check compound engineering version\", \"ce update\", \"is compound engineering\nup to date\", \"update ce plugin\", or reports issues that might stem from a\nstale compound-engineering plugin version. This skill only works in Claude\nCode — it relies on the plugin harness cache layout.\n",
+  // Last shipped descriptions of skills removed with no replacement.
+  "ce-compound-refresh":
+    "Old name for refreshing learnings, which now lives in `ce-compound`. Use only when a prompt or standing instruction names `ce-compound-refresh`; use `ce-compound` for every other learnings audit.",
+  "ce-promote":
+    "Draft launch or promotion copy for a shipped feature.",
+  "ce-test-xcode":
+    "Test iOS apps in a simulator with XcodeBuildMCP. Use when iOS changes need simulator evidence before handoff.",
 }
 
 /**

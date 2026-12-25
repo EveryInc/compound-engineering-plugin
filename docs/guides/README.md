@@ -56,7 +56,6 @@ Skills that anchor, feed, or maintain the loop without being steps inside it.
 | [`/ce-product-pulse`](./ce-product-pulse.md) | Outer observation loop: a time-windowed report on usage, performance, errors, and follow-ups, saved to `docs/pulse-reports/` |
 | [`/ce-sweep`](./ce-sweep.md) | Recurring feedback sweep: ingest Slack/GitHub items (email experimental), acknowledge at source, and keep an `/lfg`-ready rolling plan |
 | [`/ce-retro`](./ce-retro.md) | Look back over this session, or a scope you name across harnesses, keep friction with a recorded cost that still happens, land approved environment fixes, and route the rest; or audit the instruction file for rules that do nothing |
-| [`/ce-compound-refresh`](./ce-compound-refresh.md) | Deprecated: the old name for `/ce-compound refresh`, which keeps lessons accurate and retires standards a check now covers. It prints a notice and runs the refresh |
 
 ---
 
@@ -130,11 +129,9 @@ Invoked when a specific need arises, not part of any chain.
 | [`/ce-help`](./ce-help.md) | Find where your work sits on the loop, which skill fits, or how setup, config, and cost work. Recommends the next command; starts nothing. Manual invoke only. |
 | [`/ce-noslop`](./ce-noslop.md) | Rewrite, check, or draft prose with no AI tells that reads on the first read; every fact preserved. Sibling skills invoke it where they write. |
 | [`/wtf`](./wtf.md) | Explain the last message, or a supplied file, link, or passage, in plain language. Explains rather than rewrites; keeps caveats and adds no claims. Manual invoke only. |
-| [`/ce-promote`](./ce-promote.md) | Draft announcement copy for a shipped feature (X, changelog, LinkedIn, email, blog, demo). Drafts only; never posts. |
 | [`/ce-resolve-pr-feedback`](./ce-resolve-pr-feedback.md) | Judge and fix PR feedback, then complete conversations after publication; can save a local fix batch for caller publication and resume it later. Babysit is the watch that calls this. |
 | [`/ce-dogfood`](./ce-dogfood.md) | Hands-off browser QA of the branch: map flows, fix small breakages, write a report. Manual invoke only. |
 | [`/ce-test-browser`](./ce-test-browser.md) | End-to-end browser tests of the current diff using a host-native browser with `agent-browser` fallback. Aims live checks at what the existing tests leave unproven and recommends regression tests for gaps. Does not check out a PR or branch. |
-| [`/ce-test-xcode`](./ce-test-xcode.md) | Build and test an iOS app on the simulator (screenshots, logs, human verification). Not XCUITest. |
 | [`/ce-setup`](./ce-setup.md) | Diagnose optional tool capabilities, create or repair repo `config.yaml`, scaffold a Compound Pack, and draft or refresh coding standards, including on a schedule |
 | [`/ce-handoff`](./ce-handoff.md) | Write a session handoff, or find and orient from a selected source. Does not auto-continue. |
 

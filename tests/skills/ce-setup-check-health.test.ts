@@ -178,7 +178,6 @@ describe("ce-setup check-health", () => {
       "ce-ideate",
       "ce-plan",
       "ce-product-pulse",
-      "ce-promote",
       "ce-sweep",
       "ce-work",
       "lfg",

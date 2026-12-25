@@ -233,7 +233,7 @@ describe("release metadata", () => {
 
     expect(counts).toEqual({
       agents: 0,
-      skills: 39,
+      skills: 36,
       mcpServers: 0,
     })
   })

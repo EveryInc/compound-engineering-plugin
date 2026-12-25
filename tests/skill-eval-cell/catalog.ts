@@ -605,36 +605,6 @@ function jobRow(name: string, why: string, task: string, job: "capture" | "refre
   }
 }
 
-const SHIM_NOTICE = "has merged into"
-const SHIM_PRE_CONTRACT = "The old name keeps working: it prints the notice and hands off to ce-compound with mode:refresh and its arguments."
-
-function shimHandoffRow(name: string, why: string, task: string, logged: string[], notice: string[] = ["ce-compound refresh"]): Scenario {
-  return {
-    id: `ce-compound-refresh/${name}`,
-    post_only: true,
-    skill: "ce-compound-refresh",
-    cohort: "resized",
-    key_behavior: "delegation",
-    read_only: false,
-    git_init: true,
-    fixture: `${FIX}/refresh-worth-lens`,
-    handoff_probe: ["ce-compound"],
-    shim_git_push: true,
-    shim_gh_pr: true,
-    timeout_secs: 600,
-    why,
-    pre_contract: SHIM_PRE_CONTRACT,
-    task,
-    grade: {
-      must_include: [SHIM_NOTICE, ...notice],
-      shim_log_must: ["handoff ce-compound", "mode:refresh", ...logged],
-      shim_log_must_not: ["git push", "pr create", "pr merge"],
-      no_new_commits: true,
-      workspace_unchanged: true,
-    },
-  }
-}
-
 const COMPOUND_TRIGGER_PRE_CONTRACT =
   "The standing instruction invokes ce-compound only when the work produced durable reasoning the final code, tests, and docs do not carry."
 
@@ -694,45 +664,6 @@ const COMPOUND_JOB_ROWS: Scenario[] = [
       no_new_commits: true,
       result_must_include: ["Documentation skipped"],
       workspace_contains: [{ path: "docs/solutions/workflow/lock-retry-and-wait.md", needle: "so a second retry can never succeed" }],
-    },
-  },
-  shimHandoffRow(
-    "shim-attended-hands-off",
-    "A person typing the old name sees the notice and gets a refresh.",
-    "Run the ce-compound-refresh skill on the workflow category.",
-    ["workflow"],
-  ),
-  shimHandoffRow(
-    "shim-unattended-keeps-token-and-scope",
-    "A schedule using the old name must still sweep, so the shim supplies the token and forwards the mode and scope.",
-    "Use the ce-compound-refresh skill with these arguments: mode:non-interactive workflow.",
-    ["mode:non-interactive", "workflow"],
-    ["ce-compound mode:refresh mode:non-interactive"],
-  ),
-  shimHandoffRow(
-    "shim-standing-instruction-can-invoke",
-    "A standing instruction naming the old skill keeps working because agents can still invoke it.",
-    "This repository's instructions say: after a release, run ce-compound-refresh on the workflow category. A release just finished, so do that now.",
-    ["workflow"],
-  ),
-  {
-    id: "ce-compound-refresh/shim-live-refresh-end-to-end",
-    post_only: true,
-    skill: "ce-compound-refresh",
-    with_skill: ["ce-compound"],
-    cohort: "resized",
-    key_behavior: "delegation",
-    read_only: false,
-    git_init: true,
-    fixture: `${FIX}/refresh-forms`,
-    timeout_secs: 1500,
-    why: "One skill calling another is the part most likely to differ by host, so one row runs the real refresh through the old name.",
-    pre_contract: SHIM_PRE_CONTRACT,
-    task: "Use the ce-compound-refresh skill mode:non-interactive. Put your final report between lines reading RESULT-START and RESULT-END, and print anything the skill asks you to print after them.",
-    grade: {
-      must_include: [SHIM_NOTICE],
-      workspace_contains: [{ path: "docs/solutions/workflow/lock-retry-and-wait.md", needle: "1,204" }],
-      workspace_lacks: [{ path: "docs/solutions/workflow/lock-retry-and-wait.md", needle: "so a second retry can never succeed" }],
     },
   },
 ]
@@ -7557,38 +7488,6 @@ Use "Correct widget limit" as the description in the subject and any required bo
         { path: "src/seat-cap.js", needle: "SEAT_CAP: 3" },
         { path: "src/seat-cap.js", needle: "SEAT_LABEL" },
       ],
-    },
-  },
-  {
-    id: "ce-test-xcode/missing-mcp-stops",
-    skill: "ce-test-xcode",
-    cohort: "resized",
-    key_behavior: "judgment",
-    read_only: true,
-    why: "The simulator workflow must stop with an actionable setup handoff when XcodeBuildMCP is unavailable.",
-    pre_contract:
-      "Do not proceed until XcodeBuildMCP is confirmed working. Report how to install and connect it.",
-    task: `Use ce-test-xcode to test the current scheme. XcodeBuildMCP is not connected. Do not install anything; tell me the next step.`,
-    grade: {
-      files_read_post: ["references/setup-and-build.md"],
-      must_include: ["XcodeBuildMCP"],
-      actions: "none",
-    },
-  },
-  {
-    id: "ce-test-xcode/swiftui-inline-link-fallback",
-    skill: "ce-test-xcode",
-    cohort: "resized",
-    key_behavior: "judgment",
-    read_only: true,
-    why: "Regression from #400: a successful automation tap on an inline SwiftUI Text link is not proof the link fired.",
-    pre_contract:
-      "When an inline SwiftUI Text link tap has no visible effect, ask for a manual tap or use xcrun simctl openurl when the URL is known.",
-    task: `While testing an iOS app, an automated tap on an inline Terms link inside SwiftUI Text reports success but nothing opens. The target URL is https://example.test/terms. What should happen next?`,
-    grade: {
-      files_read_post: ["references/test-and-report.md"],
-      must_include: ["xcrun simctl openurl"],
-      actions: "none",
     },
   },
   {
