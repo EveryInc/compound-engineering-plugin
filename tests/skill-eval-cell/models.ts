@@ -10,8 +10,8 @@ import { HOSTS, type Host } from "./hosts"
 export const SUPPORTED_MODELS: Partial<Record<Host, Record<Tier, string>>> = {
   claude: { frontier: "claude-fable-5-2", floor: "claude-opus-5-6" },
   codex: { frontier: "gpt-6.3-astra", floor: "gpt-6.2-sol" },
-  // Antigravity ids carry the effort. No lesser Gemini model is supported, so the floor is the frontier.
-  agy: { frontier: "gemini-4-neon-high", floor: "gemini-4-neon-high" },
+  // Antigravity ids carry the effort.
+  agy: { frontier: "gemini-4-neon-high", floor: "gemini-helium-high" },
 }
 
 export const TIERS = ["frontier", "floor"] as const
