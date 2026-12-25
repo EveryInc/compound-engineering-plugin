@@ -345,3 +345,5 @@
 # autonomous_target_branch: release           # pull-request only: PRs target this one named branch and a person merges them; only this file on the default branch can approve it
 # autonomous_ci: required                     # required | if-running (skips CI GitHub refuses to start or the repository does not have, hands-off default) | ignored (direct only)
 # ce-config-template-version: 11
+# ce-config-template-version: 12
+# `gemini-helium` for antigravity; a `provider/model` id for opencode and

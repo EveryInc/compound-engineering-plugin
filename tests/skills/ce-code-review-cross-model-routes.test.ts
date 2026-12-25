@@ -1527,47 +1527,47 @@ function signInWaitStream(base = path.join(temp("xmodel-cr-stream-"), "s")) {
 }
 
 describe("cross-model-adversarial-review antigravity route", () => {
-  test("--emit-adapter antigravity requests Argon read-only, strips Google credentials, and isolates GEMINI_HOME", () => {
+  test("--emit-adapter antigravity requests Neon read-only, strips Google credentials, and isolates GEMINI_HOME", () => {
     const command = emitAdapter("antigravity", SCRIPT, { PATH: sandbox(["agy"]).bin })
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
     expect(command).toStartWith("env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS -u GOOGLE_CLOUD_PROJECT -u GOOGLE_CLOUD_LOCATION -u GOOGLE_GENAI_USE_VERTEXAI -u AGY_LLM_GATEWAY_URL npm_config_prefer_offline=true")
     expect(command).toContain("GEMINI_HOME=<gemini-home>")
     expect(command).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
-    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     const emptyPathCmd = emitAdapter("antigravity", SCRIPT, { PATH: sandbox([]).bin })
-    expect(emptyPathCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(emptyPathCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     expect(emptyPathCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
     const dualInstallCmd = emitAdapter("antigravity", SCRIPT, { PATH: sandbox(["agy", ...ANTIGRAVITY_BINS]).bin })
-    expect(dualInstallCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(dualInstallCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     expect(dualInstallCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
     const legacyCmd = emitAdapter("antigravity", SCRIPT, { PATH: sandbox(ANTIGRAVITY_BINS).bin })
     expect(legacyCmd).toContain("ANTIGRAVITY_HARNESS_PATH=")
-    expect(legacyCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
+    expect(legacyCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon antigravity exec --config-option mode=default --config-option thinking_level=high")
     const tokens = command.split(/\s+/)
     for (const bad of NEVER_FLAGS) expect(tokens).not.toContain(bad)
   })
 
-  test("Argon unoffered falls back once to Flash before any prompt; the receipt names Flash as requested", () => {
+  test("Neon unoffered falls back once to Helium before any prompt; the receipt names Helium as requested", () => {
     const base = path.join(temp("xmodel-cr-stream-"), "s")
-    unadvertisedStream("gemini-4-argon", "gemini-3.8-flash", `${base}.1`)
+    unadvertisedStream("gemini-4-neon", "gemini-helium", `${base}.1`)
     acpStream({ text: review() }, `${base}.2`)
     const sb = sandbox(ANTIGRAVITY_BINS, base)
     const runDir = makeRunDir()
     const r = run(["claude", "antigravity", "HEAD", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
-    expect(r.stderr).toContain("Antigravity does not offer gemini-4-argon on this account; falling back to gemini-3.8-flash")
-    expect(argv(sb)).toContain("gemini-3.8-flash")
+    expect(r.stderr).toContain("Antigravity does not offer gemini-4-neon on this account; falling back to gemini-helium")
+    expect(argv(sb)).toContain("gemini-helium")
     const out = published(runDir, "adversarial-antigravity.json")
-    expect(out.model_requested).toBe("gemini-3.8-flash")
+    expect(out.model_requested).toBe("gemini-helium")
     expect(out.model_actual).toBe("unverified")
     expect(out.serving_family).toBe("gemini")
     expect(out.receipt_supported).toBe(false)
     expect(out.independence_verified).toBe(true)
   })
 
-  test("the Flash fallback never starts once the Argon refusal used up the shared deadline", () => {
+  test("the Helium fallback never starts once the Neon refusal used up the shared deadline", () => {
     const base = path.join(temp("xmodel-cr-stream-"), "s")
-    unadvertisedStream("gemini-4-argon", "gemini-3.8-flash", `${base}.1`)
+    unadvertisedStream("gemini-4-neon", "gemini-helium", `${base}.1`)
     writeFileSync(`${base}.1.sleep`, "3\n")
     acpStream({ text: review() }, `${base}.2`)
     const sb = sandbox(ANTIGRAVITY_BINS, base)
@@ -1578,16 +1578,16 @@ describe("cross-model-adversarial-review antigravity route", () => {
     expect(peerOutputs(r.files)).toEqual([])
   })
 
-  test("a pinned Argon on an account without it skips naming the offered models and never runs Flash", () => {
-    const sb = sandbox(ANTIGRAVITY_BINS, unadvertisedStream("gemini-4-argon", "gemini-3.8-flash"))
+  test("a pinned Neon on an account without it skips naming the offered models and never runs Helium", () => {
+    const sb = sandbox(ANTIGRAVITY_BINS, unadvertisedStream("gemini-4-neon", "gemini-helium"))
     const runDir = makeRunDir()
     const r = run(["claude", "antigravity", "HEAD", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_MODEL_OVERRIDE_TARGET: "antigravity",
-      CROSS_MODEL_MODEL_OVERRIDE: "gemini-4-argon",
+      CROSS_MODEL_MODEL_OVERRIDE: "gemini-4-neon",
     })
     expect(calls(sb)).toBe(1)
-    expect(r.stderr).toMatch(/transport unavailable \(pre-egress, route\): Cannot apply --model "gemini-4-argon".*Available models: gemini-3\.8-flash/)
+    expect(r.stderr).toMatch(/transport unavailable \(pre-egress, route\): Cannot apply --model "gemini-4-neon".*Available models: gemini-helium/)
     expect(r.stderr).not.toContain("falling back")
     expect(peerOutputs(r.files)).toEqual([])
   })
@@ -1735,23 +1735,23 @@ describe("cross-model-adversarial-review antigravity route", () => {
     expect(env).not.toContain('"access_token":"secret"')
   })
 
-  test("native agy falls back once to the highest advertised Gemini 4 model when Flash is absent", () => {
+  test("native agy falls back once to the highest advertised Gemini 4 model when Helium is absent", () => {
     const base = path.join(temp("xmodel-cr-stream-"), "s")
     unadvertisedStream(
-      "gemini-4-argon",
-      "gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon",
+      "gemini-4-neon",
+      "gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon",
       `${base}.1`,
     )
-    agyAcpStream(review(), "gemini-4-neon", `${base}.2`)
+    agyAcpStream(review(), "gemini-4-carbon", `${base}.2`)
     const sb = sandbox(["agy"], base)
     const runDir = makeRunDir()
     const r = run(["claude", "antigravity", "HEAD", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
-    expect(r.stderr).toContain("Antigravity does not offer gemini-4-argon on this account; falling back to gemini-4-neon")
-    expect(argv(sb)).toContain("gemini-4-neon")
+    expect(r.stderr).toContain("Antigravity does not offer gemini-4-neon on this account; falling back to gemini-4-carbon")
+    expect(argv(sb)).toContain("gemini-4-carbon")
     const out = published(runDir, "adversarial-antigravity.json")
-    expect(out.model_requested).toBe("gemini-4-neon")
-    expect(out.model_actual).toBe("gemini-4-neon")
+    expect(out.model_requested).toBe("gemini-4-carbon")
+    expect(out.model_actual).toBe("gemini-4-carbon")
     expect(out.receipt_supported).toBe(true)
   })
 
@@ -1846,6 +1846,32 @@ describe("cross-model-adversarial-review codex account catalog (#2074, #2075)", 
     expect(r.stderr).toMatch(/transport unavailable \(pre-egress, route\): Invalid params .*reasoning_effort=xhigh/)
     expect(peerOutputs(r.files)).toEqual([])
   })
+})
+
+describe("antigravity fallback choice", () => {
+  const POV_SCRIPT = path.join(__dirname, "../../skills/ce-pov/scripts/cross-model-pov.sh")
+  const ABSENT = "gemini-absent"
+  // jq sorts the advertised ids, so each case's expected id is one that sorting would not put first.
+  const CASES: [string, string, string, string][] = [
+    ["the listed order decides between listed models", "gemini-4-carbon, gemini-4-hydrogen, gemini-4-neon, gemini-helium", ABSENT, "gemini-4-neon"],
+    ["the listed order holds lower in the list", "gemini-4-hydrogen, gemini-helium", ABSENT, "gemini-helium"],
+    ["a listed model beats an unlisted one that sorts first", "gemini-3.8-flash, gemini-4-hydrogen, gemini-4-carbon", "gemini-helium", "gemini-4-carbon"],
+    ["the last listed model still beats an unlisted one", "gemini-3.8-flash, gemini-4-hydrogen", "gemini-helium", "gemini-4-hydrogen"],
+    ["with nothing listed, an orchestrator is passed over", "gemini-3-orchestrator, gemini-3.8-flash", "gemini-helium", "gemini-3.8-flash"],
+    ["the preferred fallback wins whenever it is offered", "gemini-4-carbon, gemini-4-neon, gemini-helium", "gemini-helium", "gemini-helium"],
+  ]
+  const WORKERS: [string, string][] = [["ce-code-review", SCRIPT], ["ce-doc-review", DOC_SCRIPT], ["ce-pov", POV_SCRIPT]]
+
+  test.each(WORKERS.flatMap(([worker, script]) => CASES.map(([name, available, preferred, expected]) => [worker, name, script, available, preferred, expected])))(
+    "%s: %s",
+    (_worker, _name, script, available, preferred, expected) => {
+      const body = blockBetween(script, "acpx_antigravity_fallback_model() {", "\n}\n")
+      const log = `${unadvertisedStream("gemini-4-neon", available)}.stdout`
+      const r = spawnSync("bash", ["-c", `${body}\n}\nacpx_antigravity_fallback_model "$1" "$2"`, "bash", log, preferred], { encoding: "utf8" })
+      expect(r.status).toBe(0)
+      expect(r.stdout).toBe(expected)
+    },
+  )
 })
 
 describe("cross-model provider kernel parity (code-review vs doc-review)", () => {

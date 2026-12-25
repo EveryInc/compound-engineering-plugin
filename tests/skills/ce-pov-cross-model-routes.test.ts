@@ -934,24 +934,24 @@ describe("ce-pov codex account catalog (#2074)", () => {
 })
 
 describe("ce-pov antigravity route", () => {
-  test("--emit-adapter antigravity requests Argon read-only at thought_level=high with a private GEMINI_HOME (and thinking_level for legacy runtime)", () => {
+  test("--emit-adapter antigravity requests Neon read-only at thought_level=high with a private GEMINI_HOME (and thinking_level for legacy runtime)", () => {
     const command = emit("antigravity", sandbox(["agy"]).env)
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
     expect(command).toStartWith("env -u GEMINI_API_KEY -u GOOGLE_API_KEY")
     expect(command).toContain("GEMINI_HOME=<gemini-home>")
-    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(command).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     expect(command).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
     const emptyPathCmd = emit("antigravity", sandbox([]).env)
-    expect(emptyPathCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(emptyPathCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     expect(emptyPathCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
     const legacyCmd = emit("antigravity", sandbox(ANTIGRAVITY_BINS).env)
     expect(legacyCmd).toContain("ANTIGRAVITY_HARNESS_PATH=")
-    expect(legacyCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
+    expect(legacyCmd).toContain("--approve-reads --non-interactive-permissions deny --model gemini-4-neon antigravity exec --config-option mode=default --config-option thinking_level=high")
   })
 
-  test("Argon unoffered falls back to Flash, and the non-final retry reuses Flash without another Argon attempt", () => {
+  test("Neon unoffered falls back to Helium, and the non-final retry reuses Helium without another Neon attempt", () => {
     const base = path.join(temp("pov-stream-"), "s")
-    unadvertisedStream("gemini-4-argon", "gemini-3.8-flash", `${base}.1`)
+    unadvertisedStream("gemini-4-neon", "gemini-helium", `${base}.1`)
     acpStream({ text: pov({ position: "pending: reading the tree", final: false }) }, `${base}.2`)
     acpStream({ text: pov() }, `${base}.3`)
     const sb = sandbox(ANTIGRAVITY_BINS, base)
@@ -959,10 +959,10 @@ describe("ce-pov antigravity route", () => {
     const dir = runDir()
     const result = run(["claude", "antigravity", payload(), dir], dir, sb.env)
     expect(calls(sb)).toBe(3)
-    expect(models()).toEqual(["gemini-4-argon", "gemini-3.8-flash", "gemini-3.8-flash"])
-    expect(result.stderr).toContain("Antigravity does not offer gemini-4-argon on this account; falling back to gemini-3.8-flash")
+    expect(models()).toEqual(["gemini-4-neon", "gemini-helium", "gemini-helium"])
+    expect(result.stderr).toContain("Antigravity does not offer gemini-4-neon on this account; falling back to gemini-helium")
     expect(readFileSync(`${sb.logs.prompt}.3`, "utf8")).toContain("This response is the final one")
-    expect(published(dir, "antigravity").model_requested).toBe("gemini-3.8-flash")
+    expect(published(dir, "antigravity").model_requested).toBe("gemini-helium")
   })
 
   test("a final POV is published with family gemini, an unverified served model, and independence from a Claude host", () => {
@@ -973,7 +973,7 @@ describe("ce-pov antigravity route", () => {
     expect(out.final).toBe(true)
     expect(out.cross_model_harness).toBe("antigravity")
     expect(out.serving_family).toBe("gemini")
-    expect(out.model_requested).toBe("gemini-4-argon")
+    expect(out.model_requested).toBe("gemini-4-neon")
     expect(out.model_actual).toBe("unverified")
     expect(out.independence_verified).toBe(true)
   })
@@ -1033,19 +1033,19 @@ describe("ce-pov antigravity route", () => {
     }
   })
 
-  test("native agy falls back once to gemini-4-neon when Flash is absent and verifies model_actual", () => {
+  test("native agy falls back once to gemini-4-carbon when Helium is absent and verifies model_actual", () => {
     const base = path.join(temp("pov-stream-"), "s")
-    unadvertisedStream("gemini-4-argon", "gemini-4-neon, gemini-4-carbon", `${base}.1`)
-    agyAcpStream(pov(), "gemini-4-neon", `${base}.2`)
+    unadvertisedStream("gemini-4-neon", "gemini-4-carbon, gemini-4-hydrogen", `${base}.1`)
+    agyAcpStream(pov(), "gemini-4-carbon", `${base}.2`)
     const sb = sandbox(["agy"], base)
     const dir = runDir()
     const result = run(["claude", "antigravity", payload(), dir], dir, sb.env)
     expect(calls(sb)).toBe(2)
-    expect(result.stderr).toContain("falling back to gemini-4-neon")
+    expect(result.stderr).toContain("falling back to gemini-4-carbon")
     expect(argv(sb)).toContain("thought_level=high")
     const out = published(dir, "antigravity")
-    expect(out.model_requested).toBe("gemini-4-neon")
-    expect(out.model_actual).toBe("gemini-4-neon")
+    expect(out.model_requested).toBe("gemini-4-carbon")
+    expect(out.model_actual).toBe("gemini-4-carbon")
     expect(out.independence_verified).toBe(true)
   })
 })

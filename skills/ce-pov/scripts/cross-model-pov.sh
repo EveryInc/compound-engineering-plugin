@@ -100,11 +100,11 @@ M_GROK="grok-4.7"              # grok CLI  (reasoning_effort=xhigh)
 # so grok-cursor runs at high/fast and composer at its fast tier.
 M_GROK_CURSOR="grok-4.7[context=256k,reasoning_effort=high,fast=true]"
 M_COMPOSER="composer-2.5[fast=true]"
-# Antigravity offers only the models the account is entitled to. Argon is
-# preferred; an account without it falls back once to Flash before any prompt,
+# Antigravity offers only the models the account is entitled to. Neon is
+# preferred; an account without it falls back once to Helium before any prompt,
 # and the non-final retry reuses whichever model was selected.
-M_ANTIGRAVITY="gemini-4-argon"            # antigravity (thinking_level=high)
-M_ANTIGRAVITY_FALLBACK="gemini-3.8-flash"
+M_ANTIGRAVITY="gemini-4-neon"             # antigravity (thinking_level=high)
+M_ANTIGRAVITY_FALLBACK="gemini-helium"
 ANTIGRAVITY_MODEL=""   # set by the fallback; empty requests M_ANTIGRAVITY
 
 route_model() {   # <route> -> the M_* constant that route requests
@@ -447,7 +447,7 @@ acpx_antigravity_signin_reason() {
 }
 
 # Choose the single pre-egress fallback model when Antigravity reports that
-# M_ANTIGRAVITY (gemini-4-argon) is not advertised. Keeps M_ANTIGRAVITY_FALLBACK
+# M_ANTIGRAVITY (gemini-4-neon) is not advertised. Keeps M_ANTIGRAVITY_FALLBACK
 # whenever the runtime advertises it (or reports no list), and otherwise picks
 # the highest-tier advertised non-orchestrator gemini-* model.
 acpx_antigravity_fallback_model() {   # <stream-log> <preferred-fallback>
@@ -464,7 +464,7 @@ acpx_antigravity_fallback_model() {   # <stream-log> <preferred-fallback>
       ] | map(select((type == "string") and startswith("gemini-"))) | unique) as $avail |
       if ($avail | length) == 0 or ($avail | index($pref)) != null then $pref
       else
-        (["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] |
+        (["gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen"] |
           map(select(. as $m | ($avail | index($m)) != null)) | first) //
         ($avail | map(select(contains("orchestrator") | not)) | first) //
         ($avail | first) // $pref
@@ -1143,7 +1143,7 @@ run_fixed_route() {
   ROUTE_STARTED_AT="$(date +%s)"
   PRE_EGRESS=""
   attempt_route "$provider" "$FIXED_ROUTE"
-  # A configured model is exact; only the editorial Argon request falls back.
+  # A configured model is exact; only the editorial Neon request falls back.
   if [ "$FIXED_ROUTE" = antigravity ] && [ "$(route_model antigravity)" = "$M_ANTIGRAVITY" ] &&
      [ "${CROSS_MODEL_MODEL_OVERRIDE_TARGET:-}" != antigravity ]; then
     case "$PRE_EGRESS" in

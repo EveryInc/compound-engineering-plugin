@@ -60,7 +60,7 @@ Target names distinguish models from harnesses and are not aliases for each othe
 | `Cursor` | `cursor-agent` using its configured default/Auto model |
 | `Composer` | A Composer model through Cursor |
 | `Grok` | Native grok CLI when installed; Grok through Cursor only when asked, or when the grok CLI is missing and Cursor is allowed |
-| `Antigravity` (or `Gemini`) | A Gemini model through Google Antigravity: `gemini-4-argon` when your account offers it, otherwise `gemini-3.8-flash` or the account's advertised Gemini 4 model. Never chosen when the session itself runs on Gemini or inside Antigravity. An egress allowlist (`CROSS_MODEL_PEERS`) must name it as `antigravity` |
+| `Antigravity` (or `Gemini`) | A Gemini model through Google Antigravity: `gemini-4-neon` when your account offers it, otherwise `gemini-helium` or the account's advertised Gemini 4 model. Never chosen when the session itself runs on Gemini or inside Antigravity. An egress allowlist (`CROSS_MODEL_PEERS`) must name it as `antigravity` |
 | `Pi` | The Pi coding agent on its configured model, or a `provider/model` you pin. Pi can serve any provider, so its POV is never counted as independent. Never chosen when the session itself runs inside Pi |
 
 Cursor Auto is labeled unverified unless a serving-model receipt exists. Without that proof it does not count as independent cross-model corroboration.

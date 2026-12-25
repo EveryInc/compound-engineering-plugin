@@ -196,8 +196,8 @@ For each peer:
    only the closest compatible equivalent in the same requested target, model
    family, and reasoning tier. Record the observed local fact and substitute.
    An explicit user model request cannot become another model. For
-   `antigravity`, the worker's own fallback from `gemini-4-argon` to
-   `gemini-3.8-flash` is the preferred mapping, so the host passes no
+   `antigravity`, the worker's own fallback from `gemini-4-neon` to
+   `gemini-helium` is the preferred mapping, so the host passes no
    replacement model for it.
 4. Resolve one concrete target, model choice, harness route, provider, and every
    intermediary. Confirm every actual recipient is on the allowlist of permitted

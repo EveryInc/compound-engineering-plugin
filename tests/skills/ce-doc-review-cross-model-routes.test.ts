@@ -1128,50 +1128,50 @@ describe("cross-model-doc-review antigravity route", () => {
     const command = emitAdapter("antigravity", { PATH: sandbox(["agy"]).bin })
     expect(command).toContain(`npx -y --package ${ACPX_RANGE} -- env -u npm_config_package acpx --cwd`)
     expect(command).toContain("GEMINI_HOME=<gemini-home>")
-    expect(command).toContain("--deny-all --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(command).toContain("--deny-all --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     expect(command).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
     const emptyPathCmd = emitAdapter("antigravity", { PATH: sandbox([]).bin })
-    expect(emptyPathCmd).toContain("--deny-all --model gemini-4-argon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
+    expect(emptyPathCmd).toContain("--deny-all --model gemini-4-neon --agent <agy-acp-wrapper> exec --config-option mode=default --config-option thought_level=high")
     expect(emptyPathCmd).not.toContain("ANTIGRAVITY_HARNESS_PATH=")
     const legacyCmd = emitAdapter("antigravity", { PATH: sandbox(ANTIGRAVITY_BINS).bin })
     expect(legacyCmd).toContain("ANTIGRAVITY_HARNESS_PATH=")
-    expect(legacyCmd).toContain("--deny-all --model gemini-4-argon antigravity exec --config-option mode=default --config-option thinking_level=high")
+    expect(legacyCmd).toContain("--deny-all --model gemini-4-neon antigravity exec --config-option mode=default --config-option thinking_level=high")
   })
 
-  test("Argon unoffered falls back once to Flash, and a Gemini host never selects Antigravity", () => {
+  test("Neon unoffered falls back once to Helium, and a Gemini host never selects Antigravity", () => {
     const base = path.join(temp("xmodel-doc-stream-"), "s")
-    unadvertisedStream("gemini-4-argon", "gemini-3.8-flash", `${base}.1`)
+    unadvertisedStream("gemini-4-neon", "gemini-helium", `${base}.1`)
     acpStream({ text: review() }, `${base}.2`)
     const sb = sandbox(ANTIGRAVITY_BINS, base)
     const runDir = makeRunDir()
     const r = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
-    expect(r.stderr).toContain("falling back to gemini-3.8-flash")
+    expect(r.stderr).toContain("falling back to gemini-helium")
     const out = published(runDir, "adversarial-antigravity.json")
-    expect(out.model_requested).toBe("gemini-3.8-flash")
+    expect(out.model_requested).toBe("gemini-helium")
     expect(out.serving_family).toBe("gemini")
     expect(resolvePeers("gemini", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS)).not.toContain("antigravity")
     expect(resolvePeers("claude", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).not.toContain("antigravity")
   })
 
-  test("native agy falls back once to gemini-4-neon when Flash is absent and verifies model_actual", () => {
+  test("native agy falls back once to gemini-4-carbon when Helium is absent and verifies model_actual", () => {
     const base = path.join(temp("xmodel-doc-stream-"), "s")
     unadvertisedStream(
-      "gemini-4-argon",
-      "gemini-4-neon, gemini-4-carbon, gemini-pro-orchestrator-neon",
+      "gemini-4-neon",
+      "gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon",
       `${base}.1`,
     )
-    agyAcpStream(review(), "gemini-4-neon", `${base}.2`)
+    agyAcpStream(review(), "gemini-4-carbon", `${base}.2`)
     const sb = sandbox(["agy"], base)
     const runDir = makeRunDir()
     const r = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
-    expect(r.stderr).toContain("falling back to gemini-4-neon")
+    expect(r.stderr).toContain("falling back to gemini-4-carbon")
     expect(argv(sb)).toContain("--agent")
     expect(argv(sb)).toContain("thought_level=high")
     const out = published(runDir, "adversarial-antigravity.json")
-    expect(out.model_requested).toBe("gemini-4-neon")
-    expect(out.model_actual).toBe("gemini-4-neon")
+    expect(out.model_requested).toBe("gemini-4-carbon")
+    expect(out.model_actual).toBe("gemini-4-carbon")
     expect(out.serving_family).toBe("gemini")
     expect(out.independence_verified).toBe(true)
   })
