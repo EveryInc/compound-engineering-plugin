@@ -42,6 +42,7 @@ Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> 
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
+Refreshed: <none | <learning path> (<Keep | Update | Consolidate | Replace | Delete | marked stale>): <what changed, or why nothing did>>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
 Documentation complete

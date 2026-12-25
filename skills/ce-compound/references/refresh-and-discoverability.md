@@ -24,10 +24,11 @@ It does **not** make sense to run a refresh when:
 
 Use these rules:
 
-- If there is **one obvious stale candidate**, run a refresh after the lesson's form is written, by following `references/refresh/overview.md` with that narrow scope hint in place of this run's arguments, then continue this capture. That refresh follows its own references' write rules rather than this capture's Write boundary
-- If there are **multiple candidates in the same area**, ask the user whether to run a targeted refresh for that module, category, or pattern set
+- If there is **one obvious stale candidate**, run a refresh after the lesson's form is written, by following `references/refresh/overview.md` with that narrow scope hint in place of this run's arguments, then continue this capture. That refresh follows its own references' write rules rather than this capture's Write boundary. A non-interactive Full capture runs it too. It keeps `mode:non-interactive` with the scope hint, and the refresh covers that doc alone.
+- If there are **multiple candidates in the same area**, ask the user whether to run a targeted refresh for that module, category, or pattern set. A non-interactive capture starts no refresh for several candidates and recommends one.
 - If context is already tight or you are in lightweight mode, do not expand into a broad refresh automatically; instead recommend a refresh as the next step with a scope hint
-- **In non-interactive mode**, never start a refresh and never ask the user. Put the recommended scope hint in the terminal report's "Refresh recommendation" line and let the caller decide
+
+A non-interactive capture asks the user nothing here. It puts any refresh it recommends on the terminal report's "Refresh recommendation" line.
 
 **User-runnable refresh rendering.** When recommending a refresh rather than running it, default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
 

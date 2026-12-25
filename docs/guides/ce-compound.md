@@ -214,7 +214,7 @@ Run it automatically (no prompt):
 
 Use `mode:non-interactive depth:lightweight` instead when the standing workflow accepts reduced research and validation in exchange for a single-pass, no-subagent closure.
 
-Auto-run writes to `docs/solutions/` (and may touch `CONCEPTS.md`) without asking. Non-interactive never edits `AGENTS.md`/`CLAUDE.md`. If discoverability is missing it reports `gap noted, not applied` so a later interactive run can apply it with consent. Passing `mode:non-interactive` as an argument is the explicit form; the skill also honors a clear "run headless / without prompts" request, but the token removes all doubt. Without a non-interactive signal the run stays interactive and can stop for the one-time discoverability-consent prompt.
+Auto-run writes to `docs/solutions/` (and may touch `CONCEPTS.md`) without asking. When the capture finds exactly one older learning that its fix made stale, an unattended Full run refreshes that one doc too and names it on the report's `Refreshed:` line. It commits neither that change nor anything else it wrote. With several stale candidates it changes none of them and prints a refresh invocation on the `Refresh recommendation` line instead. Non-interactive never edits `AGENTS.md`/`CLAUDE.md`. If discoverability is missing it reports `gap noted, not applied` so a later interactive run can apply it with consent. Passing `mode:non-interactive` as an argument is the explicit form; the skill also honors a clear "run headless / without prompts" request, but the token removes all doubt. Without a non-interactive signal the run stays interactive and can stop for the one-time discoverability-consent prompt.
 
 A few phrases in those standing lines are load-bearing:
 
@@ -276,7 +276,7 @@ Knowledge track generalizes (conventions, decisions, workflow practices), but th
 Decline the consent prompt and the doc still gets written. Non-interactive and lightweight never edit the instruction file; they report or tip the gap instead. The prompt will not fire if your AGENTS.md already mentions `docs/solutions/`.
 
 **Is there a "What's next?" menu?**
-No. The skill ends after the summary. Cross-doc maintenance is deferred to a refresh via the refresh recommendation line.
+No. The skill ends after the summary. A Full capture refreshes one older doc itself when that doc is the only stale candidate it found. Any wider cross-doc maintenance is deferred to a refresh via the refresh recommendation line.
 
 ---
 
