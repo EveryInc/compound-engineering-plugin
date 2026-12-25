@@ -2901,7 +2901,7 @@ def cmd_review(a, repo):
             require_lease(repo, a.token)
             append(repo, "receipt", kind="review", subject=subject, head=head, base=base, ok=not why,
                    change=change_of(base, head), **{"from": facts["merge_base"]},
-                   run_id=str(review.get("run_id")))
+                   run_id=str(review.get("run_id")), finding_count=len(severities))
     return deny(*why) if why else emit({"ok": True, "head": head, "base": base})
 
 

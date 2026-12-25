@@ -430,6 +430,15 @@ describe("the page a person reads", () => {
     expect(w.writes()).toEqual([])
   })
 
+  test("a passing review can still have findings for the person deciding", () => {
+    const w = world(H3).begin()
+    const head = own(w, 7, "climb", "--kind", "speed")
+    const review = w.reviewJson(head, { findings: [{ severity: "P2" }, { severity: "P3" }] })
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], review).json.ok).toBe(true)
+    const out = w.run(["page", "--pr", "7"]).json
+    expect(readFileSync(out.page, "utf8")).toContain("passed with 2 findings")
+  })
+
   test("returns decision HTML from a linked worktree without creating a shared page", () => {
     const w = world(TERMS()).begin()
     w.pr(7, { "app.rb": "updated\n" })
