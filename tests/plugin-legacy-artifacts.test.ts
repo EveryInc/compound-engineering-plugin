@@ -56,6 +56,7 @@ describe("plugin legacy artifacts", () => {
     // enumerated so flat installs without a manifest still sweep them.
     expect(artifacts.skills).toContain("ce-work-beta")
     expect(artifacts.prompts).toContain("ce-work-beta.md")
+    for (const name of ["ce-compound-refresh", "ce-promote", "ce-test-xcode"]) expect(artifacts.skills).toContain(name)
   })
 
   test("Codex legacy detection ignores current bundle skills/agents not in the historical allow-list", () => {

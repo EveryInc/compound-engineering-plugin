@@ -70,7 +70,7 @@ const ROOT_README = readFileSync(path.join(process.cwd(), "README.md"), "utf8")
  *    bare path tokens in prose with no backticks, link, or `@` prefix —
  *    unmarked prose is where hypothetical teaching examples live, and the
  *    only real instances (advisory `references/yaml-schema.md` pointers in
- *    HTML comments inside ce-compound's and ce-compound-refresh's asset
+ *    HTML comments inside ce-compound's asset
  *    templates) sit in templates that are instantiated OUTSIDE the skill,
  *    where the path is context for a future reader, not a runtime
  *    dependency — and directory-only mentions (`references/` with no
@@ -191,13 +191,11 @@ const EXPECTED_USER_INVOKED_SKILLS = new Set([
   "ce-dogfood",
   "ce-polish",
   "ce-product-pulse",
-  "ce-promote",
   // ce-retune: a measurement-first corpus retune that refuses to run without a
   // benchmark harness and spends many paid runs. No skill or pipeline dispatches
   // it, and model-routing it would let a cheaper request escalate into an
   // expensive measurement program, so it stays user-invoked.
   "ce-retune",
-  "ce-test-xcode",
   // wtf: answers a user who says they did not follow something. No skill or
   // pipeline calls it, and model-routing it would re-explain replies unasked.
   "wtf",
@@ -216,7 +214,6 @@ const REQUIRED_MODEL_INVOKED_CALLEES = new Set([
   "ce-commit",
   "ce-commit-push-pr",
   "ce-compound",
-  "ce-compound-refresh",
   "ce-debug",
   "ce-doc-review",
   "ce-ideate",

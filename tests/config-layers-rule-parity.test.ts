@@ -23,7 +23,6 @@ const CONSUMERS = [
   // ce-work resolves the ordinary engine keys inside the reference its route-resolution
   // gate mandates before any implementation write.
   "skills/ce-work/references/execution-engines.md",
-  "skills/ce-promote/references/spiral-cli.md",
   "skills/ce-code-review/references/cross-model-review.md",
   "skills/ce-doc-review/references/cross-model-review.md",
   "skills/ce-code-review/references/subagent-model.md",

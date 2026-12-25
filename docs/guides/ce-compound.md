@@ -474,7 +474,6 @@ It seeds the project's core domain nouns into a repo-root glossary. A normal ref
 
 ## See also
 
-- [`ce-compound-refresh`](./ce-compound-refresh.md): the old name for a refresh, still working for now
 - [`ce-debug`](./ce-debug.md): a common moment to capture, after a fix is verified
 - [`ce-work`](./ce-work.md): a common moment to capture, after shipping
 - [`ce-plan`](./ce-plan.md): reads `docs/solutions/` as institutional memory during planning

@@ -43,7 +43,7 @@ There is **no `skills` path field** (unlike Kimi and Codex manifests): Devin loa
 Devin parses Claude-style skill frontmatter natively. Observed in the binary's `SkillFrontmatter` schema and probed live:
 
 - `name`, `description`, `argument-hint`, `model` — supported directly.
-- `disable-model-invocation` and `user-invocable` — parsed natively, so CE's user-only skills (e.g. `ce-promote`, `ce-polish`, `ce-sweep`, `ce-product-pulse`) keep their invocation semantics.
+- `disable-model-invocation` and `user-invocable` — parsed natively, so CE's user-only skills (e.g. `ce-polish`, `ce-sweep`, `ce-product-pulse`) keep their invocation semantics.
 - `allowed-tools` — parsed, with **partial name mapping** (verified by live probe):
 
 | Claude tool name | Devin handling |

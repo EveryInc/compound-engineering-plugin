@@ -14,6 +14,10 @@ brainstorm_use_fable:
   kind: remove
   reason: "No longer does anything and only ever applied on Claude Code; to send approach generation to another model, set brainstorm_model, which applies on every harness."
 
+ce_promote_spiral_optout:
+  kind: remove
+  reason: "No longer does anything; the skill that read it was removed."
+
 fable_nudge:
   kind: remove
   reason: "No longer does anything; the one-time model-elevation tip it silenced was removed."

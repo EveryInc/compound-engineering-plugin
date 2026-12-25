@@ -283,6 +283,24 @@ describe("cleanupStaleSkillDirs", () => {
     expect(await exists(path.join(root, "ce-work-beta"))).toBe(false)
   })
 
+  test("removes the skills retired with no replacement via their last-shipped descriptions", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-retired-skills-"))
+    const retired = {
+      "ce-compound-refresh":
+        "Old name for refreshing learnings, which now lives in `ce-compound`. Use only when a prompt or standing instruction names `ce-compound-refresh`; use `ce-compound` for every other learnings audit.",
+      "ce-promote": "Draft launch or promotion copy for a shipped feature.",
+      "ce-test-xcode": "Test iOS apps in a simulator with XcodeBuildMCP. Use when iOS changes need simulator evidence before handoff.",
+    }
+    for (const [name, description] of Object.entries(retired)) {
+      await createDir(path.join(root, name), skillContent(name, description))
+    }
+
+    const removed = await cleanupStaleSkillDirs(root)
+
+    expect(removed).toBe(3)
+    for (const name of Object.keys(retired)) expect(await exists(path.join(root, name))).toBe(false)
+  })
+
   test("returns 0 when directory does not exist", async () => {
     const removed = await cleanupStaleSkillDirs("/tmp/nonexistent-cleanup-dir-12345")
     expect(removed).toBe(0)
