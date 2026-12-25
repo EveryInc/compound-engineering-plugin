@@ -2,9 +2,9 @@
  * One-time cleanup of stale compound-engineering files from previous installs.
  *
  * The v3 rename changed all skill and agent names (e.g., git-commit -> ce-commit,
- * adversarial-reviewer -> ce-adversarial-reviewer). Target writers create new
- * files at the new paths but don't remove the old ones, leaving orphans that
- * confuse the agent runtime.
+ * adversarial-reviewer -> ce-adversarial-reviewer). The retired target writers
+ * created new files at the new paths but didn't remove the old ones, leaving
+ * orphans that confuse the agent runtime.
  *
  * This module lists the known old names and removes them from the target's
  * output directories. It's safe to run multiple times (idempotent) and safe
@@ -1004,7 +1004,7 @@ export async function isLegacySkillArtifactOwned(
 /**
  * Detect a stale Codex prompt wrapper using a two-signal ownership check.
  *
- * **Signal 1 — body instruction fingerprint.** The Codex converter writes
+ * **Signal 1 — body instruction fingerprint.** The Codex converter wrote
  * the following boilerplate deterministically when emitting a prompt wrapper
  * for an invocable command. These strings have remained stable across every
  * Codex-producing version of the plugin:
@@ -1016,9 +1016,9 @@ export async function isLegacySkillArtifactOwned(
  *   - `Use the ce-plan skill for this workflow and follow its instructions exactly.`
  *     (post-rename workflow-form wrapper)
  *
- * The "command" form is NOT exclusive to compound-engineering. `renderPrompt`
- * in `src/converters/claude-to-codex.ts` emits the same sentence (with a
- * different skill name) for every plugin that ships invocable commands. A
+ * The "command" form is NOT exclusive to compound-engineering. The retired
+ * Codex converter emitted the same sentence (with a different skill name) for
+ * every plugin that shipped invocable commands. A
  * third-party plugin that happens to ship a same-named prompt wrapper (for
  * example, a fork that keeps the `ce-*` namespace) would produce a wrapper
  * whose body passes this signal alone.
@@ -1120,7 +1120,6 @@ async function removeIfExists(targetPath: string): Promise<boolean> {
 
 /**
  * Remove stale skill directories from a target's skills root.
- * Call before writing new skills.
  */
 export async function cleanupStaleSkillDirs(skillsRoot: string): Promise<number> {
   const { skills } = await loadLegacyFingerprints()
@@ -1135,8 +1134,8 @@ export async function cleanupStaleSkillDirs(skillsRoot: string): Promise<number>
 
 /**
  * Remove stale agent entries from a target's output directory.
- * Pass the file extension used by the target (e.g., ".md", ".agent.md", ".yaml").
- * For targets that write agents as skill dirs, pass null for extension.
+ * Pass the agent file extension (e.g., ".md", ".agent.md", ".yaml"), or null
+ * for agents stored as skill dirs.
  */
 export async function cleanupStaleAgents(
   dir: string,
@@ -1180,9 +1179,9 @@ export async function cleanupStalePrompts(promptsDir: string): Promise<number> {
 
 /**
  * Ownership verdict for an individual Codex prompt file at a shared path like
- * `~/.codex/prompts/<file>.md`. Used by callers in the Codex install and
- * standalone-cleanup paths to gate legacy-name allow-list moves before
- * renaming a file into `compound-engineering/legacy-backup/`.
+ * `~/.codex/prompts/<file>.md`. The `cleanup` command uses it to gate
+ * legacy-name allow-list moves before renaming a file into
+ * `compound-engineering/legacy-backup/`.
  *
  * Verdicts:
  *   - `"ce-owned"`: body + frontmatter fingerprint match a known

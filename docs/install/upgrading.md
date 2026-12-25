@@ -60,7 +60,7 @@ bun run cleanup --target all
 
 ## Remove the legacy Codex tool map (pre-native installs)
 
-If you previously installed Compound Engineering with the Bun `convert` / `install --to codex` CLI (before native Codex plugin support), that path may have inserted a managed block into your **global** Codex instructions file:
+If you previously installed Compound Engineering with the Bun `convert` / `install --to codex` CLI (retired; it predates native Codex plugin support), that path may have inserted a managed block into your **global** Codex instructions file:
 
 `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` … `<!-- END COMPOUND CODEX TOOL MAP -->`
 
@@ -76,5 +76,3 @@ Remove the obsolete Compound Engineering Codex tool-map block from my Codex home
 3. Leave the rest of the file untouched, and delete the file if nothing is left. Do not add a replacement tool map, and do not edit project/repo AGENTS.md.
 4. Show a short before/after summary of what you changed (or say the block was already absent).
 ```
-
-Re-running the Bun convert/install CLI for Codex also strips the block if it is still present; it no longer inserts it.

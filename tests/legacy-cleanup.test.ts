@@ -795,9 +795,9 @@ describe("cleanupStalePrompts", () => {
 
   test("preserves wrappers whose description was never shipped by compound-engineering", async () => {
     // Defense-in-depth against a sibling plugin installed into the same
-    // `~/.codex/prompts/` directory. `renderPrompt` in
-    // `src/converters/claude-to-codex.ts` emits the instruction sentence for
-    // every plugin that ships invocable commands, so body alone is not proof
+    // `~/.codex/prompts/` directory. The retired Codex converter emitted the
+    // instruction sentence for every plugin that shipped invocable commands,
+    // so body alone is not proof
     // of ownership — a third-party plugin whose skill happens to be named
     // `ce-plan` / `ce-work` (for example a compound-engineering fork keeping
     // the `ce-*` namespace) would produce a wrapper whose body matches ours

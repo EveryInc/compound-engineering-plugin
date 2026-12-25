@@ -11,7 +11,7 @@ const baseline = "tests/new.test.ts"
 const runnable = [baseline, ...grouped]
 
 test.each([
-  ["src/converters/codex.ts", []], ["docs/plans/example.md", []], ["skills/ce-debug/SKILL.md", []],
+  ["src/commands/cleanup.ts", []], ["docs/plans/example.md", []], ["skills/ce-debug/SKILL.md", []],
   ["skills/ce-work/SKILL.md", ["cross-model", "workspace"]],
   ["skills/ce-code-review/references/schema.json", ["cross-model"]],
   ["skills/ce-babysit-pr/scripts/pr-snapshot", ["babysit"]],

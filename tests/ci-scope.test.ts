@@ -13,7 +13,7 @@ const full = { windows: true, transport: true, acpxRange: true }
 
 describe("specialized CI selection", () => {
   test.each([
-    { files: ["docs/guides/ce-work.md"] }, { files: ["src/converters/codex.ts"] },
+    { files: ["docs/guides/ce-work.md"] }, { files: ["src/commands/cleanup.ts"] },
     { files: ["README.md", "docs/solutions/example.md"] },
   ])("independent surface %j keeps only baseline checks", ({ files }) => {
     expect(selectScope(files)).toEqual({ windows: false, transport: false, acpxRange: false })

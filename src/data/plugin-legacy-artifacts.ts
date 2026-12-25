@@ -1,12 +1,4 @@
-import type { CodexBundle } from "../types/codex"
-import type { CopilotBundle } from "../types/copilot"
-import type { DroidBundle } from "../types/droid"
-import type { ClaudePlugin } from "../types/claude"
-import type { KiroBundle } from "../types/kiro"
-import type { OpenCodeBundle } from "../types/opencode"
-import type { PiBundle } from "../types/pi"
-import { sanitizePathName } from "../utils/files"
-import { normalizeCodexName } from "../utils/codex-content"
+import { commandNameToRelativePath, sanitizePathName } from "../utils/files"
 
 type LegacyPluginArtifacts = {
   skills?: string[]
@@ -308,16 +300,28 @@ const EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN: Record<string, LegacyPluginArtifacts> = 
   },
 }
 
+/**
+ * The skill names the plugin ships today. The retired Bun installer copied
+ * current skills into each target's flat skills directory, so a name on the
+ * historical list that still ships is not stale there.
+ *
+ * The plugin ships skills only. The agents, commands, and prompts the retired
+ * converters once derived from its `agents/` and `commands/` directories no
+ * longer exist, so every historical agent and prompt name is stale. The one
+ * converter output that came from skills is OpenCode's: a `commands/<name>.md`
+ * stub for each skill a user may invoke.
+ */
+export type CurrentPluginSkills = {
+  pluginName: string
+  skills: string[]
+  /** The skills that do not set `user-invocable: false`. */
+  userInvocableSkills: string[]
+}
+
 export type LegacyTargetArtifacts = {
   skills: string[]
   prompts: string[]
   agents?: string[]
-}
-
-export type LegacyTargetFileArtifacts = {
-  skills: string[]
-  agents: string[]
-  commands: string[]
 }
 
 export type LegacyDroidArtifacts = {
@@ -352,17 +356,17 @@ export function getLegacyPluginArtifacts(pluginName?: string): LegacyPluginArtif
   return EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN[pluginName] ?? {}
 }
 
-export function getLegacyCodexArtifacts(bundle: CodexBundle): LegacyTargetArtifacts {
+export function getLegacyCodexArtifacts(pluginName: string): LegacyTargetArtifacts {
   // IMPORTANT: legacy detection for the flat `~/.codex/skills/<name>` and
   // `~/.codex/prompts/<name>.md` paths must be driven exclusively by the
   // explicit historical allow-list in `EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN`.
   //
-  // Earlier versions of this function also seeded candidates from the current
-  // plugin bundle (`bundle.skillDirs`, `bundle.generatedSkills`, `bundle.agents`).
-  // That was unsafe: on a first install, any user-authored skill at a flat
-  // `~/.codex/skills/<name>` path that happened to share a name with a current
-  // CE skill or agent would be swept into `compound-engineering/legacy-backup`
-  // even though it was never part of CE.
+  // Earlier versions of this function also seeded candidates from the skills
+  // and agents the plugin shipped at the time. That was unsafe: on a first
+  // install, any user-authored skill at a flat `~/.codex/skills/<name>` path
+  // that happened to share a name with a current CE skill or agent would be
+  // swept into `compound-engineering/legacy-backup` even though it was never
+  // part of CE.
   //
   // The historical allow-list already enumerates every skill/agent/command name
   // CE has ever shipped (including names that are still current), so restricting
@@ -371,32 +375,20 @@ export function getLegacyCodexArtifacts(bundle: CodexBundle): LegacyTargetArtifa
   const skills = new Set<string>()
   const prompts = new Set<string>()
   const agents = new Set<string>()
-  const currentPromptFiles = new Set<string>()
-  const currentAgentFiles = new Set<string>((bundle.agents ?? []).map((agent) => `${sanitizePathName(agent.name)}.toml`))
 
-  for (const prompt of bundle.prompts) {
-    currentPromptFiles.add(`${sanitizePathName(prompt.name)}.md`)
-  }
-
-  const extras = getLegacyPluginArtifacts(bundle.pluginName)
+  const extras = getLegacyPluginArtifacts(pluginName)
   for (const name of extras.skills ?? []) {
     addLegacySkillVariants(skills, name, { includeRawColon: true })
   }
   for (const name of extras.agents ?? []) {
-    const normalized = normalizeCodexName(name)
+    const normalized = normalizeLegacyName(name)
     skills.add(normalized)
-    const agentFile = `${normalized}.toml`
-    if (!currentAgentFiles.has(agentFile)) {
-      agents.add(agentFile)
-    }
+    agents.add(`${normalized}.toml`)
   }
   for (const name of extras.commands ?? []) {
-    const normalized = normalizeCodexName(name)
+    const normalized = normalizeLegacyName(name)
     skills.add(normalized)
-    const promptFile = `${normalized}.md`
-    if (!currentPromptFiles.has(promptFile)) {
-      prompts.add(promptFile)
-    }
+    prompts.add(`${normalized}.md`)
   }
 
   return {
@@ -406,40 +398,25 @@ export function getLegacyCodexArtifacts(bundle: CodexBundle): LegacyTargetArtifa
   }
 }
 
-export function getLegacyPiArtifacts(bundle: PiBundle): LegacyTargetArtifacts {
+export function getLegacyPiArtifacts(current: CurrentPluginSkills): LegacyTargetArtifacts {
   const skills = new Set<string>()
   const prompts = new Set<string>()
   const agents = new Set<string>()
-  const currentSkills = new Set<string>([
-    ...bundle.generatedSkills.map((skill) => normalizePiName(skill.name)),
-    ...bundle.skillDirs.map((skill) => normalizePiName(skill.name)),
-  ])
-  const currentAgentFiles = new Set<string>(bundle.agents.map((agent) => `${sanitizePathName(agent.name)}.md`))
-  const currentPromptFiles = new Set<string>()
+  const currentSkills = new Set<string>(current.skills.map(normalizeLegacyName))
 
-  for (const prompt of bundle.prompts) {
-    currentPromptFiles.add(`${sanitizePathName(prompt.name)}.md`)
-  }
-
-  const extras = getLegacyPluginArtifacts(bundle.pluginName)
+  const extras = getLegacyPluginArtifacts(current.pluginName)
   for (const name of extras.skills ?? []) {
     addLegacySkillVariants(skills, name, { currentSkills })
   }
   for (const name of extras.agents ?? []) {
-    const skillName = normalizePiName(name)
+    const skillName = normalizeLegacyName(name)
     if (!currentSkills.has(skillName)) {
       skills.add(skillName)
     }
-    const agentFile = `${sanitizePathName(name)}.md`
-    if (!currentAgentFiles.has(agentFile)) {
-      agents.add(agentFile)
-    }
+    agents.add(`${sanitizePathName(name)}.md`)
   }
   for (const name of extras.commands ?? []) {
-    const promptFile = `${normalizePiName(name)}.md`
-    if (!currentPromptFiles.has(promptFile)) {
-      prompts.add(promptFile)
-    }
+    prompts.add(`${normalizeLegacyName(name)}.md`)
   }
 
   return {
@@ -449,29 +426,21 @@ export function getLegacyPiArtifacts(bundle: PiBundle): LegacyTargetArtifacts {
   }
 }
 
-export function getLegacyDroidArtifacts(bundle: DroidBundle): LegacyDroidArtifacts {
+export function getLegacyDroidArtifacts(current: CurrentPluginSkills): LegacyDroidArtifacts {
   const skills = new Set<string>()
   const commands = new Set<string>()
   const droids = new Set<string>()
-  const currentSkills = new Set<string>(bundle.skillDirs.map((skill) => sanitizePathName(skill.name)))
-  const currentCommands = new Set<string>(bundle.commands.map((command) => `${command.name}.md`))
-  const currentDroids = new Set<string>(bundle.droids.map((droid) => `${sanitizePathName(droid.name)}.md`))
-  const extras = getLegacyPluginArtifacts(bundle.pluginName)
+  const currentSkills = new Set<string>(current.skills.map(sanitizePathName))
+  const extras = getLegacyPluginArtifacts(current.pluginName)
 
   for (const name of extras.skills ?? []) {
     addLegacySkillVariants(skills, name, { currentSkills })
   }
   for (const name of extras.agents ?? []) {
-    const droidPath = `${normalizeLegacyName(name)}.md`
-    if (!currentDroids.has(droidPath)) {
-      droids.add(droidPath)
-    }
+    droids.add(`${normalizeLegacyName(name)}.md`)
   }
   for (const name of extras.commands ?? []) {
-    const commandPath = `${flattenLegacyCommandName(name)}.md`
-    if (!currentCommands.has(commandPath)) {
-      commands.add(commandPath)
-    }
+    commands.add(`${flattenLegacyCommandName(name)}.md`)
   }
 
   return {
@@ -481,26 +450,22 @@ export function getLegacyDroidArtifacts(bundle: DroidBundle): LegacyDroidArtifac
   }
 }
 
-export function getLegacyOpenCodeArtifacts(bundle: OpenCodeBundle): LegacyOpenCodeArtifacts {
+export function getLegacyOpenCodeArtifacts(current: CurrentPluginSkills): LegacyOpenCodeArtifacts {
   const skills = new Set<string>()
   const commands = new Set<string>()
   const agents = new Set<string>()
-  const currentSkills = new Set<string>(bundle.skillDirs.map((skill) => sanitizePathName(skill.name)))
-  const currentCommands = new Set<string>(bundle.commandFiles.map((command) => toRawCommandRelativePath(command.name, ".md")))
-  const currentAgents = new Set<string>(bundle.agents.map((agent) => `${sanitizePathName(agent.name)}.md`))
-  const extras = getLegacyPluginArtifacts(bundle.pluginName)
+  const currentSkills = new Set<string>(current.skills.map(sanitizePathName))
+  const currentCommands = new Set<string>(current.userInvocableSkills.map((name) => `${commandNameToRelativePath(name)}.md`))
+  const extras = getLegacyPluginArtifacts(current.pluginName)
 
   for (const name of extras.skills ?? []) {
     addLegacySkillVariants(skills, name, { currentSkills })
   }
   for (const name of extras.agents ?? []) {
-    const agentPath = `${sanitizePathName(name)}.md`
-    if (!currentAgents.has(agentPath)) {
-      agents.add(agentPath)
-    }
+    agents.add(`${sanitizePathName(name)}.md`)
   }
   for (const name of extras.commands ?? []) {
-    const commandPath = toRawCommandRelativePath(name, ".md")
+    const commandPath = `${commandNameToRelativePath(name)}.md`
     if (!currentCommands.has(commandPath)) {
       commands.add(commandPath)
     }
@@ -513,28 +478,21 @@ export function getLegacyOpenCodeArtifacts(bundle: OpenCodeBundle): LegacyOpenCo
   }
 }
 
-export function getLegacyKiroArtifacts(bundle: KiroBundle): LegacyKiroArtifacts {
+export function getLegacyKiroArtifacts(current: CurrentPluginSkills): LegacyKiroArtifacts {
   const skills = new Set<string>()
   const agents = new Set<string>()
-  const currentSkills = new Set<string>([
-    ...bundle.generatedSkills.map((skill) => sanitizePathName(skill.name)),
-    ...bundle.skillDirs.map((skill) => sanitizePathName(skill.name)),
-  ])
-  const currentAgents = new Set<string>(bundle.agents.map((agent) => sanitizePathName(agent.name)))
-  const extras = getLegacyPluginArtifacts(bundle.pluginName)
+  const currentSkills = new Set<string>(current.skills.map(sanitizePathName))
+  const extras = getLegacyPluginArtifacts(current.pluginName)
 
   for (const name of extras.skills ?? []) {
     addLegacySkillVariants(skills, name, { currentSkills })
   }
   for (const name of extras.agents ?? []) {
-    const skillName = normalizeLegacyName(name)
-    if (!currentSkills.has(skillName)) {
-      skills.add(skillName)
-    }
     const agentName = normalizeLegacyName(name)
-    if (!currentAgents.has(agentName)) {
-      agents.add(agentName)
+    if (!currentSkills.has(agentName)) {
+      skills.add(agentName)
     }
+    agents.add(agentName)
   }
   for (const name of extras.commands ?? []) {
     for (const skillName of legacyCommandSkillNames(name)) {
@@ -550,24 +508,17 @@ export function getLegacyKiroArtifacts(bundle: KiroBundle): LegacyKiroArtifacts 
   }
 }
 
-export function getLegacyCopilotArtifacts(bundle: CopilotBundle): LegacyCopilotArtifacts {
+export function getLegacyCopilotArtifacts(current: CurrentPluginSkills): LegacyCopilotArtifacts {
   const skills = new Set<string>()
   const agents = new Set<string>()
-  const currentSkills = new Set<string>([
-    ...bundle.generatedSkills.map((skill) => sanitizePathName(skill.name)),
-    ...bundle.skillDirs.map((skill) => sanitizePathName(skill.name)),
-  ])
-  const currentAgents = new Set<string>(bundle.agents.map((agent) => `${sanitizePathName(agent.name)}.agent.md`))
-  const extras = getLegacyPluginArtifacts(bundle.pluginName)
+  const currentSkills = new Set<string>(current.skills.map(sanitizePathName))
+  const extras = getLegacyPluginArtifacts(current.pluginName)
 
   for (const name of extras.skills ?? []) {
     addLegacySkillVariants(skills, name, { currentSkills })
   }
   for (const name of extras.agents ?? []) {
-    const agentPath = `${normalizeLegacyName(name)}.agent.md`
-    if (!currentAgents.has(agentPath)) {
-      agents.add(agentPath)
-    }
+    agents.add(`${normalizeLegacyName(name)}.agent.md`)
   }
   for (const name of extras.commands ?? []) {
     for (const skillName of legacyCommandSkillNames(name)) {
@@ -583,19 +534,18 @@ export function getLegacyCopilotArtifacts(bundle: CopilotBundle): LegacyCopilotA
   }
 }
 
-export function getLegacyWindsurfArtifacts(plugin: ClaudePlugin): LegacyWindsurfArtifacts {
+export function getLegacyWindsurfArtifacts(pluginName: string): LegacyWindsurfArtifacts {
   // IMPORTANT: legacy detection for Windsurf roots must be driven exclusively
   // by the explicit historical allow-list in `EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN`.
   //
-  // Earlier versions of this function also seeded candidates from the current
-  // plugin bundle (`plugin.skills`, `plugin.agents`, `plugin.commands`). That
-  // was unsafe: the Windsurf writer has since been removed, so the only
-  // purpose of this cleanup is backing up stale files from past installs.
-  // Any user-authored skill/workflow at a flat Windsurf path that happened to
-  // share a name with a current CE skill/agent/command (e.g.
-  // `skills/ce-debug` or `global_workflows/ce-plan.md`) would otherwise be
-  // swept into `compound-engineering/legacy-backup` even though it was never
-  // installed by CE.
+  // Earlier versions of this function also seeded candidates from the skills,
+  // agents, and commands the plugin shipped at the time. That was unsafe: the
+  // Windsurf writer has since been removed, so the only purpose of this
+  // cleanup is backing up stale files from past installs. Any user-authored
+  // skill/workflow at a flat Windsurf path that happened to share a name with
+  // a current CE skill (e.g. `skills/ce-debug` or `global_workflows/ce-plan.md`)
+  // would otherwise be swept into `compound-engineering/legacy-backup` even
+  // though it was never installed by CE.
   //
   // The historical allow-list already enumerates every skill/agent/command
   // name CE has ever shipped (including names that are still current), so
@@ -604,7 +554,7 @@ export function getLegacyWindsurfArtifacts(plugin: ClaudePlugin): LegacyWindsurf
   // this plugin, Windsurf cleanup is a no-op — the correct safety default.
   const skills = new Set<string>()
   const workflows = new Set<string>()
-  const extras = getLegacyPluginArtifacts(plugin.manifest.name)
+  const extras = getLegacyPluginArtifacts(pluginName)
 
   for (const name of extras.skills ?? []) {
     skills.add(sanitizePathName(name))
@@ -620,10 +570,6 @@ export function getLegacyWindsurfArtifacts(plugin: ClaudePlugin): LegacyWindsurf
     skills: [...skills].sort(),
     workflows: [...workflows].sort(),
   }
-}
-
-function normalizePiName(value: string): string {
-  return normalizeLegacyName(value)
 }
 
 function addLegacySkillVariants(
@@ -645,7 +591,12 @@ function addLegacySkillVariants(
   }
 }
 
-function normalizeLegacyName(value: string): string {
+/**
+ * The name the retired Codex, Pi, Kiro, Copilot, Droid, and Windsurf
+ * converters wrote for an agent or command: lowercase, with path separators,
+ * colons, whitespace, and anything outside `[a-z0-9_-]` collapsed to a hyphen.
+ */
+export function normalizeLegacyName(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) return "item"
   const normalized = trimmed
@@ -665,13 +616,4 @@ function flattenLegacyCommandName(value: string): string {
 
 function legacyCommandSkillNames(value: string): string[] {
   return [...new Set([normalizeLegacyName(value), flattenLegacyCommandName(value)])]
-}
-
-function toNestedCommandRelativePath(value: string, ext: string): string {
-  return `${value.split(":").map((segment) => normalizeLegacyName(segment)).join("/")}${ext}`
-}
-
-function toRawCommandRelativePath(value: string, ext: string): string {
-  const parts = value.split(":").map((segment) => sanitizePathName(segment))
-  return `${parts.join("/")}${ext}`
 }
