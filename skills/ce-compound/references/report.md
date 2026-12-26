@@ -42,12 +42,15 @@ Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> 
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
+Refreshed: <none | <learning path> (<Keep | Update | Consolidate | Replace | Delete | marked stale>): <what changed, or why nothing did>>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
 Documentation complete
 ```
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
+
+When this run's refresh covered several docs, print one `Refreshed:` line for each of them.
 
 **A widened standard** (`references/form.md`). When the run widened a rule instead of adding one, `Also written:` names the standards file, says the rule was widened, and quotes the rule's text from before the change, so a reader can see what the rule used to say without opening the diff. When the rule sits under a line that names another file as its owner, `Also written:` also names that owner, because this run left the owner's copy unchanged.
 

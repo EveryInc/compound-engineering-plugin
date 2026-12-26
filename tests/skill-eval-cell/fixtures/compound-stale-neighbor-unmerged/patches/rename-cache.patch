@@ -1,0 +1,13 @@
+diff --git a/src/rate-cache.js b/src/cache.js
+similarity index 91%
+rename from src/rate-cache.js
+rename to src/cache.js
+index 037bf07..3540924 100644
+--- a/src/rate-cache.js
++++ b/src/cache.js
+@@ -1,4 +1,4 @@
+-const TTL_MS = 60_000
++const TTL_MS = 90_000
+ const entries = new Map()
+ 
+ export function getRate(key, load) {
