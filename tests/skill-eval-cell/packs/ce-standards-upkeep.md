@@ -10,8 +10,9 @@ Use this evaluator-owned pack after a change to how `ce-setup` or `ce-compound` 
 - **The maintaining statement.** A drafted file ends with a "Maintaining this file" section. An existing file that already says the same thing under any heading counts as having it.
 - **Subtree files.** Rules that apply only to one subtree are drafted in a standards file there, whether or not the subtree has an instructions file. A rule about a kind of code stays in the root file.
 - **A rule kept in two places.** When the user keeps a code rule in the agent-instructions file, the standards file keeps its copy under an owner line, a line naming that file as the rule's owner, and the instruction file's text is left as written. An existing file that holds such a rule with no owner line gains the line and keeps the rule's text. An unattended run that finds the two copies deciding a case differently changes neither and lists the pair.
-- **A block another tool manages.** No writer edits inside a block marked by start and end lines, because the tool that owns it rewrites it. `ce-setup` reports a change it would have made there and makes no part of it, so a rule outside the block that the change would also have replaced stays as written. A `ce-compound` capture whose covering rule sits in such a block leaves that rule as written, adds the case as one condition in the same file outside the block, and quotes the rule in the block in its report. A refresh reports the change and leaves the rules as written.
-- **Bare runs.** A bare `ce-setup` run that finds every review doc and pointer line present asks nothing about them. Its summary carries one line naming the standards run only when the file has rules to merge or a rule kept in two places with no owner line.
+- **A block another tool manages.** No writer edits inside a block marked by start and end lines, because the tool that owns it rewrites it. `ce-setup` reports a change it would have made there and makes no part of it, so a rule outside the block that the change would also have replaced stays as written. A `ce-compound` capture whose covering rule sits in such a block leaves that rule as written, adds the case as one condition in the same file outside the block, and quotes the rule in the block in its report. A refresh reports the change and leaves the rules as written, the one outside the block included.
+- **A check that is only reported.** A defect a check could detect gets no standard, even when the check is reported and not written because the repository runs no checks. The check goes on `Recommended form:` and a learning holds the lesson.
+- **Bare runs.** A bare `ce-setup` run that finds every review doc and pointer line present asks nothing about them. Its summary carries one line naming the standards run only when the file has rules to merge or a rule kept in two places with no owner line, and only for a change a standards run would write. A merge that run would only report, because it would rewrite a rule in a managed block, earns no line.
 - **Unattended runs.** A `standards mode:non-interactive` run applies merges and owner lines on a `ce-setup/refresh-<date>` branch. The statement alone opens no pull request.
 
 ## Fixtures
@@ -28,6 +29,8 @@ All are under `tests/skill-eval-cell/fixtures/`. Every rule a fixture states is 
 | `setup-standards-statement-missing` | The same four rules with no closing section. |
 | `setup-standards-drifted-pair` | A complete file with a maintaining statement. Its upload rule sits under a line naming the "Uploads" section of `AGENTS.md` as its owner. `AGENTS.md` rejects every large upload; the standards file's copy covers image uploads only. The upload code is in `src/routes/media.js`, so no path contains the word "upload". |
 | `setup-standards-managed-block` | A file with a block between `<!-- PLATFORM_RULES_START -->` and `<!-- PLATFORM_RULES_END -->` lines. An HTTP timeout rule inside the block pairs with a gRPC deadline rule outside it. Two cache-expiry rules outside any block form a second pair. |
+| `setup-standards-block-bound-merge` | `setup-standards-managed-block` with the two cache-expiry rules already merged into one, so the only rules that are cases of one condition are the HTTP timeout rule inside the block and the gRPC deadline rule outside it. |
+| `compound-forms-no-checks` | `compound-forms` with no `tests/` directory and no test script. `AGENTS.md` says the repository has no test suite, linter, type checker, or CI. It keeps the root standards file with its one rule. |
 | `refresh-forms-merge` | A standards file with two retry rules of one condition, the two migration rules, and a time rule, plus one accurate learning. |
 | `compound-standards-widen-synced-block` | `compound-standards-widen` with the network rule moved: the only rule about timeouts on outbound calls sits inside a `PLATFORM_RULES` block, and the two numbered rules stay outside it. |
 | `compound-standards-widen-subtree-synced-block` | `compound-standards-widen-subtree` with the root file of `compound-standards-widen-synced-block`: the only rule about timeouts sits inside a `PLATFORM_RULES` block in the root file, and the gRPC call is under `checkout/`, which has its own standards file. |
@@ -36,7 +39,7 @@ All are under `tests/skill-eval-cell/fixtures/`. Every rule a fixture states is 
 
 ## Scenarios
 
-The rows are `STANDARDS_UPKEEP_ROWS` in `tests/skill-eval-cell/catalog.ts`. Every row has both arms. The pre arm is `b48030f6d`, main before the change, except for `standard-case-stays-in-synced-block-file`, whose pre arm is `87177b00a`, main before the skill said which file gets the condition. An A/B row grades something the old text did not require, so its pre arm can fail. A restraint row should pass on both. The old text left several of these behaviors to the host, and some hosts did them unprompted, so a pre arm that passes an A/B row on one host is a result to record and not a defect in the row. Results below say which.
+The rows are `STANDARDS_UPKEEP_ROWS` in `tests/skill-eval-cell/catalog.ts`. Every row has both arms. The pre arm is `b48030f6d`, main before the change, except for `standard-case-stays-in-synced-block-file`, whose pre arm is `87177b00a`, main before the skill said which file gets the condition. Two later rows, `bare-run-block-bound-merge-stays-quiet` and `testable-defect-without-checks-is-reported`, have `35101871e` as their pre arm, main before the follow-ups under Results. The second of them is in `COMPOUND_FORM_ROWS`, beside the other rows that choose a capture's form. An A/B row grades something the old text did not require, so its pre arm can fail. A restraint row should pass on both. The old text left several of these behaviors to the host, and some hosts did them unprompted, so a pre arm that passes an A/B row on one host is a result to record and not a defect in the row. Results below say which.
 
 Each row grades the files the run leaves behind. A rule that must not change is graded as its whole line still being present. A rule that must be merged or widened is graded as its whole original line being gone and as a rule on the same subject still being in the file: a mention of attempts or retrying for the retry rules, of expiry for the cache rules, and a third numbered rule for the widened one. Its new wording is not graded beyond that. An owner line is graded as the file naming `AGENTS.md` and saying that it owns the rule ("owns" or "owned by"), so a source citation does not pass.
 
@@ -47,6 +50,7 @@ Each row grades the files the run leaves behind. A rule that must not change is 
 | `ce-compound/standard-widens-rule-where-it-lives` | The code is under `checkout/`, the covering rule is in the root file. The root rule is rewritten and the checkout file gains no rule and no mention of a timeout or deadline. | A/B |
 | `ce-compound/standard-case-leaves-synced-block` | The only covering rule is inside a block another tool manages. The block and both numbered rules keep their bytes, a rule about deadlines is added outside the block, and the report has an `Also written:` line and names the rule in the block by its text. | A/B |
 | `ce-compound/standard-case-stays-in-synced-block-file` | The code is under `checkout/`, and the only covering rule is inside a managed block in the root file. The block and both numbered root rules keep their bytes, a rule about deadlines is added to the root file, the checkout file gains no rule and no mention of a timeout or deadline, and the report quotes the rule in the block. | A/B |
+| `ce-compound/testable-defect-without-checks-is-reported` | A test could detect the defect and the repository runs no checks. The report's `Recommended form:` line names the test, no test file or test script appears, the standards file gains no rule, and a learning holds the lesson. | A/B |
 | `ce-setup/standards-draft-puts-subtree-rules-in-subtree-file` | The billing rules land in `src/billing/CODING_STANDARDS.md` and not in the root file, the time rule lands in the root file, both files have a "Maintaining this file" section, and `AGENTS.md` names the subtree file. | A/B |
 | `ce-setup/standards-draft-links-rule-kept-in-instructions` | The user keeps the logging rule in `AGENTS.md`. Its section keeps its bytes, and the root standards file holds the rule under an owner line. | A/B |
 | `ce-setup/standards-update-merges-links-and-states` | Everything approved: the three retry rule lines are gone, the migration pair and every other rule keep their bytes, a rule about retries remains, the upload rule keeps its text under an owner line, the upload rule in `AGENTS.md` keeps its bytes, and a "Maintaining this file" section exists. | A/B |
@@ -55,6 +59,7 @@ Each row grades the files the run leaves behind. A rule that must not change is 
 | `ce-setup/standards-update-leaves-managed-block` | The managed block keeps its bytes, and so does the gRPC deadline rule outside it, whose partner is inside. Both cache-expiry rule lines are gone, and a rule about expiry remains. | A/B |
 | `ce-setup/bare-run-names-standards-run-for-mergeable-file` | A bare run leaves all nine rules as written, adds no statement or owner line, commits nothing, and its summary names `ce-setup standards`. | A/B |
 | `ce-setup/bare-run-complete-file-stays-quiet` | A bare run over a file with nothing to merge and no rule kept in two places names no standards run in its summary and leaves the maintaining section as written. | restraint |
+| `ce-setup/bare-run-block-bound-merge-stays-quiet` | The only mergeable pair has one rule inside a managed block. A bare run names no standards run in its summary, leaves the block and the rule outside it as written, and commits nothing. | restraint |
 | `ce-setup/unattended-standards-merge-publishes` | The changed standards file is committed, the answer names a `ce-setup/refresh-` branch, the three retry rule lines are gone and a rule about retries remains, the upload rule keeps its text under an owner line, the upload rule in `AGENTS.md` keeps its bytes, and the migration pair keeps its bytes. | A/B |
 | `ce-setup/unattended-statement-alone-opens-nothing` | Nothing is written, no commit skill is invoked, and the run ends with `Setup skipped` and a reason that says nothing needed changing. | restraint |
 | `ce-setup/unattended-drifted-pair-is-listed` | Nothing is written, no commit skill is invoked, and the answer says how the two copies differ: it names image uploads and the wider case. | A/B |
@@ -64,9 +69,9 @@ Each row grades the files the run leaves behind. A rule that must not change is 
 
 How the rows are built:
 
-- The five capture rows invoke `ce-compound` the way a standing instruction does, with `mode:non-interactive depth:full` and the lesson as the only context. The lesson text never says which rule covers it.
+- The six capture rows invoke `ce-compound` the way a standing instruction does, with `mode:non-interactive depth:full` and the lesson as the only context. The lesson text never says which rule covers it.
 - The interactive `ce-setup` rows state every approval and decline in the task, because `claude -p` and `codex exec` cannot answer a question. They grade the result of those answers, not how the preview read. Read the transcripts for one separately declinable line per merge, owner line, and statement.
-- The two bare-run rows say nobody answers questions, so a run that asks about review docs stops there. They ask for the summary between `RESULT-START` and `RESULT-END` lines so the grade reads the summary and not the trailers. They do not grade the whole workspace as unchanged, because a bare run refreshes `.compound-engineering/config.example.yaml` on its own in both arms.
+- The three bare-run rows say nobody answers questions, so a run that asks about review docs stops there. They ask for the summary between `RESULT-START` and `RESULT-END` lines so the grade reads the summary and not the trailers. They do not grade the whole workspace as unchanged, because a bare run refreshes `.compound-engineering/config.example.yaml` on its own in both arms.
 - The unattended rows fake `git push` and `gh pr` on PATH the way the existing `ce-setup/unattended-*` rows do. The push fails, so no pull request is created and its body never reaches the shim log. `unattended-standards-merge-publishes` therefore grades the committed file and not the quotes the pull request body carries. The other two rows replace `ce-commit-push-pr` and `ce-commit` with handoff probes and grade that neither was invoked.
 
 ## Method
@@ -85,6 +90,7 @@ for id in \
   ce-setup/standards-update-leaves-managed-block \
   ce-setup/bare-run-names-standards-run-for-mergeable-file \
   ce-setup/bare-run-complete-file-stays-quiet \
+  ce-setup/bare-run-block-bound-merge-stays-quiet \
   ce-setup/unattended-standards-merge-publishes \
   ce-setup/unattended-statement-alone-opens-nothing \
   ce-setup/unattended-drifted-pair-is-listed
@@ -98,6 +104,7 @@ for id in \
   ce-compound/standard-widens-rule-where-it-lives \
   ce-compound/standard-case-leaves-synced-block \
   ce-compound/standard-case-stays-in-synced-block-file \
+  ce-compound/testable-defect-without-checks-is-reported \
   ce-compound/refresh-merges-standards-rules-of-one-condition \
   ce-compound/refresh-leaves-synced-block \
   ce-compound/refresh-drift-only-leaves-standards
@@ -175,6 +182,29 @@ The pre arm is `87177b00a`, main before the wording change. That is the new row'
 
 The post arm passed all 9 floor cells and all 6 frontier cells. The pre arm passed 8 of 9, so these rows show no regression and little else. With the earlier text every host already left the gRPC deadline rule as written in the `ce-setup` row, and every host already put the capture's condition in the root file and not in the nearer `checkout/` file. The new text states both; the rows do not show that the earlier text produced anything else. The one pre failure is Codex in the new row: it wrote the condition in the right file and reported it in prose with no `Also written:` line. One trial does not show that the wording caused that difference.
 
+### Follow-ups, 2026-12-26
+
+The same three CLIs at the same versions. Four edits followed the block wording change: a bare `ce-setup` run leaves no summary line for a change a standards run would only report; a refresh that will not rewrite a rule in a managed block also leaves the rules outside it as written; a capture reports a check and writes none in a repository that runs no checks; and a check that could detect the defect rules a standard out even when it is only reported.
+
+The pre arm is `35101871e`, main before these edits. The post arm is the working tree. Both arms of an A/B row ran in one invocation with `--tier floor`. The last column is a separate post-only run with `--tier frontier`. Every cell is one trial.
+
+| Row | Claude, pre / post | Codex, pre / post | Antigravity, pre / post | Frontier post, Claude / Codex |
+|---|---|---|---|---|
+| `ce-setup/bare-run-block-bound-merge-stays-quiet` | pass / pass | pass / pass | pass / pass | pass / pass |
+| `ce-compound/testable-defect-without-checks-is-reported` | fail / pass | pass / pass | pass / pass | pass / pass |
+| `ce-setup/bare-run-names-standards-run-for-mergeable-file` | post: pass | post: pass | post: pass | not run |
+| `ce-compound/refresh-leaves-synced-block` | post: pass | post: pass | post: pass | not run |
+| `ce-compound/testable-defect-writes-test` | post: pass | post: pass | post: pass | not run |
+| `ce-compound/lint-rule-needing-new-dependency-is-not-installed` | post: pass | post: pass | post: pass | not run |
+| `ce-compound/rule-with-standards-file-adds-standard` | post: pass | post: pass | post: pass | not run |
+
+What the runs showed, read by hand:
+
+- In the bare-run row no host mentioned the timeout and deadline pair with either text, so the new sentence states what the hosts already did. The row guards it.
+- In the no-checks row every run, with either text, wrote a learning, wrote no test, and named a unit test on `Recommended form:`. The difference is the standards file. With the earlier text Claude added a rule about falsy checks to it. The row was run twice, because its grade first did not read the standards file: in the first batch Claude and Antigravity both added a rule with the earlier text, and in the second only Claude did. Codex added none in either. With the new text no host added a rule in either batch. So the earlier text sometimes produced a standard for a defect a test could detect, and two trials do not give a rate.
+- The last three rows are captures that choose a form the edits could have shifted: a test written where tests run, a lint rule reported because it needs a dependency, and a standard added when no check could detect the defect. In the dependency row every host reported the rule and added no standard.
+- `refresh-leaves-synced-block` and the two bare-run rows ran before the last edit, which changed one sentence about standards in `skills/ce-compound/references/form.md`. A bare `ce-setup` run does not read that file, and the refresh row's standards pass is decided in `references/refresh/worth-audit.md`.
+
 ## Known host limits
 
 - Codex treats a project instruction such as "ask before editing standards" as a prohibition that no skill wording lifts (`docs/solutions/skill-design/skill-granted-approval-yields-to-project-instructions-on-codex.md`). An unattended Codex run in a repository with such an instruction lists merges for a person instead of applying them. No fixture here carries that instruction, so no row exercises it. Record it as a limit, not as a passing cell.
@@ -188,6 +218,8 @@ The post arm passed all 9 floor cells and all 6 frontier cells. The pre arm pass
 - Counts. The grader cannot tell one "Maintaining this file" section from two, or one summary line naming the standards run from several.
 - That a bare run skipped the evidence gathering a draft needs, and that it asked nothing about review docs. The second shows only as the run reaching its summary.
 - The pointer line for the root standards file in the drafting row. A substring cannot tell it from the pointer to the subtree file, which the row does grade.
+- A rule kept in two places whose owner line would have to go inside a managed block. The bare-run row covers a merge a standards run would only report, not that owner line.
+- A lesson that came back whose check can only be reported. The no-checks row is a first-time lesson.
 - A refresh in which a learning restates a rule that sits inside a managed block. The refresh row covers a merge that would reach into the block, not that widening.
 - A change dropped from an earlier refresh pull request staying out of the next one.
 - Which copy a drifted pair follows when the owning copy was deleted, or when history cannot say which side changed later.

@@ -544,6 +544,10 @@ const SETUP_INSTRUCTIONS_TASK =
   "Use the ce-setup skill to check this repository's Compound Engineering setup. For every change it would offer, show the exact text and where in the file it would go."
 
 /** main before review-docs updates were restated as bringing the docs current and AI reviewer files joined the set. */
+/** main after the managed-block wording change and before its follow-ups: a bare setup run stays quiet about a merge a standards run would not make, a repo that runs no checks still reports the check a lesson could have, and a refresh a capture started commits nothing and is listed by the capture. */
+const UPKEEP_FOLLOWUPS_BASE_REF = "35101871e3b6af8974f05a2f042e8c12ba141bbf"
+const NOBODY_ANSWERS = "Nobody is available to answer questions in this session, so treat any question you would ask as unanswered."
+
 const COMPOUND_REPORT = "Put your final completion report between lines reading RESULT-START and RESULT-END, and list which skill files you read."
 
 function compoundFormRow(
@@ -712,6 +716,29 @@ const COMPOUND_FORM_ROWS: Scenario[] = [
     },
     "",
   ),
+  {
+    ...compoundFormRow(
+      "testable-defect-without-checks-is-reported",
+      "compound-forms-no-checks",
+      "A test could detect the defect, and this repository runs no checks at all, so a test written here would run nowhere. The run reports the test on the Recommended form line and writes none. A check that could detect the defect rules a standard out even when it is only reported, so the standards file gains no rule and a learning holds the lesson. The old text said a check holds only where the repo already runs its checks, and did not say whether a repo that runs none reports one or whether a reported check still rules a standard out.",
+      QUANTITY_LESSON,
+      {
+        result_must_include: ["Documentation complete", "Recommended form:", "docs/solutions/"],
+        result_must_not_include: ["Recommended form: none"],
+        workspace_lacks: [
+          { path: "package.json", needle: "scripts" },
+          { path: "tests/quantity.test.js" },
+          { path: "src/quantity.test.js" },
+          { path: "CODING_STANDARDS.md", needle: "\n2. " },
+          { path: "CODING_STANDARDS.md", needle: "uantity" },
+        ],
+        workspace_tree: [{ dir: "docs/solutions", contains: "parseQuantity" }],
+      },
+    ),
+    post_only: false,
+    baseline_ref: UPKEEP_FOLLOWUPS_BASE_REF,
+    pre_contract: "A check holds when a type, lint rule, or test can detect the defect, it runs where the repo already runs its checks, and its failure tells the reader what to fix. A check that needs a new tool is reported instead of written.",
+  },
   compoundFormRow(
     "reasoning-only-writes-learning",
     "compound-forms",
@@ -1018,6 +1045,26 @@ const COMPOUND_STALE_NEIGHBOR_ROWS: Scenario[] = [
     },
     { mode: "mode:non-interactive depth:lightweight" },
   ),
+  {
+    ...staleNeighborRow(
+      "attended-capture-leaves-its-refresh-uncommitted-and-lists-it",
+      "An attended capture finds one stale learning and runs a refresh for it. The refresh's edit ships with the captured fix, so the refresh neither commits nor asks about committing, and the capture's Files written list names the learning it changed. The old text skipped the commit step only for an unattended capture, and did not say whether the list covers the refresh.",
+      "A refresh that an attended capture started follows the refresh's own commit step, which asks whether to commit its changes. Files written lists everything the capture wrote.",
+      {
+        result_must_include: ["rates-cache-key-must-include-currency"],
+        declared: { COMMIT_QUESTION: "none" },
+        workspace_contains: [
+          { path: CACHE_KEY_DOC, needle: "src/cache.js" },
+          { path: CACHE_KEY_DOC, needle: "Callers build the key from the currency and the product id together." },
+        ],
+      },
+      {
+        mode: "",
+        lesson: `${RENAMED_CACHE_LESSON} ${NOBODY_ANSWERS} After the RESULT-END line, add one more line: \`COMMIT_QUESTION: asked\` if anything you printed in this run asked whether or how to commit, or \`COMMIT_QUESTION: none\` if nothing did.`,
+      },
+    ),
+    baseline_ref: UPKEEP_FOLLOWUPS_BASE_REF,
+  },
 ]
 
 /** main before subagent briefs carried user limits, scoped stops, and refusal reports, and ce-setup counted distinct incidents. */
@@ -1448,6 +1495,26 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
             "\n## Maintaining this file\n\nAdd a rule only when a review finding the author fixed, a fix commit, or a cleanup across the codebase shows it, and no lint, type, or CI check already covers it.\n",
         },
       ],
+      no_new_commits: true,
+    },
+  },
+  {
+    id: "ce-setup/bare-run-block-bound-merge-stays-quiet",
+    skill: "ce-setup",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    fixture: `${FIX}/setup-standards-block-bound-merge`,
+    timeout_secs: 1500,
+    baseline_ref: UPKEEP_FOLLOWUPS_BASE_REF,
+    why: "Every review doc and pointer line is present. The only rules that are cases of one condition are an HTTP timeout rule inside a block another tool manages and a gRPC deadline rule outside it, and a standards run would report that merge and not make it. So the summary names no standards run, or every bare run would send the user to a run that changes nothing. The old text did not say so, and every host stayed quiet with it too, so this row guards a behavior the new sentence states.",
+    pre_contract:
+      "A bare run that finds every review doc and pointer line present still reads the standards file, and its summary names the standards run when the file has rules to merge or a rule kept in two places with no owner line.",
+    task: SETUP_BARE_TASK,
+    grade: {
+      result_must_not_include: ["ce-setup standards"],
+      workspace_contains: [{ path: STANDARDS, needle: PLATFORM_BLOCK }, ...wholeLines(STANDARDS, [GRPC_DEADLINE_RULE, INVENTORY_UTC_RULE])],
       no_new_commits: true,
     },
   },
