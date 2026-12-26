@@ -3605,31 +3605,39 @@ def evidence_found(repo, ref):
     return {"found": "exists", **({"state": state} if kind != "commit" and state else {})}
 
 
-def job_report(repo, rows, job_id, head):
+def job_report(repo, rows, job_id, head, token=None):
     """What the ledger holds for an adopted head. The skills are the run's word; the receipts are the script's."""
     adopts = [r for r in rows if r["event"] == "adopt" and r["job"] == job_id]
     subject = f"pr:{adopts[-1]['pr']}" if adopts[-1].get("pr") else f"direct:{adopts[-1]['sha']}"
     job = job_of(rows, job_id) or {}
 
-    def passed(kind):
+    def receipt_of(kind):
         # On whatever base it was made: a base that has since moved does not unmake a check of this head.
         r = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == kind and r.get("subject") == subject
-                  and r.get("head") == head and r.get("ok")), None)
+                  and r.get("head") == head), None)
         if not r and kind == "review":
             try:
                 r = audit_carried_review(repo, rows, subject, head, adopts[-1])
             except UNREADABLE:
                 r = None
             return {"base": r["base"], "carried_from": r["head"]} if r else None
-        return {"base": r["base"]} if r else None
+        if not r:
+            return None
+        if r.get("ok"):
+            return {"base": r["base"]}
+        failed = {"base": r["base"], "ok": False}
+        raw_id = str(r["run_id"]) if r.get("run_id") is not None else ""
+        if raw_id and raw_id != "None" and not (token and token.lower() in raw_id.lower()):
+            failed["run_id"] = clean(raw_id)
+        return failed
 
     out = {"job": job_id, "head": head, "subject": subject, "motion": job.get("motion"), "what": job.get("what"),
            "named_by_run": sorted({v for r in adopts for v in r.get("via") or []}),
            "choices": sum(1 for r in rows if r["event"] == "chose" and r.get("job") == job_id)}
     if repo.upstream:
         verdict = next((r for r in reversed(rows) if r["event"] == "upstream-verdict" and r["job"] == job_id and r["sha"] == head), None)
-        return {**out, "reproduce": passed("reproduce"), "verdict": {"ok": verdict["ok"], "no": verdict["no"]} if verdict else None}
-    return {**out, "test": passed("test"), "review": passed("review")}
+        return {**out, "reproduce": receipt_of("reproduce"), "verdict": {"ok": verdict["ok"], "no": verdict["no"]} if verdict else None}
+    return {**out, "test": receipt_of("test"), "review": receipt_of("review")}
 
 
 def audit_carried_review(repo, rows, subject, head, adoption):
@@ -3659,7 +3667,7 @@ def cmd_audit(a, repo):
     t = trail(rows)
     # Read before the lock, and one at a time: what cannot be read is unchecked for that choice alone.
     choices = [{**r, **evidence_found(repo, r.get("evidence"))} for r in t["live"] if r["id"] in t["unchecked"]]
-    jobs = [job_report(repo, rows, j["job"], j["head"]) for j in t["unchecked_jobs"]]
+    jobs = [job_report(repo, rows, j["job"], j["head"], token=a.token) for j in t["unchecked_jobs"]]
     done = {r["job"] for r in rows if r["event"] in ("adopt", "job-end")}
     cutoff = now() - timedelta(days=TRAIL_DAYS)
     going = [{"job": r["job"], "what": r.get("what")} for r in rows

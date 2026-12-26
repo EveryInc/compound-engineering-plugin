@@ -240,6 +240,46 @@ describe("the audit", () => {
     expect(report.test).toEqual({ base: before })
   })
 
+  test("a failing review or test receipt on an adopted head is reported instead of null, omitting run_id when it holds the lease token", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    t(w, "adopt", "--job", id, "--pr", "7", "--head", head)
+    const shaShapedWithToken = `${w.token.toUpperCase()}${"a".repeat(40 - w.token.length)}`
+    const bad = w.reviewJson(head, { verdict: "Not ready", run_id: shaShapedWithToken, findings: [{ severity: "P2", summary: "regression" }] })
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], bad).json.reasons).toEqual(["review-not-ready"])
+    add(w, { event: "receipt", at: ago(0), kind: "test", subject: "pr:7", head, base, ok: false, exit: 1 })
+    const [failed] = t(w, "audit").json.jobs
+    expect(failed.review).toEqual({ base, ok: false })
+    expect(JSON.stringify(failed.review).toLowerCase()).not.toContain(w.token.toLowerCase())
+    expect(failed.test).toEqual({ base, ok: false })
+  })
+
+  test("a later passing review on the same head supersedes an earlier failure in the audit", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(8, { "f8.rb": "two\n" }, { login: ME })
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    t(w, "adopt", "--job", id, "--pr", "8", "--head", head)
+    expect(w.run(["review", "--token", w.token, "--pr", "8"], w.reviewJson(head, { verdict: "Not ready", run_id: "review-fail-02" })).json.reasons).toEqual(["review-not-ready"])
+    expect(w.run(["review", "--token", w.token, "--pr", "8"], w.reviewJson(head, { run_id: "review-pass-02" })).json.ok).toBe(true)
+    const [passed] = t(w, "audit").json.jobs
+    expect(passed.review).toEqual({ base })
+  })
+
+  test("a later failing review on the same head supersedes an earlier pass in the audit", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(9, { "f9.rb": "two\n" }, { login: ME })
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    t(w, "adopt", "--job", id, "--pr", "9", "--head", head)
+    expect(w.run(["review", "--token", w.token, "--pr", "9"], w.reviewJson(head, { run_id: "review-pass-03" })).json.ok).toBe(true)
+    expect(w.run(["review", "--token", w.token, "--pr", "9"], w.reviewJson(head, { verdict: "Not ready", run_id: "review-fail-03" })).json.reasons).toEqual(["review-not-ready"])
+    const [regressed] = t(w, "audit").json.jobs
+    expect(regressed.review).toEqual({ base, ok: false, run_id: "review-fail-03" })
+  })
+
   test("a job that was started and neither adopted nor ended is listed as still going", () => {
     const w = new World().begin()
     const [going, ended] = [job(w), job(w)]
