@@ -1613,6 +1613,47 @@ describe("held-out confirmation", () => {
     )
   })
 
+  test("a holdout below the paired repeat protocol cannot confirm a keep", () => {
+    const pair = (value: number, count: number) => ({
+      gates: { suite_passed: 1 },
+      metrics: { wall_seconds: { samples: Array(count).fill(value) } },
+    })
+    const spec = hardSpec({
+      stability_mode: "repeat",
+      repeat_count: 3,
+      comparison: { method: "paired", relative_threshold: 0.05, noise_threshold: 1 },
+      measurement: { holdout: { command: "python evaluate.py --holdout" } },
+    })
+    const result = decide({
+      spec,
+      baseline: pair(10, 3),
+      candidate: pair(8, 3),
+      holdout: { baseline: pair(10, 1), candidate: pair(8, 1) },
+    })
+    expect(result.decision).toBe("error")
+    expect(result.eligible).toBe(false)
+    expect(result.holdout?.agrees).toBe(false)
+    expect(result.reason).toBe(
+      "holdout has insufficient samples: wall_seconds (baseline 1 of 3 required, candidate 1 of 3 required)",
+    )
+
+    const ladderSpec = hardSpec({
+      ladder: { enabled: true, confirmation_repeats: 3, exploratory_pairs: 1 },
+      comparison: { method: "paired", relative_threshold: 0.05, noise_threshold: 1 },
+      measurement: { holdout: { command: "python evaluate.py --holdout" } },
+    })
+    const ladderResult = decide({
+      spec: ladderSpec,
+      baseline: pair(10, 3),
+      candidate: pair(8, 3),
+      holdout: { baseline: pair(10, 1), candidate: pair(8, 1) },
+    })
+    expect(ladderResult.decision).toBe("error")
+    expect(ladderResult.eligible).toBe(false)
+    expect(ladderResult.holdout?.agrees).toBe(false)
+    expect(ladderResult.reason).toContain("holdout has insufficient samples: wall_seconds")
+  })
+
   test("a holdout gain only in an objective the selection did not improve withholds the keep", () => {
     const spec = hardSpec({
       objectives: [
