@@ -39,6 +39,19 @@ describe("durable-bar parity", () => {
     expect(normalized(copy)).toBe(normalized(owner))
   })
 
+  // The bar block lets a file rewrite rules in a user's standards file. The limit on where it
+  // may write sits outside the block, so a new copy of the block does not bring the limit along.
+  test("every file that carries the standards bar keeps its edits outside a block another tool manages", async () => {
+    const carriers: string[] = []
+    for await (const file of new Bun.Glob("**/*.md").scan({ cwd: SKILLS })) {
+      const text = await readFile(path.join(SKILLS, file), "utf8")
+      if (!text.includes(STANDARDS_START)) continue
+      carriers.push(file)
+      expect(`${file}: ${text.includes("block another tool manages")}`).toBe(`${file}: true`)
+    }
+    expect(carriers.length).toBeGreaterThanOrEqual(3)
+  })
+
   test("the worth audit runs on every refresh except a drift-only request, and cuts only on quoted evidence", async () => {
     const skill = await readFile(path.join(SKILLS, "ce-compound", "references", "refresh", "overview.md"), "utf8")
     expect(skill).toMatch(/\*\*Read `references\/refresh\/worth-audit\.md` before Investigate\.\*\*/)

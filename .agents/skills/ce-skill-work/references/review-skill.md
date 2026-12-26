@@ -35,6 +35,7 @@ Do not solve a non-problem with a rewrite. Prefer an additive guard or an explic
 - Cross-skill contracts changed on both ends, with the contract test.
 - Portability: capabilities before tools, fallbacks for platform variables, no `!` pre-resolution, `SKILL_DIR` anchor on executed bundled scripts.
 - Ordinary code in the same PR (`src/`, `tests/`, `scripts/`) gets ordinary code review.
+- The criteria in `skills/CODING_STANDARDS.md`, read whole before filing. This file repeats only its first section. Routes and loading, handoffs, git and targets, temp directories, and edits that move or shrink text are stated only there. Changed files under `tests/` are checked against `tests/CODING_STANDARDS.md`, and every changed file against the root `CODING_STANDARDS.md`.
 
 ## Output
 

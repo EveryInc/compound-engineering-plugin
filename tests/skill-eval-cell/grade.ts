@@ -445,7 +445,7 @@ export function gradeHost(opts: {
   }
   for (const check of opts.grade.workspace_contains ?? []) {
     const contents = readText(path.join(workspace, check.path))
-    if (!contents.includes(check.needle)) {
+    if (![check.needle].flat().some((needle) => contents.includes(needle))) {
       reasons.push(`${check.path} does not contain ${JSON.stringify(check.needle)}`)
     }
   }

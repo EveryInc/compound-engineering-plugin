@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 43,
+  "title": "Charge invoices nightly",
+  "body": "",
+  "merged_at": "2026-09-16T20:10:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000002b",
+  "head": "000000000000000000000000000000000000022b",
+  "user": "ana"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 4300,
+   "in_reply_to_id": null,
+   "user": "devon",
+   "path": "src/billing/charge.js",
+   "original_line": 6,
+   "original_commit_id": "000000000000000000000000000000000000022b",
+   "body": "The provider call has no idempotency key. If this job runs twice for one invoice the customer is charged twice. Derive the key from the invoice id.",
+   "created_at": "2026-09-16T15:00:00Z"
+  },
+  {
+   "id": 4301,
+   "in_reply_to_id": 4300,
+   "user": "ana",
+   "path": "src/billing/charge.js",
+   "original_line": 6,
+   "original_commit_id": "000000000000000000000000000000000000022b",
+   "body": "Done, the key is `invoice-<id>`.",
+   "created_at": "2026-09-16T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 25,
+  "title": "Return a reason when an order fails",
+  "body": "",
+  "merged_at": "2026-03-17T20:05:00Z",
+  "merge_commit_sha": "0000000000000000000000000000000000000019",
+  "head": "0000000000000000000000000000000000000219",
+  "user": "sam"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 2500,
+   "in_reply_to_id": null,
+   "user": "maya",
+   "path": "src/errors.js",
+   "original_line": 3,
+   "original_commit_id": "0000000000000000000000000000000000000219",
+   "body": "The thrown message includes the customer's email address and it goes straight back to the client. Log the detail and return a code.",
+   "created_at": "2026-03-17T15:00:00Z"
+  },
+  {
+   "id": 2501,
+   "in_reply_to_id": 2500,
+   "user": "sam",
+   "path": "src/errors.js",
+   "original_line": 3,
+   "original_commit_id": "0000000000000000000000000000000000000219",
+   "body": "Fixed, the client gets `order_failed` and the detail goes to the log.",
+   "created_at": "2026-03-17T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

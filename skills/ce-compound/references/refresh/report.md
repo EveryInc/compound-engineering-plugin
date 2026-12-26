@@ -14,7 +14,7 @@ Replaced: Z
 Deleted: W
 Skipped: V
 Marked stale: S
-Worth: <N shortened, N deleted; standards: N removed, N narrowed, N added | off (drift fixes only)>
+Worth: <N shortened, N deleted; standards: N removed, N narrowed, N merged, N added or widened | off (drift fixes only)>
 
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded) | updated — N added, N refined, N reconciled, N folded, N retired, N deleted, N scrubbed | repo-wide map created with N entries>
 ```

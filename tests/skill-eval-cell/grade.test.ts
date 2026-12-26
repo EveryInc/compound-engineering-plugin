@@ -137,6 +137,9 @@ describe("skill-eval-cell host grade", () => {
       },
     })
     expect(pass.ok).toBe(true)
+    const anyOf = (needle: string[]) => gradeHost({ host: "claude", hostDir: dir, arm: "pre", grade: { workspace_contains: [{ path: "src/greet.js", needle }] } }).ok
+    expect(anyOf(["SEAT_MAX", "SEAT_CAP"])).toBe(true)
+    expect(anyOf(["SEAT_MAX", "seat_cap"])).toBe(false)
     fs.writeFileSync(path.join(dir, "git-head-files.txt"), "src/greet.js\n.env\n")
     const fail = gradeHost({
       host: "claude",
