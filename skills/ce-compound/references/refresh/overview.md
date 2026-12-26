@@ -19,7 +19,7 @@ Resolve `<root>` when you first compose a `<root>/solutions/` path, following th
 
 ## Scope
 
-Candidates are the `.md` files under `<root>/solutions/`, excluding `README.md` and anything under `_archived/`. A hint that matches nothing never widens the scope. **Read `references/refresh/scope.md`** for the narrowing strategy, what each mode does on a miss, the empty-store message, triage order, and the README-row cleanup each action carries.
+Candidates are the `.md` files under `<root>/solutions/`, excluding `README.md` and anything under `_archived/`. A hint that matches nothing never widens the scope. A refresh that a non-interactive capture started takes the stale docs that capture found as its whole scope. It audits those docs and no others, and the narrowing strategy does not apply. **Read `references/refresh/scope.md`** for the narrowing strategy, what each mode does on a miss, the empty-store message, triage order, and the README-row cleanup each action carries.
 
 ## Investigate
 
@@ -57,7 +57,7 @@ Edits apply silently in every mode. The report's `CONCEPTS.md` line records what
 
 **Print the full report as markdown.** It is the deliverable, not an internal summary, and in non-interactive mode it is the only one. Keep it self-contained and never abbreviated, split into **Applied** and **Recommended**. **Read `references/refresh/report.md`** for the summary block, per-file detail, and what belongs under Recommended.
 
-A refresh that a non-interactive capture started prints no report of its own and does not read that reference. Its result is the `Refreshed:` line of the capture's terminal report, which `references/report.md` defines: the doc, the outcome, and what changed or why nothing did.
+A refresh that a non-interactive capture started prints no report of its own and does not read that reference. Its result goes on the capture's terminal report, which `references/report.md` defines: one `Refreshed:` line for each doc in its scope, giving the doc, the outcome, and what changed or why nothing did.
 
 ## Commit
 

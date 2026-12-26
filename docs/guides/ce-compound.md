@@ -194,7 +194,7 @@ Skip it when:
 - After shipping when the work yielded a durable cross-boundary invariant, convention, or tooling decision
 - Stand-alone after an investigation whose important reasoning would otherwise be lost
 
-The output feeds back upstream: `/ce-plan` reads `docs/solutions/` during Phase 1 research, and `/ce-ideate` reads it as grounding. When the new learning suggests an older doc may now be stale, `ce-compound` refreshes that doc when it is the one clear candidate, and otherwise asks or recommends `/ce-compound refresh` with a narrow scope hint.
+The output feeds back upstream: `/ce-plan` reads `docs/solutions/` during Phase 1 research, and `/ce-ideate` reads it as grounding. When the new learning suggests older docs may now be stale, `ce-compound` refreshes them. An attended run asks first when there is more than one, and an unattended Full run refreshes each doc it names. A lightweight run, or one short on context, recommends `/ce-compound refresh` with a narrow scope hint instead.
 
 ---
 
@@ -214,7 +214,7 @@ Run it automatically (no prompt):
 
 Use `mode:non-interactive depth:lightweight` instead when the standing workflow accepts reduced research and validation in exchange for a single-pass, no-subagent closure.
 
-Auto-run writes to `docs/solutions/` (and may touch `CONCEPTS.md`) without asking. When the capture finds exactly one older learning that its fix made stale, an unattended Full run refreshes that one doc too and names it on the report's `Refreshed:` line. It checks that doc against the code the fix ships with, so a fix still on an unmerged branch counts. It commits neither that change nor anything else it wrote. With several stale candidates it changes none of them and prints a refresh invocation on the `Refresh recommendation` line instead. Non-interactive never edits `AGENTS.md`/`CLAUDE.md`. If discoverability is missing it reports `gap noted, not applied` so a later interactive run can apply it with consent. Passing `mode:non-interactive` as an argument is the explicit form; the skill also honors a clear "run headless / without prompts" request, but the token removes all doubt. Without a non-interactive signal the run stays interactive and can stop for the one-time discoverability-consent prompt.
+Auto-run writes to `docs/solutions/` (and may touch `CONCEPTS.md`) without asking. When the capture finds older learnings that its fix made stale, an unattended Full run refreshes them too, whether that is one doc or several, and gives each its own `Refreshed:` line on the report. It checks those docs against the code the fix ships with, so a fix still on an unmerged branch counts. It commits neither those changes nor anything else it wrote. A lightweight run, or one short on context, changes no older doc and prints a refresh invocation on the `Refresh recommendation` line instead. Non-interactive never edits `AGENTS.md`/`CLAUDE.md`. If discoverability is missing it reports `gap noted, not applied` so a later interactive run can apply it with consent. Passing `mode:non-interactive` as an argument is the explicit form; the skill also honors a clear "run headless / without prompts" request, but the token removes all doubt. Without a non-interactive signal the run stays interactive and can stop for the one-time discoverability-consent prompt.
 
 Nothing reads the `Refresh recommendation` line for you. To have the agent act on it, add one sentence after the automatic variant: "When its report recommends a refresh, run it instead of passing the recommendation on." A refresh run this way checks citations against the default branch, so it corrects drift the fix caused only after the fix merges.
 
@@ -278,7 +278,7 @@ Knowledge track generalizes (conventions, decisions, workflow practices), but th
 Decline the consent prompt and the doc still gets written. Non-interactive and lightweight never edit the instruction file; they report or tip the gap instead. The prompt will not fire if your AGENTS.md already mentions `docs/solutions/`.
 
 **Is there a "What's next?" menu?**
-No. The skill ends after the summary. A Full capture refreshes one older doc itself when that doc is the only stale candidate it found. Any wider cross-doc maintenance is deferred to a refresh via the refresh recommendation line.
+No. The skill ends after the summary. An unattended Full capture refreshes the older docs it found stale itself. An attended one does that for a single doc and asks before a wider refresh. Any other cross-doc maintenance is deferred to a refresh via the refresh recommendation line.
 
 ---
 
