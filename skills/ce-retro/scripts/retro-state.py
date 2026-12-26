@@ -36,6 +36,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -455,6 +456,15 @@ def windows_bash():
                   "install Git for Windows or set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe")
 
 
+def discovery_path(path):
+    if not IS_WINDOWS:
+        return path
+    # Git Bash translates arguments to native programs, but not paths printed to stdout.
+    if re.match(r"^/[A-Za-z]/", path):
+        path = path[1].upper() + ":" + path[2:]
+    return os.path.normpath(path)
+
+
 def run_dir(path):
     out = os.path.realpath(path)
     if not os.path.isdir(out):
@@ -548,8 +558,11 @@ def cmd_sessions(args):
     for harness, store in [(None, None), *stores]:
         # An inherited session-dir override would win over the home passed here; empty counts as unset.
         env = dict(os.environ, **({HOME_VARS[harness]: store, "PI_CODING_AGENT_SESSION_DIR": ""} if harness else {}))
-        found = subprocess.run(discover + (["--platform", harness] if harness else []), capture_output=True, text=True, env=env)
-        got = [f for f in found.stdout.splitlines() if f]
+        found = subprocess.run(
+            discover + (["--platform", harness] if harness else []),
+            capture_output=True, encoding="utf-8", errors="surrogateescape", env=env,
+        )
+        got = [discovery_path(f) for f in found.stdout.splitlines() if f]
         if found.returncode != 0:
             if not harness and not got:
                 raise Failure(EXIT_INVALID, "invalid-input", f"session discovery failed: {found.stderr.strip()}")
