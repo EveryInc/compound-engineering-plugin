@@ -1,12 +1,14 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { appendFileSync, readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { cleanup, ME, World } from "../helpers/afg-world"
+import { cleanup, ME, SCRIPT, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
 
 const store = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+const statePath = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/state.json")
 const rows = (w: World, event: string) => readFileSync(store(w), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.event === event)
 const add = (w: World, o: object) => appendFileSync(store(w), JSON.stringify(o) + "\n")
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z/, "Z")
@@ -305,6 +307,13 @@ describe("the reader", () => {
     return { w, audit: t(w, "audit").json.audit as string }
   }
   const flags = (w: World, input: unknown) => w.run(["flags", "--token", w.token], input)
+  const backdateLease = (w: World) => {
+    const s = JSON.parse(readFileSync(statePath(w), "utf8"))
+    s.at = ago(0.01)
+    const raw = JSON.stringify(s)
+    writeFileSync(statePath(w), raw)
+    return raw
+  }
 
   test("what it flagged is kept whole, tied to the audit it read", () => {
     const { w, audit } = audited()
@@ -333,8 +342,36 @@ describe("the reader", () => {
     ["a flag with no reason", { reviewer: "r", flags: [{ about: "a" }] }],
   ])("%s is unreadable and records nothing", (_n, input: any) => {
     const { w, audit } = audited()
-    expect(flags(w, typeof input === "string" ? input : { audit, ...input }).json.reasons).toEqual(["flags-unreadable"])
+    const stateBefore = backdateLease(w)
+    const res = flags(w, typeof input === "string" ? input : { audit, ...input })
+    expect(res.code).toBe(1)
+    expect(res.json.reasons).toEqual(["flags-unreadable"])
     expect(rows(w, "flags")).toEqual([])
+    expect(readFileSync(statePath(w), "utf8")).toBe(stateBefore)
+  })
+
+  test.each([
+    { label: "missing", args: [] },
+    { label: "empty", args: ["--token", ""] },
+  ])("flags rejects the $label token before reading stdin", ({ args }) => {
+    const { w } = audited()
+    const stateBefore = backdateLease(w)
+    const ledgerBefore = readFileSync(store(w), "utf8")
+    // World.run closes stdin. Make a read fail immediately instead of hanging on an open pipe.
+    const probe = [
+      "import sys",
+      "sys.path.insert(0, sys.argv.pop(1))",
+      "import autonomous",
+      "sys.stdin = None",
+      "sys.exit(autonomous.main())",
+    ].join("\n")
+    const r = spawnSync("python3", ["-B", "-c", probe, path.dirname(SCRIPT), "flags", ...args], {
+      cwd: w.repo, env: w.env, encoding: "utf8",
+    })
+    expect(r.status).toBe(3)
+    expect(JSON.parse(r.stdout).error).toContain("token-missing")
+    expect(readFileSync(statePath(w), "utf8")).toBe(stateBefore)
+    expect(readFileSync(store(w), "utf8")).toBe(ledgerBefore)
   })
 
   test("that no reader ran needs its reason", () => {
