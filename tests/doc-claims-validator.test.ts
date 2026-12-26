@@ -1,8 +1,12 @@
-import { beforeAll, describe, expect, test } from "bun:test"
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+
+setDefaultTimeout(20_000)
+
+const CHILD_ENV = { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT }
 
 const SKILL_DIRS = [
   path.join(__dirname, "../skills/ce-compound"),
@@ -15,7 +19,7 @@ function scriptPath(skillDir: string): string {
 function runValidator(
   skillDir: string,
   docPath: string,
-  env?: NodeJS.ProcessEnv,
+  env: NodeJS.ProcessEnv = CHILD_ENV,
 ): { code: number; stdout: string; stderr: string } {
   const result = spawnSync("python3", [scriptPath(skillDir), docPath], {
     encoding: "utf8",
@@ -32,8 +36,7 @@ function runValidator(
 // PYTHONCOERCECLOCALE=0 stops C -> C.UTF-8 promotion, PYTHONUTF8=0 keeps
 // UTF-8 mode off.
 const NON_UTF8_LOCALE = {
-  PATH: process.env.PATH,
-  SYSTEMROOT: process.env.SYSTEMROOT,
+  ...CHILD_ENV,
   LC_ALL: "C",
   LANG: "C",
   LC_CTYPE: "C",
@@ -42,7 +45,7 @@ const NON_UTF8_LOCALE = {
 }
 
 function sh(cwd: string, cmd: string, args: string[]): string {
-  const result = spawnSync(cmd, args, { cwd, encoding: "utf8" })
+  const result = spawnSync(cmd, args, { cwd, encoding: "utf8", env: CHILD_ENV })
   if (result.status !== 0) {
     throw new Error(
       `${cmd} ${args.join(" ")} failed in ${cwd}: ${result.stderr}`,
@@ -67,6 +70,7 @@ severity: low
 //   commit reachable from HEAD only; upstreamOnlySha = a commit only the
 //   simulated origin/main can reach.
 let repo: string
+let storeSha: string
 let sharedSha: string
 let localOnlySha: string
 let upstreamOnlySha: string
@@ -79,11 +83,26 @@ function mixedShaPrefix(sha: string): string {
   throw new Error(`commit SHA has no mixed digit/letter prefix: ${sha}`)
 }
 
+function initRepo(dir: string) {
+  sh(dir, "git", ["init", "-b", "main"])
+  sh(dir, "git", ["config", "commit.gpgsign", "false"])
+  sh(dir, "git", ["config", "user.email", "test@example.com"])
+  sh(dir, "git", ["config", "user.name", "Test"])
+}
+
 beforeAll(() => {
   repo = mkdtempSync(path.join(tmpdir(), "doc-claims-repo-"))
-  sh(repo, "git", ["init", "-b", "main"])
-  sh(repo, "git", ["config", "user.email", "test@example.com"])
-  sh(repo, "git", ["config", "user.name", "Test"])
+  initRepo(repo)
+  // Register an existing checkout so the submodule needs no clone or remote.
+  const store = path.join(repo, "learnings")
+  mkdirSync(path.join(store, "solutions"), { recursive: true })
+  initRepo(store)
+  writeFileSync(path.join(store, "solutions/other.md"), "# Other\n")
+  sh(store, "git", ["add", "."])
+  sh(store, "git", ["commit", "-m", "store"])
+  storeSha = sh(store, "git", ["rev-parse", "HEAD"])
+  sh(repo, "git", ["submodule", "add", "./learnings", "learnings"])
+
   mkdirSync(path.join(repo, "src"), { recursive: true })
   mkdirSync(path.join(repo, "docs/solutions/workflow"), { recursive: true })
   mkdirSync(path.join(repo, "docs/solutions/best-practices"), {
@@ -119,10 +138,11 @@ beforeAll(() => {
 })
 
 let docCounter = 0
-function writeRepoDoc(body: string): string {
+function writeRepoDoc(body: string, dir = "docs/solutions/workflow"): string {
   const filePath = path.join(
     repo,
-    `docs/solutions/workflow/doc-${docCounter++}.md`,
+    dir,
+    `doc-${docCounter++}.md`,
   )
   writeFileSync(filePath, FRONTMATTER + "\n" + body, "utf8")
   return filePath
@@ -152,6 +172,45 @@ describe("validate-doc-claims script", () => {
         expect(result.code).toBe(0)
         expect(result.stdout).toContain("OK:")
         expect(result.stdout).not.toContain("FLAG")
+      })
+
+      test("resolves paths and commits in both a docs submodule and its superproject", () => {
+        const docPath = writeRepoDoc(
+          `See \`src/real-file.ts:1\` in commit ${sharedSha}.\n` +
+            `See [the note](other.md) at \`solutions/other.md\` in commit ${storeSha}.\n`,
+          "learnings/solutions",
+        )
+        const result = runValidator(skillDir, docPath)
+        expect(result.stdout).toContain("checked 2 paths, 2 SHAs, 1 links; 0 flags")
+        expect(result.code).toBe(0)
+      })
+
+      test("checks line numbers and upstream history in the superproject of a docs submodule", () => {
+        const docPath = writeRepoDoc(
+          `See \`src/real-file.ts:2\` and \`src/upstream-only.ts\` in commit ${localOnlySha}.\n`,
+          "learnings/solutions",
+        )
+        const result = runValidator(skillDir, docPath)
+        expect(result.code).toBe(1)
+        expect(result.stdout).toContain("FLAG line `src/real-file.ts:2`")
+        expect(result.stdout).toContain("exists at origin/main")
+        expect(result.stdout).toContain("local-only commit")
+      })
+
+      test("keeps doc-relative citations anchored in a docs submodule", () => {
+        const docPath = writeRepoDoc(
+          "See `../src/real-file.ts`, `src/real-file.ts` and `src/missing-helper`.\n",
+          "learnings/solutions",
+        )
+        const result = runValidator(skillDir, docPath)
+        expect(result.code).toBe(1)
+        expect(result.stdout).toContain("FLAG path `../src/real-file.ts`")
+        expect(result.stdout).not.toContain("FLAG path `src/real-file.ts`")
+        const missing = result.stdout
+          .split("\n")
+          .find((line) => line.startsWith("FLAG path `src/missing-helper`"))
+        expect(missing).toContain(`${path.basename(repo)}/learnings`)
+        expect(missing).toContain(`${path.basename(repo)} or origin/main`)
       })
 
       test("flags a cited path that exists nowhere, naming the search base as repo-scoped", () => {

@@ -11,7 +11,8 @@ Exit codes:
 
 Scope: mechanical grounding checks on a written doc's *body*. Complements
 validate-frontmatter.py (parser-safety) — this script checks the body's
-citations against the repository:
+citations against the document's repository. For docs in a submodule,
+repo-relative paths and commits can also come from its Git superproject.
 
     1. Cited repo-relative paths (backticked, containing at least one '/')
        exist in the working tree, including already-absolute citations that
@@ -110,13 +111,26 @@ def git(args: list[str], cwd: str) -> tuple[int, str]:
         result = subprocess.run(
             ["git", *args],
             cwd=cwd,
+            # Looking up an unknown SHA can otherwise fetch it in a partial clone.
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
             timeout=30,
         )
-        return result.returncode, result.stdout.strip()
+        return result.returncode, result.stdout.rstrip("\n")
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
+
+
+def default_upstream(root: str) -> str | None:
+    code, ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"], root)
+    if code == 0 and ref:
+        return ref
+    for candidate in ("origin/main", "origin/master"):
+        if git(["rev-parse", "--verify", "--quiet", candidate], root)[0] == 0:
+            return candidate
+    return None
 
 
 def split_body(text: str) -> tuple[str, int]:
@@ -291,66 +305,65 @@ def main(argv: list[str]) -> int:
     # --- Repo context -----------------------------------------------------
     code, repo_root = git(["rev-parse", "--show-toplevel"], doc_dir)
     in_git = code == 0 and bool(repo_root)
-    upstream: str | None = None
+    roots = [repo_root] if in_git else []
     if in_git:
-        code, ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"], repo_root)
-        if code == 0 and ref:
-            upstream = ref
-        else:
-            for candidate in ("origin/main", "origin/master"):
-                code, _ = git(
-                    ["rev-parse", "--verify", "--quiet", candidate], repo_root
-                )
-                if code == 0:
-                    upstream = candidate
-                    break
-        if upstream:
-            code, behind = git(
-                ["rev-list", "--count", f"HEAD..{upstream}"], repo_root
-            )
-            if code == 0 and behind.isdigit() and int(behind) > 0:
-                infos.append(
-                    f"INFO: worktree is {behind} commits behind {upstream} — "
-                    "verify merge-state claims against remote truth (gh pr view), "
-                    "not this checkout"
-                )
-        else:
-            infos.append(
-                "INFO: no upstream default branch found — "
-                "path/SHA classification limited to HEAD"
-            )
+        code, parent = git(["rev-parse", "--show-superproject-working-tree"], repo_root)
+        if code == 0 and os.path.isabs(parent):
+            roots.append(parent)
     else:
         infos.append(
             "INFO: not a git repository — path and SHA classification skipped "
             "(scaffold and link checks still apply)"
         )
 
-    def upstream_has_path(path: str) -> bool:
-        if not (in_git and upstream):
-            return False
-        code, _ = git(["cat-file", "-e", f"{upstream}:{path}"], repo_root)
-        return code == 0
+    upstreams = {root: default_upstream(root) for root in roots}
+    for root, upstream in upstreams.items():
+        where = f"{root}: " if len(roots) > 1 else ""
+        if upstream:
+            code, behind = git(["rev-list", "--count", f"HEAD..{upstream}"], root)
+            if code == 0 and behind.isdigit() and int(behind) > 0:
+                infos.append(
+                    f"INFO: {where}worktree is {behind} commits behind {upstream} — "
+                    "verify merge-state claims against remote truth (gh pr view), "
+                    "not this checkout"
+                )
+        else:
+            infos.append(
+                f"INFO: {where}no upstream default branch found — "
+                "path/SHA classification limited to HEAD"
+            )
 
-    def head_has_path(path: str) -> bool:
-        if not in_git:
-            return False
-        code, _ = git(["cat-file", "-e", f"HEAD:{path}"], repo_root)
-        return code == 0
+    def tracked_ref(path: str, bases: list[str]) -> str | None:
+        # A tree entry proves membership even if a partial clone lacks the blob.
+        for root in bases:
+            for ref in ("HEAD", upstreams[root]):
+                if not ref:
+                    continue
+                code, _ = git(["rev-parse", "--verify", "--quiet", f"{ref}:{path}"], root)
+                if code == 0:
+                    return ref
+        return None
 
     # --- 1. Cited repo paths ----------------------------------------------
     checked_paths = 0
-    seen_paths: set[str] = set()
+    seen_paths: set[tuple[str, ...]] = set()
     seen_line_refs: set[tuple[str, int]] = set()
     line_totals: dict[str, int | None] = {}
-    base = repo_root if in_git else os.getcwd()
     for raw in BACKTICK_RE.findall(body):
         token = normalize_path(raw)
-        rewritten_abs = False
-        if in_git:
-            before = token
-            token = strip_repo_prefix(token, base)
-            rewritten_abs = token != before
-        if not is_path_candidate(token, known_path=rewritten_abs):
+        bases = roots or [os.getcwd()]
+        # Only repo-relative citations have more than one possible base.
+        absolute = os.path.isabs(token)
+        if absolute:
+            for root in roots:
+                relative = strip_repo_prefix(token, root)
+                if relative != token:
+                    token = relative
+                    bases = [root]
+                    break
+            else:
+                continue
+        if not is_path_candidate(token, known_path=absolute):
             continue
         check = token
         if token.startswith("../") or "/../" in token:
@@ -358,14 +371,16 @@ def main(argv: list[str]) -> int:
             # resolve), so map it to a repo-root path before checking.
             if not in_git:
                 continue
+            bases = [repo_root]
             resolved = os.path.realpath(os.path.join(doc_dir, token))
-            check = os.path.relpath(resolved, os.path.realpath(base))
+            check = os.path.relpath(resolved, os.path.realpath(repo_root))
             if check.startswith(".."):
                 continue  # escapes the repo — not checkable as a repo path
-        full = os.path.join(base, check)
+        paths = tuple(os.path.join(base, check) for base in bases)
+        full = next((path for path in paths if os.path.exists(path)), None)
         line_end = cited_line_end(raw)
-        if line_end is not None and (check, line_end) not in seen_line_refs:
-            seen_line_refs.add((check, line_end))
+        if full and line_end is not None and (full, line_end) not in seen_line_refs:
+            seen_line_refs.add((full, line_end))
             if full not in line_totals:
                 line_totals[full] = count_lines(full)
             total = line_totals[full]
@@ -377,36 +392,38 @@ def main(argv: list[str]) -> int:
                     "Cite the function, class, or config key instead, or "
                     "annotate it as a pre-fix state."
                 )
-        if check in seen_paths:
+        key = (full,) if full else paths
+        if key in seen_paths:
             continue
-        seen_paths.add(check)
-        if os.path.exists(full):
+        seen_paths.add(key)
+        if full:
             checked_paths += 1
             continue
-        tracked_head = head_has_path(check)
-        tracked_upstream = upstream_has_path(check)
-        if not (tracked_head or tracked_upstream) and not is_path_shaped(
-            check, base
-        ):
+        ref = tracked_ref(check, bases) if in_git else None
+        if not ref and not any(is_path_shaped(check, base) for base in bases):
             continue  # branch name / provider ID, not a path citation
         checked_paths += 1
         loc = loc_suffix(raw)
-        if tracked_head:
+        if ref == "HEAD":
             flags.append(
                 f"FLAG path `{token}`{loc} — tracked at HEAD but missing from "
                 "the working tree: deleted or uncommitted removal? Annotate as "
                 "historical (e.g. removed by this fix) or restore it."
             )
-        elif tracked_upstream:
+        elif ref:
             flags.append(
                 f"FLAG path `{token}`{loc} — not in working tree but exists at "
-                f"{upstream}: stale checkout? Annotate or verify against upstream."
+                f"{ref}: stale checkout? Annotate or verify against upstream."
             )
         else:
+            searched = " or ".join(
+                base + (f" or {upstreams[base]}" if upstreams.get(base) else "")
+                for base in bases
+            )
+            scope = "that location was" if len(bases) == 1 else "those locations were"
             flags.append(
-                f"FLAG path `{token}`{loc} — not found under {base}"
-                + (f" or {upstream}" if upstream else "")
-                + ". Only that location was searched; check other repos or "
+                f"FLAG path `{token}`{loc} — not found under {searched}. "
+                f"Only {scope} searched; check other repos or "
                 "stores before treating the citation as wrong. Fix the "
                 "citation, or annotate it as historical (e.g. removed by "
                 "this fix)."
@@ -435,10 +452,11 @@ def main(argv: list[str]) -> int:
                 seen_shas[sha] = (line_no, True)
         for sha in order:
             line_no, cited = seen_shas[sha]
-            code, _ = git(["cat-file", "-e", f"{sha}^{{commit}}"], repo_root)
-            resolved = code == 0
             loc = f" (line {line_no})"
-            if not resolved:
+            for root in roots:
+                if git(["cat-file", "-e", f"{sha}^{{commit}}"], root)[0] == 0:
+                    break
+            else:
                 if not cited:
                     # Nothing here says "commit", and hex is also how session
                     # ids and content hashes are written. Surface it without
@@ -451,19 +469,18 @@ def main(argv: list[str]) -> int:
                     )
                     continue
                 checked_shas += 1
+                scope = "this repository" if len(roots) == 1 else "either repository"
                 flags.append(
-                    f"FLAG sha {sha}{loc} — does not resolve to a commit in this "
-                    "repository. Replace with the PR number, or drop it."
+                    f"FLAG sha {sha}{loc} — does not resolve to a commit in {scope}. "
+                    "Replace with the PR number, or drop it."
                 )
                 continue
             checked_shas += 1
-            in_head = (
-                git(["merge-base", "--is-ancestor", sha, "HEAD"], repo_root)[0] == 0
-            )
+            upstream = upstreams[root]
+            in_head = git(["merge-base", "--is-ancestor", sha, "HEAD"], root)[0] == 0
             in_up = (
                 upstream is not None
-                and git(["merge-base", "--is-ancestor", sha, upstream], repo_root)[0]
-                == 0
+                and git(["merge-base", "--is-ancestor", sha, upstream], root)[0] == 0
             )
             if in_head and (in_up or upstream is None):
                 continue
