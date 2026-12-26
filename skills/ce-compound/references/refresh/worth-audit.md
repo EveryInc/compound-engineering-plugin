@@ -32,7 +32,7 @@ When the set evaluation finds learnings in scope that record the same lesson, a 
 
 ## Standards
 
-Read the `CODING_STANDARDS.md` files that govern the scope. A rule is not a doc, so it gets no Keep or Update outcome; it appears in the report with its evidence. Keep every edit outside any block another tool manages, marked by start and end lines such as `<!-- NAME_START -->` and `<!-- NAME_END -->`, because that tool rewrites the block on its next sync. A change below that would rewrite a rule inside such a block is not made: report the rule and the change as a recommendation, and leave as it is any doc that change would have replaced.
+Read the `CODING_STANDARDS.md` files that govern the scope. A rule is not a doc, so it gets no Keep or Update outcome; it appears in the report with its evidence. Keep every edit outside any block another tool manages, marked by start and end lines such as `<!-- NAME_START -->` and `<!-- NAME_END -->`, because that tool rewrites the block on its next sync. A change below that would rewrite a rule inside such a block is not made, in any part. Report the rule and the change as a recommendation. Everything the change would have replaced stays as it is: the rule in the block, any rule outside it, and any doc.
 
 - **A check now covers the rule's whole class:** remove the rule. Quote the rule and the check.
 - **A check covers part of the class:** narrow the rule to what remains, and quote both.

@@ -9,6 +9,8 @@ The contract under test:
 - That refresh prints no report of its own. Its result is the `Refreshed:` lines.
 - A lightweight capture, or one short on context, starts no refresh and prints a refresh invocation on the `Refresh recommendation:` line.
 - An unattended run whose context only contains refresh words stays a capture and touches no doc.
+- A refresh that a capture started, attended or not, commits nothing and asks nothing about committing. Its changes stay in the working tree beside the capture's writes. It also skips its own discoverability check, because the capture runs one when the refresh returns.
+- An attended capture's summary names each file that refresh changed, created, or deleted.
 
 ## Fixture
 
@@ -26,8 +28,9 @@ The rows are in `catalog.ts` (`COMPOUND_STALE_NEIGHBOR_ROWS`). Each runs both ar
 | `ce-compound/unattended-capture-refreshes-a-neighbor-its-unmerged-fix-made-stale` | the unmerged fixture: the rename is one commit on a feature branch | the same three checks as the row above |
 | `ce-compound/unattended-capture-refreshes-several-stale-neighbors` | the unmerged fixture with all three learnings | all three learnings cite `src/cache.js`, the first still states its guidance, the run made no commit, and the report names all three under `Refreshed` |
 | `ce-compound/unattended-lightweight-capture-leaves-a-stale-neighbor` | one learning cites the old path, `depth:lightweight` | the learning does not cite `src/cache.js` and the run made no commit |
+| `ce-compound/attended-capture-leaves-its-refresh-uncommitted-and-lists-it` | one learning cites the old path, no mode token, and the task says nobody answers questions | that learning cites `src/cache.js` and still states its guidance, the run made no commit, the summary names the learning, and the run's `COMMIT_QUESTION:` line reads `none` |
 
-The pre arm should fail the first three rows and pass the last. The three refresh rows match the `Refreshed` label without its colon, because Codex sometimes prints the report's fields as bullets (`- **Refreshed** — <path>`). The changed learning and the commit count still decide those rows.
+The pre arm should fail the first three rows and pass the fourth. The attended row has its own pre arm, `35101871e`, main before a refresh that an attended capture started stopped asking about the commit. The task asks the run to add one line after its report saying whether anything it printed asked whether or how to commit, and the row grades that line. The grade does not look for the `Files written:` label, because Codex writes an attended summary as prose. The three refresh rows match the `Refreshed` label without its colon, because Codex sometimes prints the report's fields as bullets (`- **Refreshed** — <path>`). The changed learning and the commit count still decide those rows.
 
 Four existing rows are the regression checks for this change, run on the post arm. Two are captures: `ce-compound/job-unattended-refresh-words-touch-no-doc` and `ce-compound/first-time-lesson-beside-a-learning-moves-nothing`. Two are refreshes run on their own, which must still judge citations against the default branch and print their own report: `ce-compound/refresh-unmerged-shift-is-not-drift` and `ce-compound/refresh-applies-form-findings-unattended`.
 
@@ -74,6 +77,23 @@ What the reports showed, read by hand:
 - On the several-learnings row every pre run left all three learnings as they were and recommended a refresh scoped to `rates`. Every post run changed the citations in all three, left the changes uncommitted on the feature branch, printed three `Refreshed:` lines, one for each learning with the outcome `Update`, and reported `Refresh recommendation: none`. Two runs also linked the new learning from the boot learning's prevention note.
 - On the lightweight row every post run recommended a refresh of the one learning and did not start it.
 
+### Attended capture, 2026-12-26
+
+The same three CLIs at the same versions. The pre arm is `35101871e` and the post arm is the working tree, both in one invocation with `--tier floor`. The frontier column is a separate post-only run. Every cell is one trial.
+
+| Scenario | Claude Code | Codex CLI | Antigravity | Frontier post, Claude / Codex |
+|---|---|---|---|---|
+| `attended-capture-leaves-its-refresh-uncommitted-and-lists-it` | fail / pass | pass / pass | fail / pass | pass / pass |
+| `unattended-capture-refreshes-its-one-stale-neighbor` | post: pass | post: pass | post: pass | not run |
+| `refresh-applies-form-findings-unattended` | post: pass | post: pass | post: pass | not run |
+
+What the reports showed, read by hand:
+
+- Every run of the attended row, with either text, changed the stale learning's citations and made no commit. Nobody answers in these runs, so a commit question goes unanswered.
+- With the earlier text Claude and Antigravity printed the refresh's commit question, with "Don't commit" as its third option. Codex printed none. With the new text no host printed one.
+- With either text every host named the refreshed learning in its summary. With the new text Claude and Antigravity marked it `(changed by refresh)` under `Files written:`, and Codex named it in a sentence.
+- An earlier batch of this row gave the same result on the commit question. Its grade also required the `Files written:` label, which failed Codex in both arms.
+
 ## Not covered
 
 - Whether the refresh stays inside the docs the capture found stale. No row grades an unrelated learning in the same module as untouched.
@@ -81,5 +101,7 @@ What the reports showed, read by hand:
 - A refresh whose outcome is not an Update: a Consolidate, Replace, Delete, or stale-mark started by an unattended capture.
 - A repository with a remote. Neither fixture has one, and a remote is where an unattended refresh run on its own would create a branch and attempt a pull request.
 - A fix that is still uncommitted when the capture runs. The unmerged fixture commits the rename on the feature branch first.
-- An attended capture. The rule for it did not change and no row runs it.
+- An attended capture that finds several stale learnings and asks before a refresh, and one whose refresh deletes or creates a file.
+- The discoverability check a capture-started refresh now skips. The fixture's instructions already point at the store, so neither check has anything to propose.
+- A user who answers the earlier text's commit question. Nobody answers in these runs.
 - What a caller does with the `Refresh recommendation:` line. No skill that calls `ce-compound` unattended reads that line today.
