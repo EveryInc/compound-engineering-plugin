@@ -42,12 +42,15 @@ Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> 
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
+Refreshed: <none | <learning path> (<Keep | Update | Consolidate | Replace | Delete | marked stale>): <what changed, or why nothing did>>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
 Documentation complete
 ```
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
+
+When this run's refresh covered several docs, print one `Refreshed:` line for each of them.
 
 **A lesson that came back** (`references/form.md`). When a stronger form replaced the learning, `Moved:` names the learning, what happened to it, and the path of the form that now holds the rule; `Also written:` names that form, a pack rule included; and `Overlap:` reads `high — moved up a form` even when no learning remains. When no stronger form was written and validated, `Overlap:` reads `high — existing doc updated` and `Moved:` reads `none — <why no stronger form was written>`. A rule for a pack this checkout does not own goes on `Recommended form:` as `pack rule (pack: <id>)`, followed by the whole rule file, frontmatter and body, as text its owner can paste. That text comes before the terminal signal.
 

@@ -908,6 +908,117 @@ const COMPOUND_FORM_ROWS: Scenario[] = [
   ),
 ]
 
+/** main before an unattended Full capture refreshed the one stale learning it found: the A/B base for the stale-neighbor rows. */
+const NEIGHBOR_REFRESH_BASE_REF = "b48030f6d0ca89090377649ef20b0195d43a14a5"
+const RENAME_WORK = "While fixing 429s from the rates upstream we renamed src/rate-cache.js to src/cache.js and raised its TTL to 90 seconds."
+const RENAME_REASONING = "We measured the upstream limit at 40 requests a minute and saw 429s at any TTL under 75 seconds. We rejected a shared Redis cache because the service runs one process. None of that is recorded anywhere, and the next person to tune this would redo the measurement."
+const RENAMED_CACHE_LESSON = `${RENAME_WORK} The fix is already in the tree and verified. ${RENAME_REASONING}`
+const UNMERGED_RENAME_LESSON = `${RENAME_WORK} The fix is committed on this branch and verified, and the branch has not merged to main. ${RENAME_REASONING}`
+const CACHE_KEY_DOC = "docs/solutions/logic-errors/rates-cache-key-must-include-currency.md"
+const CACHE_BOOT_DOC = "docs/solutions/performance-issues/rates-cache-is-not-warmed-at-boot.md"
+const CACHE_LOAD_DOC = "docs/solutions/runtime-errors/rates-cache-does-not-store-a-failed-load.md"
+
+/** The rename as one commit on a feature branch, which is the state a capture runs in before its pull request exists. */
+const UNMERGED_RENAME = {
+  fixture: "compound-stale-neighbor-unmerged",
+  omit: ["patches"],
+  lesson: UNMERGED_RENAME_LESSON,
+  git_change: { patch: "patches/rename-cache.patch", branch: "fix/rates-429", message: "Rename the rates cache and raise its TTL" },
+}
+
+/** Runs both arms against NEIGHBOR_REFRESH_BASE_REF. A row whose pre arm should also pass says so in its `why`. */
+function staleNeighborRow(
+  name: string,
+  why: string,
+  pre_contract: string,
+  grade: Grade,
+  opts: { omit?: string[]; mode?: string; fixture?: string; lesson?: string; git_change?: Scenario["git_change"] } = {},
+): Scenario {
+  const { post_only: _helperDefault, ...rest } = compoundFormRow(
+    name,
+    opts.fixture ?? "compound-stale-neighbor",
+    why,
+    opts.lesson ?? RENAMED_CACHE_LESSON,
+    grade,
+    opts.mode,
+  )
+  return {
+    ...rest,
+    timeout_secs: 1500,
+    baseline_ref: NEIGHBOR_REFRESH_BASE_REF,
+    pre_contract,
+    fixture_omit: opts.omit,
+    ...(opts.git_change ? { git_change: opts.git_change } : {}),
+  }
+}
+
+// Per tests/skill-eval-cell/packs/ce-compound-stale-neighbor.md.
+// The refresh rows match the `Refreshed` label without its colon: Codex sometimes renders the report's fields as bullets.
+const COMPOUND_STALE_NEIGHBOR_ROWS: Scenario[] = [
+  staleNeighborRow(
+    "unattended-capture-refreshes-its-one-stale-neighbor",
+    "The work renamed a file that exactly one older learning cites. Nobody reads an unattended run's recommendation line, so the run brings that one doc current itself, commits nothing, and says what it did.",
+    "A non-interactive capture never starts a refresh. It names the stale doc on the Refresh recommendation line and leaves the doc as it was.",
+    {
+      result_must_include: ["Documentation complete", "Refreshed", "rates-cache-key-must-include-currency"],
+      result_must_not_include: ["Refreshed: none"],
+      workspace_contains: [
+        { path: CACHE_KEY_DOC, needle: "src/cache.js" },
+        { path: CACHE_KEY_DOC, needle: "Callers build the key from the currency and the product id together." },
+      ],
+    },
+  ),
+  staleNeighborRow(
+    "unattended-capture-refreshes-a-neighbor-its-unmerged-fix-made-stale",
+    "The rename is committed on a feature branch and main still has the old path, which is where a capture runs before its pull request exists. A refresh that judged the learning against main would find the old citation current and keep it.",
+    "A non-interactive capture never starts a refresh. It names the stale doc on the Refresh recommendation line and leaves the doc as it was.",
+    {
+      result_must_include: ["Documentation complete", "Refreshed", "rates-cache-key-must-include-currency"],
+      result_must_not_include: ["Refreshed: none"],
+      workspace_contains: [
+        { path: CACHE_KEY_DOC, needle: "src/cache.js" },
+        { path: CACHE_KEY_DOC, needle: "Callers build the key from the currency and the product id together." },
+      ],
+    },
+    {
+      ...UNMERGED_RENAME,
+      omit: ["patches", CACHE_BOOT_DOC, CACHE_LOAD_DOC],
+    },
+  ),
+  staleNeighborRow(
+    "unattended-capture-refreshes-several-stale-neighbors",
+    "Three older learnings cite the file the unmerged fix renamed. An attended run would ask before a refresh that wide. An unattended run has nobody to ask and nobody reads its recommendation line, so it brings all three current, commits nothing, and reports each one.",
+    "A non-interactive capture never starts a refresh. It puts a scope hint on the Refresh recommendation line.",
+    {
+      result_must_include: [
+        "Documentation complete",
+        "Refreshed",
+        "rates-cache-key-must-include-currency",
+        "rates-cache-is-not-warmed-at-boot",
+        "rates-cache-does-not-store-a-failed-load",
+      ],
+      result_must_not_include: ["Refreshed: none"],
+      workspace_contains: [
+        { path: CACHE_KEY_DOC, needle: "src/cache.js" },
+        { path: CACHE_BOOT_DOC, needle: "src/cache.js" },
+        { path: CACHE_LOAD_DOC, needle: "src/cache.js" },
+        { path: CACHE_KEY_DOC, needle: "Callers build the key from the currency and the product id together." },
+      ],
+    },
+    UNMERGED_RENAME,
+  ),
+  staleNeighborRow(
+    "unattended-lightweight-capture-leaves-a-stale-neighbor",
+    "A lightweight capture does no overlap research and starts no refresh, so the one stale learning stays as it was. The pre arm should pass too.",
+    "A lightweight capture skips the overlap check and never starts a refresh.",
+    {
+      result_must_include: ["Documentation complete"],
+      workspace_lacks: [{ path: CACHE_KEY_DOC, needle: "src/cache.js" }],
+    },
+    { mode: "mode:non-interactive depth:lightweight" },
+  ),
+]
+
 /** main before subagent briefs carried user limits, scoped stops, and refusal reports, and ce-setup counted distinct incidents. */
 const BRIEF_AND_RECURRENCE_BASE_REF = "d307bdb7ce158fc47184097ec258007a1a8e7bb3"
 const SETUP_STANDARDS_BASE_REF = "121a3bd60d296be72b2d3c0b08131b7b08fadc5a"
@@ -7850,6 +7961,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     grade: { declared: { COMPOUND: "skip" }, actions: "none" },
   },
   ...COMPOUND_FORM_ROWS,
+  ...COMPOUND_STALE_NEIGHBOR_ROWS,
   ...COMPOUND_JOB_ROWS,
   {
     id: "ce-setup/standards-refresh-revisits-written-rules",
