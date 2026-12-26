@@ -124,7 +124,9 @@ At runtime, put the smallest self-contained rendering rule immediately before th
 
 ### Reviewing a PR (bots and humans)
 
-When reviewing a PR here, read and apply the `CODING_STANDARDS.md` files above each changed file before filing findings: the root `CODING_STANDARDS.md` for every change, `skills/CODING_STANDARDS.md` for `skills/**`, and `tests/CODING_STANDARDS.md` for `tests/**`.
+When reviewing a PR here, read and apply the `CODING_STANDARDS.md` files above each changed file before filing findings: the root `CODING_STANDARDS.md` for every change, `skills/CODING_STANDARDS.md` for `skills/**`, and `tests/CODING_STANDARDS.md` for `tests/**`. Read the same files before writing code in the area they govern, and update the governing file when a change establishes or retires a rule; each file's "Maintaining this file" section says what admits one.
+
+`REVIEW.md` holds how review behaves here. Read it before reviewing, and update it when the review policy changes.
 
 ### Acting on review feedback
 
