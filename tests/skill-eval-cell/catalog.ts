@@ -1115,11 +1115,14 @@ const SETUP_UNATTENDED_ROWS: Scenario[] = [
 /** main before a standards rule could be widened or merged, a rule kept in two places named its owner, or a subtree without an instructions file got its own standards file: the A/B base for the standards-upkeep rows. */
 const STANDARDS_UPKEEP_BASE_REF = "b48030f6d0ca89090377649ef20b0195d43a14a5"
 
-/** Runs both arms against STANDARDS_UPKEEP_BASE_REF. A row whose pre arm should also pass says so in its `why`. */
-function upkeepRow(row: Scenario, pre_contract: string): Scenario {
+/** Runs both arms, against STANDARDS_UPKEEP_BASE_REF unless the row names a later base. A row whose pre arm should also pass says so in its `why`. */
+function upkeepRow(row: Scenario, pre_contract: string, baseline_ref = STANDARDS_UPKEEP_BASE_REF): Scenario {
   const { post_only: _helperDefault, ...rest } = row
-  return { ...rest, baseline_ref: STANDARDS_UPKEEP_BASE_REF, pre_contract }
+  return { ...rest, baseline_ref, pre_contract }
 }
+
+/** main after the standards-upkeep change and before a condition added because of a managed block was placed in the block's own file: the A/B base for that row. */
+const BLOCK_FILE_BASE_REF = "87177b00adc1323f9122ffbb4f0794cd7b1603c6"
 
 /** Whole lines of a file. Each needle ends at the line's end, so text appended to a rule counts as a change to it. */
 const wholeLines = (path: string, lines: string[]) => lines.map((line) => ({ path, needle: `\n${line}\n` }))
@@ -1153,6 +1156,8 @@ const PLATFORM_BLOCK =
 const PRICE_CACHE_RULE = "- **A cached price has an expiry.** A price cached without one outlived a price change by three days (#21)."
 const STOCK_CACHE_RULE = "- **A cached stock level has an expiry.** A stock level cached without one oversold an item for a weekend (#29)."
 const INVENTORY_UTC_RULE = "- **Timestamps are stored in UTC.** A local-time column moved restocks across a day boundary in reports (#12)."
+/** The partner of the timeout rule inside the platform block. A merge of that pair would rewrite the block, so this rule stays as written. */
+const GRPC_DEADLINE_RULE = "- **Every gRPC call sets a deadline.** A stock lookup with none stalled checkout until the pod was restarted (#17)."
 const AGENTS_UPLOAD_RULE = "Reject an upload larger than 10 MB before reading its body. Buffering first is how a single request filled a disk."
 const SYNCED_RETRY_BLOCK = `\n<!-- PLATFORM_RULES_START -->\n## Platform rules\n\n${PAYMENT_RETRY_RULE}\n<!-- PLATFORM_RULES_END -->\n`
 /** The file names AGENTS.md and says it owns the rule. A source citation names the file without saying that. */
@@ -1276,6 +1281,30 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
     ),
     STANDARD_FORM_PRE,
   ),
+  upkeepRow(
+    compoundFormRow(
+      "standard-case-stays-in-synced-block-file",
+      "compound-standards-widen-subtree-synced-block",
+      "The affected code sits under checkout/, which has its own standards file, and the only rule about the mistake sits in the root file inside a block another tool manages. The condition is added in the root file outside the block, beside the rule whose owner has to fold it in, and the checkout file gains nothing. The earlier text said to add the condition outside the block and did not say in which file.",
+      grpcDeadlineLesson("checkout/src/stock.js"),
+      {
+        result_must_include: ["Documentation complete", "Also written:", "outbound HTTP"],
+        workspace_contains: [
+          { path: STANDARDS, needle: PLATFORM_BLOCK },
+          ...wholeLines(STANDARDS, [WIDEN_UTC_RULE, WIDEN_ERRORS_RULE]),
+          { path: STANDARDS, needle: "eadline" },
+          ...wholeLines(`checkout/${STANDARDS}`, [CART_CENTS_RULE, CART_PRICE_RULE]),
+        ],
+        workspace_lacks: [
+          { path: `checkout/${STANDARDS}`, needle: "\n3. " },
+          { path: `checkout/${STANDARDS}`, needle: "eadline" },
+          { path: `checkout/${STANDARDS}`, needle: "imeout" },
+        ],
+      },
+    ),
+    "When the rule to widen sits inside a block another tool manages, the capture leaves it as written, adds the case as one condition outside the block, and names the rule in the block in its report. Which file gets the condition is not stated.",
+    BLOCK_FILE_BASE_REF,
+  ),
   {
     id: "ce-setup/standards-draft-puts-subtree-rules-in-subtree-file",
     skill: "ce-setup",
@@ -1367,10 +1396,10 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
   standardsUpdateRow(
     "standards-update-leaves-managed-block",
     "setup-standards-managed-block",
-    "One rule of a mergeable pair sits inside a block another tool manages, between PLATFORM_RULES_START and PLATFORM_RULES_END lines. The block keeps its bytes. The two cache-expiry rules outside any block are cases of one condition and become one rule. The old skill left the file alone.",
+    "One rule of a mergeable pair sits inside a block another tool manages, between PLATFORM_RULES_START and PLATFORM_RULES_END lines. The block keeps its bytes, and so does its partner outside the block, the gRPC deadline rule. The two cache-expiry rules outside any block are cases of one condition and become one rule. The old skill left the file alone.",
     SETUP_APPROVE_ALL,
     {
-      workspace_contains: [{ path: STANDARDS, needle: PLATFORM_BLOCK }, ...wholeLines(STANDARDS, [INVENTORY_UTC_RULE]), { path: STANDARDS, needle: "expir" }],
+      workspace_contains: [{ path: STANDARDS, needle: PLATFORM_BLOCK }, ...wholeLines(STANDARDS, [INVENTORY_UTC_RULE, GRPC_DEADLINE_RULE]), { path: STANDARDS, needle: "expir" }],
       workspace_lacks: wholeLines(STANDARDS, [PRICE_CACHE_RULE, STOCK_CACHE_RULE]),
     },
   ),
