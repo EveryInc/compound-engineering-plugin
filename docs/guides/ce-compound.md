@@ -146,6 +146,8 @@ Every run also checks whether the project's instruction file (`AGENTS.md` or `CL
 
 Before the doc compounds, the skill checks its claims against the tree. A deterministic script checks cited repo paths and their line numbers, commit SHAs, relative links, and dangling scaffold (flags are adjudicated, not auto-failed). Then a read-only validator subagent (Full mode, including non-interactive Full) verifies code-behavior claims by quoting the defining source line, and merge-state claims against remote truth. Lightweight keeps the deterministic check and skips the validator subagent.
 
+If your docs live in a Git submodule, the script looks for repo-relative paths and commits in the submodule first, then in its immediate superproject. Relative Markdown links still resolve from the document's directory.
+
 ### Session history, refresh, and the capture checkpoint
 
 Full mode always runs a cheap two-stage session-history probe. A discovery-and-metadata pass runs in parallel with the research subagents. It lists Claude sessions from `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR/projects` when that env var is set) and keeps the ones whose recorded `cwd` is the repo root, a parent of it, or a path inside it, so sessions started from a parent directory count. Codex sessions come from `~/.codex/sessions/` (or `CODEX_HOME/sessions` when set) plus `~/.agents/sessions/`. It escalates to extraction and synthesis only when a candidate session clears a relevance bar: current-branch match or at least two topic-keyword hits. On a hit, findings fold into "What Didn't Work" (bug track) or "Context" (knowledge track). Lightweight skips all of this.
