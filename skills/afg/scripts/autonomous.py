@@ -2093,9 +2093,17 @@ def owner_question(rows, item):
 
 def parked(rows):
     out, taken = {}, {}
+    own_prs = {f"pr:{r['pr']}" for r in rows if r["event"] == "adopt" and r.get("pr")}
+
+    def external_question(item):
+        # Neither a deferral nor a local replacement answers the question about its source PR.
+        return (item in out and item.startswith("pr:") and item not in own_prs
+                and out[item].get("needs") != "later")
+
     for n, r in enumerate(rows):
         if r["event"] == "park":
-            out[r["item"]] = r
+            if r.get("needs") != "later" or not external_question(r["item"]):
+                out[r["item"]] = r
         elif r["event"] == "answer":
             out.pop(r["item"], None)
             taken.pop(r["item"], None)
@@ -2112,6 +2120,8 @@ def parked(rows):
         elif r["event"] == "adopt":
             # Work on it exists now; a job that only started may end with nothing.
             origin = (job_of(rows, r["job"]) or {}).get("origin")
+            if r.get("sha") and external_question(origin):
+                continue
             if not (origin or "").startswith("idea:") or not was_owners(rows, origin):
                 p = out.pop(origin, None)
                 if p and origin.startswith("idea:"):
@@ -3494,7 +3504,7 @@ def cmd_digest(a, repo):
                            "flags": [f for f in seen["flags"] if parse_iso(f["at"]) > cutoff]},
                  "prepared": upstream.waiting(sys.modules[__name__], repo, ledger(repo)) if repo.upstream and "problem" not in repo.upstream else [],
                  "parked": [brief(r, "at", "item", "needs", "why", "recommend")
-                            for r in sorted(parked(rows).values(), key=lambda r: r["at"])]})
+                            for r in sorted(current_parks().values(), key=lambda r: r["at"]) if parse_iso(r["at"]) > cutoff]})
 
 
 # --- the trail: what a run chose, what the script could check, what a reader flagged ---
