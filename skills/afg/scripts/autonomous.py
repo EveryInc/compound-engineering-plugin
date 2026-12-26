@@ -2658,6 +2658,27 @@ def kill_group(proc):
     proc.wait()
 
 
+def prepare_check_retry(tree, head, env, deadline, out):
+    """Earlier checks may install dependencies, so retry the full sequence from a clean tree."""
+    calm = min(deadline, time.monotonic() + 600)
+    while time.monotonic() < calm and not machine_calm():
+        time.sleep(min(5, max(0, calm - time.monotonic())))
+    for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        try:
+            result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
+                                    env=env, capture_output=True, text=True, timeout=remaining)
+        except subprocess.TimeoutExpired:
+            out.write(b"Could not prepare check retry: deadline exceeded.\n")
+            return False
+        if result.returncode:
+            out.write(f"Could not prepare check retry: {result.stderr.strip()}\n".encode())
+            return False
+    return True
+
+
 def cmd_test(a, repo):
     policy = load_policy(repo)
     if not policy["active"]:
@@ -2703,48 +2724,44 @@ def cmd_test(a, repo):
                 raise Failure(f"worktree: {add.stderr.strip()}")
             print(f"log: {log}", file=sys.stderr, flush=True)
             with open(log, "wb") as out:
-                deadline = now() + timedelta(seconds=a.timeout)
+                deadline = time.monotonic() + a.timeout
                 first = []
                 for attempt in (1, 2):
-                    if attempt == 2:
-                        calm = min(deadline, now() + timedelta(seconds=600))
-                        while not machine_calm() and now() < calm:
-                            time.sleep(5)
-                        if now() >= deadline:
-                            break
-                        # Earlier checks may install dependencies used by later ones.
-                        # Recreate the entire ordered sequence after cleaning the tree.
-                        for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-                            result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
-                                                    env=env, capture_output=True, text=True)
-                            if result.returncode:
-                                out.write(f"Could not prepare check retry: {result.stderr.strip()}\n".encode())
-                                break
-                        if result.returncode:
-                            # Keep the failed first pass as the latest receipt for this head.
-                            break
-                    ran = []
-                    code, failed_at = 0, None
-                    for command in commands:
+                    if attempt == 2 and not prepare_check_retry(tree, head, env, deadline, out):
+                        break
+                    for index, command in enumerate(commands):
                         start = out.tell()
+                        if time.monotonic() >= deadline:
+                            out.write(f"\nDeadline exceeded before running: {command}  (attempt {attempt})\n".encode())
+                            if not ran or code == 0:
+                                code, failed_at = "timeout", (start, out.tell())
+                            break
+                        # Keep the first failure until the retry actually starts.
+                        if index == 0:
+                            ran, code, failed_at = [], 0, None
                         out.write(f"\n$ {command}  (attempt {attempt})\n".encode())
                         out.flush()
                         proc = subprocess.Popen(command, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=out,
                                                 stderr=subprocess.STDOUT, start_new_session=True)
                         try:
-                            one = proc.wait(timeout=max(1, (deadline - now()).total_seconds()))
+                            one = proc.wait(timeout=max(0, deadline - time.monotonic()))
                         except subprocess.TimeoutExpired:
                             one = "timeout"
                         kill_group(proc)
+                        proc = None
                         if one == 0 and not still_at(tree, head):
                             one = "changed-the-tree"
                         ran.append({"run": command, "exit": one, "attempts": attempt, "load": load_now()})
                         out.seek(0, os.SEEK_END)
+                        if one == "timeout":
+                            out.write(f"\nTimed out after {a.timeout}s deadline.\n".encode())
                         if one != 0 and code == 0:
                             code, failed_at = one, (start, out.tell())
+                        if one == "timeout":
+                            break
                     if attempt == 1:
                         first = ran
-                    if code == 0 or any(r["exit"] in ("timeout", "changed-the-tree") for r in ran):
+                    if code == 0 or time.monotonic() >= deadline or any(r["exit"] in ("timeout", "changed-the-tree") for r in ran):
                         break
                 flaky = [r["run"] for original, r in zip(first, ran) if original["exit"] != 0 and r["exit"] == 0]
             tail = ""
