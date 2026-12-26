@@ -335,7 +335,7 @@ describe("landing", () => {
     expect(w.gate()).toMatchObject({ reasons: ["contract-human"], promised: { kind: "speed", days: 3, by: ME, late: "deputy" } })
     expect(w.land(7, head).json.reasons).toEqual(["contract-human"])
     expect(w.writes()).toEqual([])
-    const park = () => w.run(["park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--why", "a person looks", "--recommend", "merge", "--needs", "authority", "--tried", "x"])
+    const park = (...args: string[]) => w.run(["park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--why", "a person looks", "--recommend", "merge", "--needs", "authority", "--tried", "x", ...args])
     expect(park().json.parked).toBe("pr:7")
     const due = () => w.run(["page", "--pr", "7"]).json.due
     const first = due()
@@ -343,6 +343,10 @@ describe("landing", () => {
     // Parking it again does not move what was promised.
     park()
     expect(due()).toBe(first)
+    // The board reads the latest park, even when an instruction also requires a person.
+    expect(park("--instruction", "A maintainer reviews every speed change.").json.parked).toBe("pr:7")
+    const ledger = readFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), "utf8")
+    expect(JSON.parse(ledger.trim().split("\n").pop()!)).toMatchObject({ due: first, promised: { late: "deputy" } })
   })
 
   test("the contract only tightens: it raises no level", () => {
