@@ -798,3 +798,21 @@ describe("retro-state ledger", () => {
     expect(existsSync(path.join(main, ".context"))).toBe(false)
   })
 })
+
+
+test("metadata batches stay under the Windows command-line limit", () => {
+  const probe = [
+    "import importlib.util",
+    `spec = importlib.util.spec_from_file_location("rs", ${JSON.stringify(SCRIPT)})`,
+    "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+    "paths = [f'C:\\\\Users\\\\example user\\\\AppData\\\\Roaming\\\\compound-engineering\\\\sessions\\\\2026-12-20\\\\session-{i:04d}.jsonl' for i in range(400)]",
+    "command = ['-I', 'extract-metadata.py', '--no-ancestor', '--cwd', 'C:\\\\Users\\\\example user\\\\repo']",
+    "batches = list(m.metadata_batches(paths, command))",
+    "assert [p for b in batches for p in b] == paths",
+    "assert all(len(b) <= m.METADATA_CHUNK for b in batches)",
+    "assert all(len(m.sys.executable) + 1 + sum(len(a) + 1 for a in command) + 256 + sum(len(p) + 3 for p in b) <= m.METADATA_ARG_BUDGET for b in batches)",
+    "assert len(batches) > 1",
+  ].join("\n")
+  const r = spawnSync("python3", ["-c", probe], { encoding: "utf8" })
+  expect(r.status, r.stderr).toBe(0)
+})
