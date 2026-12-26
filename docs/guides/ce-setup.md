@@ -84,7 +84,7 @@ Rules that apply only to one part of the repository go in a `CODING_STANDARDS.md
 - a line above a rule that an agent-instructions file or an AI reviewer's file also holds, naming that file as the rule's owner. The rule's text stays as written. Once a rule has that line, later runs compare the two copies. When they have come to decide a case differently, setup quotes both and proposes bringing them together, following whichever side changed later.
 - the maintaining section, when nothing in the file already says what admits a rule and that a new case widens an existing rule. The same statement under any heading counts, so a file never ends up with two.
 
-Every edit is made in place, in the file's own style. Nothing inside a block another tool manages is changed. A merge that would reach into one is reported and left out whole, so the rules outside the block stay as written too. You do not need to run anything for the other half of the benefit: every [`ce-compound`](./ce-compound.md) capture already widens a rule your file has instead of adding one beside it, and it leaves such a block alone as well.
+Every edit is made in place, in the file's own style. Nothing inside a block another tool manages is changed. A merge that would reach into one is reported and left out whole, so the rules outside the block stay as written too. A plain `/ce-setup` run does not mention such a merge, because a `standards` run would not make it. You do not need to run anything for the other half of the benefit: every [`ce-compound`](./ce-compound.md) capture already widens a rule your file has instead of adding one beside it, and it leaves such a block alone as well.
 
 ### Keeping them current
 
