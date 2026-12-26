@@ -481,6 +481,39 @@ describe("config-refresh of a list that moved to compound.yaml", () => {
     expect(readLayer(root, "tracked")).toBe(original)
   })
 
+  test.each(["pack", "ref", "path", "id"])(
+    "apply refuses the recorded removal while uses: has the source with another %s",
+    (field) => {
+      const original = `packs:\n  - source: rules\n    ${field}: kept\n  - source: rules\n    ${field}: lost\n`
+      const root = makeRepo({ tracked: original })
+      writeFileSync(path.join(root, "compound.yaml"), `uses:\n  - source: rules\n    ${field}: kept\n`)
+      const applied = applyDraft(root, "tracked", draft(root, "tracked", removal))
+      expect(applied.status).toBe(1)
+      expect(applied.json.verify).toContain(`\`packs\` still lists rules (${field}: lost),`)
+      expect(readLayer(root, "tracked")).toBe(original)
+    },
+  )
+
+  test.each([
+    ["an entry differs only inside a quoted value", `- {source: rules, path: "a,b"}`, `- {source: rules, path: "a,c"}`, "still lists rules (path: a,b),"],
+    ["a line under the list is not an entry", "- source: rules\n    kept as a note", "- source: rules", "`kept as a note` is not one this reads"],
+  ])("apply refuses the recorded removal while %s", (_name, old, moved, why) => {
+    const original = `packs:\n  ${old}\n`
+    const root = makeRepo({ tracked: original })
+    writeFileSync(path.join(root, "compound.yaml"), `uses:\n  ${moved}\n`)
+    const applied = applyDraft(root, "tracked", draft(root, "tracked", removal))
+    expect(applied.status).toBe(1)
+    expect(applied.json.verify).toContain(why)
+    expect(readLayer(root, "tracked")).toBe(original)
+  })
+
+  test("apply matches an entry whose pack list is written another way", () => {
+    const root = makeRepo({ tracked: "packs:\n  - source: rules\n    pack:\n      - security\n      - privacy\n" })
+    writeFileSync(path.join(root, "compound.yaml"), "uses:\n- {source: 'rules', pack: [privacy, security]}\n")
+    expect(applyDraft(root, "tracked", draft(root, "tracked", removal)).json.applied).toBe(true)
+    expect(readLayer(root, "tracked")).not.toContain("packs:")
+  })
+
   test("apply removes the list once every entry is under uses: in compound.yaml", () => {
     const root = makeRepo({ tracked: `plan_model: fable\n${packs}` })
     writeFileSync(
