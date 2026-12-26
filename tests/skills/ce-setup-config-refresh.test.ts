@@ -496,6 +496,7 @@ describe("config-refresh of a list that moved to compound.yaml", () => {
 
   test.each([
     ["an entry differs only inside a quoted value", `- {source: rules, path: "a,b"}`, `- {source: rules, path: "a,c"}`, "still lists rules (path: a,b),"],
+    ["uses: writes a value as a list of one", "- source: rules", "- source: [rules]", "`packs` still lists rules,"],
     ["a line under the list is not an entry", "- source: rules\n    kept as a note", "- source: rules", "`kept as a note` is not one this reads"],
   ])("apply refuses the recorded removal while %s", (_name, old, moved, why) => {
     const original = `packs:\n  ${old}\n`

@@ -564,20 +564,22 @@ def _flow_parts(text):
 
 
 def _field(text, held):
-    """(key, values) of one `key: value`, a scalar being one value; None when `text` is not one."""
+    """(key, value) of one `key: value`, a scalar as text and a list as a list; None when `text` is not one."""
     key, colon, value = text.partition(":")
     if not colon or not key.strip() or value[:1].strip():
         return None
     value = value.strip()
     if value.startswith("[") and value.endswith("]"):
         return _unmask(key, held), [_unmask(part, held) for part in value[1:-1].split(",") if part.strip()]
-    return _unmask(key, held), [_unmask(value, held)] if value else []
+    return _unmask(key, held), _unmask(value, held) if value else []
 
 
 def list_entries(lines):
-    """Each list entry of the `key:` block `lines` as {field: sorted values}, block or flow style.
+    """Each list entry of the `key:` block `lines` as {field: value}, block or flow style.
 
-    Refuses a line it cannot read, so an entry is never compared as less than it says.
+    A value keeps the shape it was written in, a scalar or a sorted list, because a reader of the list can
+    accept one and reject the other. Refuses a line it cannot read, so an entry is never compared as less
+    than it says.
     """
     entries, current, open_key, item_indent = [], None, None, None
     for index, line in enumerate(lines):
@@ -610,16 +612,17 @@ def list_entries(lines):
         if not field:
             raise Refused(f"cannot compare list entries: `{line.strip()}` is not one this reads")
         current[field[0]] = field[1]
-        open_key = None if field[1] else field[0]
-    return [{key: sorted(values) for key, values in entry.items()} for entry in entries if entry]
+        open_key = field[0] if field[1] == [] else None
+    return [{key: sorted(value) if isinstance(value, list) else value for key, value in entry.items()}
+            for entry in entries if entry]
 
 
 def entry_label(entry):
     """A list entry as one phrase: its source, then every other field it sets."""
-    def shown(values):
-        return values[0] if len(values) == 1 else f"[{', '.join(values)}]"
-    rest = ", ".join(f"{key}: {shown(values)}" for key, values in sorted(entry.items()) if key != "source")
-    source = shown(entry.get("source", ["an entry with no source"]))
+    def shown(value):
+        return f"[{', '.join(value)}]" if isinstance(value, list) else value
+    rest = ", ".join(f"{key}: {shown(value)}" for key, value in sorted(entry.items()) if key != "source")
+    source = shown(entry.get("source", "an entry with no source"))
     return f"{source} ({rest})" if rest else source
 
 
