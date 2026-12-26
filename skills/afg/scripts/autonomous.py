@@ -11,7 +11,10 @@ Every subcommand prints one JSON object. Exit statuses:
   1  denied (the object carries "reasons")
   2  command-line misuse
   3  the repository, GitHub, or the store could not be read or written
-Anything unreadable denies. --dry-run evaluates and writes nothing.
+Anything unreadable denies.
+Where a subcommand accepts --dry-run (check <subcommand> --help), it previews without
+performing the requested action, but may still update run bookkeeping (for example,
+clean --dry-run renews the lease and records worktrees while removing nothing).
 
 Store: <main checkout>/.context/compound-engineering/afg/, shared by every
 linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -361,5 +361,57 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
   test("requested work needs an origin", () => {
     const w = new World().begin()
     expect(w.run(["job", "--token", w.token, "--motion", "bugs", "--what", "x"]).json.reasons).toEqual(["origin-missing"])
+  })
+})
+
+describe("dry-run CLI help", () => {
+  test("top-level --help does not promise blanket no-write --dry-run and notes subcommand availability and bookkeeping", () => {
+    const r = spawnSync("python3", [SCRIPT, "--help"], { env: { PATH: process.env.PATH }, encoding: "utf8" })
+    expect(r.status).toBe(0)
+    expect(r.stdout).not.toMatch(/writes nothing/i)
+    expect(r.stdout).toMatch(/--dry-run[\s\S]*subcommand[^\n]*--help/i)
+    expect(r.stdout).toMatch(/bookkeeping[\s\S]*clean --dry-run/i)
+  })
+
+  test.each([
+    ["clean", true],
+    ["job", false],
+  ])("%s --help matches whether --dry-run is accepted", (cmd, accepts) => {
+    const r = spawnSync("python3", [SCRIPT, cmd, "--help"], { env: { PATH: process.env.PATH }, encoding: "utf8" })
+    expect(r.status).toBe(0)
+    expect(r.stdout.includes("--dry-run")).toBe(accepts)
+  })
+
+  test("job rejects --dry-run with usage exit 2", () => {
+    const r = spawnSync("python3", [SCRIPT, "job", "--motion", "stack", "--what", "x", "--dry-run"], {
+      env: { PATH: process.env.PATH },
+      encoding: "utf8",
+    })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("unrecognized arguments: --dry-run")
+  })
+
+  test("clean --dry-run removes nothing but renews the lease and records worktrees", () => {
+    const w = new World().begin()
+    const store = path.join(w.repo, ".context/compound-engineering/afg")
+    const stateFile = path.join(store, "state.json")
+    const worktreesFile = path.join(store, "worktrees.txt")
+    const earlier = new Date(Date.now() - 600_000).toISOString().replace(/\.\d+Z/, "Z")
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    writeFileSync(stateFile, JSON.stringify({ ...state, at: earlier }))
+
+    const tree = path.join(w.root, "extra")
+    w.git(w.repo, "worktree", "add", "-q", "-b", "extra", tree, "origin/main")
+    expect(existsSync(worktreesFile)).toBe(false)
+
+    const preview = w.run(["clean", "--token", w.token, "--dry-run"])
+    expect(preview.code).toBe(0)
+    expect(preview.json.removed).toEqual([])
+    expect(existsSync(tree)).toBe(true)
+
+    const after = JSON.parse(readFileSync(stateFile, "utf8"))
+    expect(after.at).not.toBe(earlier)
+    expect(Date.parse(after.at)).toBeGreaterThan(Date.parse(earlier))
+    expect(readFileSync(worktreesFile, "utf8").trim().split("\n")).toContain(tree)
   })
 })
