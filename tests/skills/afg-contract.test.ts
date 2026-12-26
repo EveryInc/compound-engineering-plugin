@@ -629,6 +629,150 @@ describe("what running it taught", () => {
     expect(job(ok, "main-red").json.reasons).toEqual(["main-not-red"])
   })
 
+  const shPath = (root: string, name: string) =>
+    `"${path.join(root, name).replace(/(["$`\\])/g, "\\$1")}"`
+  const savedChecks = (runs: string[]) =>
+    HANDS_OFF.replace("  - { run: true }\n", runs.map((run) => `  - run: '${run}'\n`).join(""))
+  const worldWithChecks = (build: (root: string) => string[]) => {
+    const w = new World().begin()
+    const runs = build(w.root)
+    w.write(".compound-engineering/config.yaml", savedChecks(runs))
+    w.commit("checks", [".compound-engineering/config.yaml"])
+    w.git(w.repo, "push", "-q", "origin", "main")
+    return { w, runs }
+  }
+  const mainChecks = (w: World) => {
+    const file = path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+    return existsSync(file)
+      ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.event === "main-check")
+      : []
+  }
+
+  test("saved check clean retry rebuilds prerequisites for flaky and later checks in one retry", () => {
+    const { w } = worldWithChecks((root) => {
+      const trace = shPath(root, "trace")
+      return [
+        `touch prepared && echo setup >> ${trace}`,
+        `echo flaky >> ${trace}; test -f prepared && (test -f ../flag || { touch ../flag; echo transient; exit 2; })`,
+        `echo after >> ${trace}; test -f prepared`,
+      ]
+    })
+    const res = w.run(["check", "--saved", "--token", w.token])
+    expect(res.code).toBe(0)
+    expect(res.json).toMatchObject({ ok: true, ran: [{ exit: 0, tail: "" }, { exit: 0, tail: "" }, { exit: 0, tail: "" }] })
+    expect(readFileSync(path.join(w.root, "trace"), "utf8").trim().split("\n")).toEqual([
+      "setup", "flaky", "after", "setup", "flaky", "after",
+    ])
+    expect(mainChecks(w)).toEqual([expect.objectContaining({ ok: true, failed: [] })])
+    expect(job(w, "main-red").json.reasons).toEqual(["main-not-red"])
+  })
+
+  test("saved check clean retry preserves genuine failure, keeps later setup, and stops after one retry", () => {
+    const { w, runs } = worldWithChecks((root) => {
+      const trace = shPath(root, "trace")
+      return [
+        `touch prepared && echo setup >> ${trace}`,
+        `echo failing >> ${trace}; if test -f prepared; then echo genuine-error; exit 2; else echo missing-setup; exit 9; fi`,
+        `echo after >> ${trace}; test -f prepared`,
+      ]
+    })
+    const res = w.run(["check", "--saved", "--token", w.token])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({
+      ok: false,
+      ran: [{ exit: 0, tail: "" }, { exit: 2, tail: "genuine-error\n" }, { exit: 0, tail: "" }],
+    })
+    expect(readFileSync(path.join(w.root, "trace"), "utf8").trim().split("\n")).toEqual([
+      "setup", "failing", "after", "setup", "failing", "after",
+    ])
+    expect(mainChecks(w)).toEqual([expect.objectContaining({ ok: false, failed: [runs[1]] })])
+  })
+
+  test("saved check retry cannot turn a setup-dependent failure into a pass", () => {
+    const { w, runs } = worldWithChecks(() => [
+      "touch prepared",
+      "test ! -f prepared",
+    ])
+    const res = w.run(["check", "--saved", "--token", w.token])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({ ok: false, ran: [{ exit: 0, tail: "" }, { exit: 1, tail: "" }] })
+    expect(mainChecks(w)).toEqual([expect.objectContaining({ ok: false, failed: [runs[1]] })])
+    expect(job(w, "main-red").json.job).toBeString()
+  })
+
+  test("saved check clean retry retains a prerequisite failure if replay fails", () => {
+    const { w, runs } = worldWithChecks((root) => {
+      const once = shPath(root, "prereq-once")
+      return [
+        `test -f ${once} && { echo prereq-failed; exit 4; }; touch ${once} prepared`,
+        "test ! -f prepared",
+      ]
+    })
+    const res = w.run(["check", "--saved", "--token", w.token])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({
+      ok: false,
+      ran: [{ exit: 4, tail: "prereq-failed\n" }, { exit: 0, tail: "" }],
+    })
+    expect(mainChecks(w)).toEqual([expect.objectContaining({ ok: false, failed: [runs[0]] })])
+  })
+
+  test("saved check fails closed without a dirty retry or main-red authorization when retry preparation fails", () => {
+    const { w } = worldWithChecks((root) => {
+      const runs = shPath(root, "runs")
+      return [
+        `test -f dirty && exit 0; touch dirty; echo run >> ${runs}; touch "$(git rev-parse --git-path index.lock)"; echo boom; exit 3`,
+      ]
+    })
+    const res = w.run(["check", "--saved", "--token", w.token])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({ ok: false, ran: [{ exit: 3, tail: "boom\n" }] })
+    expect(readFileSync(path.join(w.root, "runs"), "utf8").trim().split("\n")).toEqual(["run"])
+    expect(mainChecks(w)).toEqual([])
+    expect(job(w, "main-red").json.reasons).toEqual(["main-not-red"])
+  })
+
+  test("saved check tracked mutation does not retry, record a main-check, or authorize main-red", () => {
+    const { w } = worldWithChecks((root) => {
+      const runs = shPath(root, "runs")
+      return [
+        `echo run >> ${runs}; echo mutated >> app.rb`,
+      ]
+    })
+    const res = w.run(["check", "--saved", "--token", w.token])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({ ok: false, ran: [{ exit: "changed-the-tree" }] })
+    expect(readFileSync(path.join(w.root, "runs"), "utf8").trim().split("\n")).toEqual(["run"])
+    expect(mainChecks(w)).toEqual([])
+    expect(job(w, "main-red").json.reasons).toEqual(["main-not-red"])
+  })
+
+  test("unsaved check runs ordered commands in one pass without retry or ledger entry", () => {
+    const w = new World()
+    const trace = shPath(w.root, "trace")
+    const res = w.run([
+      "check",
+      "--run", `touch prepared && echo setup >> ${trace}`,
+      "--run", `echo failing >> ${trace}; test -f prepared && { echo real; exit 2; }`,
+    ])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({ ok: false, ran: [{ exit: 0, tail: "" }, { exit: 2, tail: "real\n" }] })
+    expect(readFileSync(path.join(w.root, "trace"), "utf8").trim().split("\n")).toEqual(["setup", "failing"])
+    expect(mainChecks(w)).toEqual([])
+  })
+
+  test("saved check timeout does not retry or record a main-check entry", () => {
+    const { w } = worldWithChecks((root) => [
+      `echo run >> ${shPath(root, "runs")}; sleep 5`,
+    ])
+    const res = w.run(["check", "--saved", "--token", w.token, "--timeout", "1"])
+    expect(res.code).toBe(1)
+    expect(res.json).toMatchObject({ ok: false, ran: [{ exit: "timeout" }] })
+    expect(readFileSync(path.join(w.root, "runs"), "utf8").trim().split("\n")).toEqual(["run"])
+    expect(mainChecks(w)).toEqual([])
+    expect(job(w, "main-red").json.reasons).toEqual(["main-not-red"])
+  })
+
   test("what was looked at on this tip is remembered until it moves", () => {
     const w = new World().begin()
     w.run(["looked", "--token", w.token, "--motion", "climb", "--what", "all of app"])
