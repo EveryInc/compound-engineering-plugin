@@ -37,6 +37,7 @@ def build(core, repo, policy, rows, number, sha, shots):
             return None, reasons
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
+    reasons = list(dict.fromkeys(reasons))
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
     mb = core.git("merge-base", base, head).stdout.strip()
     files, add, cut = [], 0, 0
