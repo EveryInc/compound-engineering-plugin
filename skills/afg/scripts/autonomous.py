@@ -2822,7 +2822,7 @@ def cmd_check(a, repo):
             return deny("no-check-applies")
         with locked(repo):
             require_lease(repo, a.token)
-    head, tmp, proc, ran = repo.tip(), short_temp_dir("afg-check-"), None, []
+    head, tmp, proc, ran, replayed = repo.tip(), short_temp_dir("afg-check-"), None, [], False
     tree, log = os.path.join(tmp, "tree"), os.path.join(tmp, "log")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
@@ -2866,6 +2866,8 @@ def cmd_check(a, repo):
                     with open(log, encoding="utf-8", errors="replace") as f:
                         attempt_ran.append({"run": command, "exit": code, "tail": "" if code == 0 else f.read()[-1500:]})
                 ran = attempt_ran
+                if attempt == 2:
+                    replayed = True
                 if all(x["exit"] == 0 for x in ran) or any(x["exit"] in ("timeout", "changed-the-tree") for x in ran):
                     break
     finally:
@@ -2877,8 +2879,9 @@ def cmd_check(a, repo):
     if a.saved:
         with locked(repo):
             require_lease(repo, a.token)
-            # A check that never finished says nothing about the code.
-            if not any(x["exit"] == "timeout" for x in ran):
+            # Record only a valid completed pass or a failure confirmed by a clean replay.
+            valid = not any(x["exit"] in ("timeout", "changed-the-tree") for x in ran)
+            if valid and (ok or replayed):
                 append(repo, "main-check", tip=head, ok=ok, checks=checks_id(policy), failed=[x["run"] for x in ran if x["exit"] != 0])
     return emit({"ok": ok, "head": head, "ran": ran}, 0 if ok else 1)
 
