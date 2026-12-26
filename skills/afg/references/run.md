@@ -10,7 +10,9 @@ Whatever happens after a token is issued, finish with `end --token`. `heartbeat`
 
 ## The board
 
-`"$PY" "$SKILL_DIR/scripts/board.py"` right after `begin`, before `end` to check nothing the run can move remains, and once more after `end` so the board no longer shows this run as active (`--all` for every repository). It lists everything in flight, derived from GitHub and the ledgers, so nothing depends on memory: every open pull request of this account, every commit and job not landed or ended, every parked item, each with one next step and who takes it, in `~/.compound-engineering/afg/board.md`.
+Run `"$PY" "$SKILL_DIR/scripts/board.py"` right after `begin` and again before `end` to check that nothing the run can move remains. Refresh it once more after `end` so the board no longer shows the run as active. Use `--all` to refresh every registered repository.
+
+The command prints a summary for each repository it refreshes. In `repos[]`, `run` is an array of items assigned to the run. `owner` is the number of items assigned to the owner. The full board combines GitHub and ledger records for this account's open pull requests, unfinished jobs, unlanded commits and parked items. It is saved in `~/.compound-engineering/afg/board.md` and alongside it as `board.json`. Each entry in `board.json` under `repos[].items` gives the next step (`step`) and who takes it (`who`).
 
 A pull request this mode opened is its own to finish: landed, or closed with a reason. Before starting a job, take the next step of each item the board gives to the run, oldest first; `job-end` what is gone or superseded, and re-park what no longer holds, or `drop` the idea a later landing finished. A run does not end while one of them can move.
 
