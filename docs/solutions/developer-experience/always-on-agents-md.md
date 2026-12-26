@@ -1,7 +1,7 @@
 ---
 title: "Always-on AGENTS.md vs task-loaded contributor notes"
 date: 2026-09-12
-last_updated: 2026-09-12
+last_updated: 2026-12-26
 category: developer-experience
 module: compound-engineering
 problem_type: best_practice
@@ -9,7 +9,7 @@ component: development_workflow
 severity: medium
 applies_when:
   - Editing root AGENTS.md / CLAUDE.md
-  - Changing CI layout, scratch roots, platform-variable skill prose, or adding a target provider
+  - Changing CI layout, scratch roots, or platform-variable skill prose
   - Deciding whether an instruction belongs in the always-on file
 tags:
   - agents-md
@@ -45,19 +45,26 @@ Load when changing test-file layout, worker counts, or CI proxies.
 
 AGENTS.md "CI and Quality Gates" owns the test-script contract and the no-pinned-worker-count rule. `--parallel` with no value tracks the runner's core count. The re-run contract: `docs/solutions/developer-experience/bun-parallel-worker-loses-subprocess-exit.md`.
 
-Raising it looks free — the suite is idle-bound — but it was measured on CI and it is not: at `--parallel=8` on a 4-core runner, wall time improved ~9% (102s -> 93s) while total test-CPU inflated from 223s to 343s, and five tests crossed the 5000ms default per-test timeout. A file that legitimately runs for seconds should call `setDefaultTimeout`.
+**Current size (measured 2026-12-26).** The figures dated 2026-09 below come from a suite that took about 90 seconds. It no longer does. In the `linux-test-timings` artifact of a full main run, 192 test files sum to 2,578s of file time, and the `tests/skills/afg-*.test.ts` files are 1,644s of it (64%). `afg-upstream.test.ts` alone is 532s on the hosted runner and 761s run by itself on a many-core laptop; `afg-work` is 332s, `afg-gate` 223s, and `afg-contract` 138s. The `Run tests` step on main pushes took 588-823s.
 
-A file never splits across workers, so an oversized file sets a floor. `tests/skills/ce-work-unit-workspace.test.ts` was 4,564 lines and 86 tests under one `describe`; it was split into five `ce-work-unit-workspace-*.test.ts` files (six today) sharing `tests/skills/helpers/ce-work-workspace-harness.ts`. Measured with three `workflow_dispatch` runs per ref on the five-file split, the `Run tests` step went from a median of 88s (87/112/88) to 81s (83/80/81).
+Two things follow:
+
+- **A full run on the 4-core runner is bound by total work, not by its slowest file.** 2,578s across four workers is about 644s, a floor close to what the step takes (791s in that run). Splitting the largest file changes little there. It helps a many-core local run, where the slowest file is the floor. On CI the lever is doing less work: the `afg` group in `scripts/test-scope.ts` keeps the files it lists out of pull requests whose changes select neither that group nor the full suite (#2153). Main pushes, pull requests that touch `skills/afg/`, and every run that selects the full suite still pay for them.
+- **A first pass still running at 20 minutes is killed, stuck or not.** `scripts/run-tests.ts` kills it at `DEFAULT_PASS_TIMEOUT_MS` (`CE_TEST_PASS_TIMEOUT_SECONDS` overrides) and fails without a re-run. `afg-upstream.test.ts` is about 13 minutes of work alone. On 2026-12-26 two full suites running on one laptop pushed it past the limit, and the kill was first read as machine load when the file's own size accounts for most of it (#2152 recorded a kill at this limit with the file still running). Run one full suite at a time, or raise the limit for that run.
+
+**Worker count (measured 2026-09, not repeated at the current size).** Raising it looks free — the suite is idle-bound — but it was measured on CI and it is not: at `--parallel=8` on a 4-core runner, wall time improved ~9% (102s -> 93s) while total test-CPU inflated from 223s to 343s, and five tests crossed the 5000ms default per-test timeout. A file that legitimately runs for seconds should call `setDefaultTimeout`.
+
+A file never splits across workers, so an oversized file sets a floor. `tests/skills/ce-work-unit-workspace.test.ts` was 4,564 lines and 86 tests under one `describe`; it was split into five `ce-work-unit-workspace-*.test.ts` files (six today) sharing `tests/skills/helpers/ce-work-workspace-harness.ts`. Measured in 2026-09 with three `workflow_dispatch` runs per ref on the five-file split, the `Run tests` step went from a median of 88s (87/112/88) to 81s (83/80/81).
 
 Splitting bought ~8% of CI wall time and most of the run-to-run variance — baseline spread 25s, split spread 3s. Do not use `bun test --parallel=4` on a many-core laptop as a CI proxy. It predicted a 26% CI win where the real number was 8%. Dispatch the real workflow on both refs instead.
 
-A file is a wall-time problem when it approaches the suite's slowest-file ceiling. Get per-file times with:
+Where workers outnumber the work, a file is a wall-time problem when it approaches the suite's slowest file. Hosted per-file times are in the `linux-test-timings` artifact of any CI run. Get local ones with:
 
 ```bash
 bun test --parallel --reporter=junit --reporter-outfile=/tmp/t.xml
 ```
 
-The `ce-work-unit-workspace-*` shards run 10-23s each against a ~36s ceiling (`tests/ce-babysit-pr-snapshot.test.ts`). Put shared fixtures in `tests/skills/helpers/`.
+In 2026-09 the `ce-work-unit-workspace-*` shards ran 10-23s each and the slowest file took about 36s (`tests/ce-babysit-pr-snapshot.test.ts`). The slowest file is now `tests/skills/afg-upstream.test.ts`, at the figures above. Put shared fixtures in `tests/skills/helpers/`.
 
 For the AGENTS.md throwaway-repo rule, the fixture pattern is `dirtyFixtureRepo()` in `tests/skills/ce-code-review-cross-model-routes.test.ts`.
 
@@ -69,7 +76,7 @@ A version-matched cache is not automatically stale — confirm by content, not b
 
 ## Adding a target provider
 
-Load when adding a `--to` / `--also` provider.
+> **Retired:** the converter and installer CLI this section describes was removed from the repository (#2228), so no `--to` / `--also` provider can be added. It is kept as a historical record because other retired documents point here.
 
 Only add a provider when the target format is stable, documented, and has a clear mapping for tools/permissions/hooks.
 
