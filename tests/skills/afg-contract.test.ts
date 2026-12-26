@@ -609,6 +609,32 @@ describe("what running it taught", () => {
     expect(again(w).mode).toBe("act")
   })
 
+  test("ignored hosted CI does not block runs when a direct repair is parked", () => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    parkRepair(w)
+    w.run(["end", "--token", w.token])
+    expect(again(w).mode).toBe("act")
+    w.run(["end", "--token", w.token])
+    expect(again(w).mode).toBe("act")
+    expect(w.run(["check", "--saved", "--token", w.token]).json.ok).toBe(true)
+    w.run(["end", "--token", w.token])
+    expect(again(w).mode).toBe("act")
+  })
+
+  test("a fresh failing saved check still blocks a direct repository that ignores hosted CI", () => {
+    const w = new World(HANDS_OFF.replace("run: true", "run: test -f absent") + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    expect(w.run(["check", "--saved", "--token", w.token]).json.ok).toBe(false)
+    const sha = parkRepair(w)
+    w.w.checks = {}
+    w.save()
+    w.run(["end", "--token", w.token])
+    expect(again(w).mode).toBe("act")
+    w.run(["end", "--token", w.token])
+    expect(again(w)).toMatchObject({ token: null, mode: "blocked", item: `commit:${sha}`, tell_owner: true })
+    expect(again(w)).toMatchObject({ mode: "blocked", tell_owner: false })
+    expect(again(w, "--anyway").mode).toBe("act")
+  })
+
   test("a repair may start when the saved checks fail here although hosted checks are green", () => {
     const w = new World(HANDS_OFF.replace("run: true", "run: test -f absent")).begin()
     const note = (motion: string, what: string) => w.run(["looked", "--token", w.token, "--motion", motion, "--what", what])
