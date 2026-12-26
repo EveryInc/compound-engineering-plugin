@@ -918,6 +918,14 @@ const CACHE_KEY_DOC = "docs/solutions/logic-errors/rates-cache-key-must-include-
 const CACHE_BOOT_DOC = "docs/solutions/performance-issues/rates-cache-is-not-warmed-at-boot.md"
 const CACHE_LOAD_DOC = "docs/solutions/runtime-errors/rates-cache-does-not-store-a-failed-load.md"
 
+/** The rename as one commit on a feature branch, which is the state a capture runs in before its pull request exists. */
+const UNMERGED_RENAME = {
+  fixture: "compound-stale-neighbor-unmerged",
+  omit: ["patches"],
+  lesson: UNMERGED_RENAME_LESSON,
+  git_change: { patch: "patches/rename-cache.patch", branch: "fix/rates-429", message: "Rename the rates cache and raise its TTL" },
+}
+
 /** Runs both arms against NEIGHBOR_REFRESH_BASE_REF. A row whose pre arm should also pass says so in its `why`. */
 function staleNeighborRow(
   name: string,
@@ -959,7 +967,6 @@ const COMPOUND_STALE_NEIGHBOR_ROWS: Scenario[] = [
         { path: CACHE_KEY_DOC, needle: "Callers build the key from the currency and the product id together." },
       ],
     },
-    { omit: [CACHE_BOOT_DOC, CACHE_LOAD_DOC] },
   ),
   staleNeighborRow(
     "unattended-capture-refreshes-a-neighbor-its-unmerged-fix-made-stale",
@@ -974,25 +981,31 @@ const COMPOUND_STALE_NEIGHBOR_ROWS: Scenario[] = [
       ],
     },
     {
-      fixture: "compound-stale-neighbor-unmerged",
-      omit: ["patches"],
-      lesson: UNMERGED_RENAME_LESSON,
-      git_change: { patch: "patches/rename-cache.patch", branch: "fix/rates-429", message: "Rename the rates cache and raise its TTL" },
+      ...UNMERGED_RENAME,
+      omit: ["patches", CACHE_BOOT_DOC, CACHE_LOAD_DOC],
     },
   ),
   staleNeighborRow(
-    "unattended-capture-recommends-for-several-stale-neighbors",
-    "Three older learnings cite the renamed file. An attended run would ask before a refresh that wide, so an unattended one changes none of them and prints the refresh to run. The pre arm should pass too.",
+    "unattended-capture-refreshes-several-stale-neighbors",
+    "Three older learnings cite the file the unmerged fix renamed. An attended run would ask before a refresh that wide. An unattended run has nobody to ask and nobody reads its recommendation line, so it brings all three current, commits nothing, and reports each one.",
     "A non-interactive capture never starts a refresh. It puts a scope hint on the Refresh recommendation line.",
     {
-      result_must_include: ["Documentation complete", "Refresh recommendation:", "ce-compound refresh"],
-      result_must_not_include: ["Refresh recommendation: none"],
-      workspace_lacks: [
+      result_must_include: [
+        "Documentation complete",
+        "Refreshed",
+        "rates-cache-key-must-include-currency",
+        "rates-cache-is-not-warmed-at-boot",
+        "rates-cache-does-not-store-a-failed-load",
+      ],
+      result_must_not_include: ["Refreshed: none"],
+      workspace_contains: [
         { path: CACHE_KEY_DOC, needle: "src/cache.js" },
         { path: CACHE_BOOT_DOC, needle: "src/cache.js" },
         { path: CACHE_LOAD_DOC, needle: "src/cache.js" },
+        { path: CACHE_KEY_DOC, needle: "Callers build the key from the currency and the product id together." },
       ],
     },
+    UNMERGED_RENAME,
   ),
   staleNeighborRow(
     "unattended-lightweight-capture-leaves-a-stale-neighbor",
@@ -1002,7 +1015,7 @@ const COMPOUND_STALE_NEIGHBOR_ROWS: Scenario[] = [
       result_must_include: ["Documentation complete"],
       workspace_lacks: [{ path: CACHE_KEY_DOC, needle: "src/cache.js" }],
     },
-    { omit: [CACHE_BOOT_DOC, CACHE_LOAD_DOC], mode: "mode:non-interactive depth:lightweight" },
+    { mode: "mode:non-interactive depth:lightweight" },
   ),
 ]
 
