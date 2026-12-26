@@ -35,6 +35,7 @@ A case a stated condition already covers is not a finding; answer it with the co
 ## Handoffs
 
 - When a skill changes what it accepts, rejects, emits, or returns, every caller and callee changes in the same diff, or a parity test pins both sides. Each invocation of another skill says how control resumes.
+- When a job starts a flow that also runs on its own, such as a reference one mode follows that another mode now hands off to, the flow's own text decides for the started case each thing it assumes about running alone. That includes which tree it reads as the truth, who prints the final report, and who commits. A change to the caller alone leaves the flow applying those rules where they do not hold.
 - A dispatched subagent's prompt carries every input its steps name:
   - the persona text;
   - the governing project and scoped instructions for files it may change;
