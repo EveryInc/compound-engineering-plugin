@@ -16,6 +16,19 @@ WHY = {"contract-human": "The contract says a person looks at this kind of work.
        "target-merge-unpinned": "It lands on the approved branch, which only a person merges: GitHub pins a merge to the head commit, not to the base."}
 
 
+def review_result(review):
+    if not review:
+        return "not done on this version"
+    if not review.get("ok"):
+        return "did not pass"
+    count = review.get("finding_count")
+    if type(count) is not int or count < 0:
+        return "passed"  # Older receipts did not record the number of findings.
+    if count == 0:
+        return "clean"
+    return f"passed with {count} finding{'s' if count != 1 else ''}"
+
+
 def build(core, repo, policy, rows, number, sha, shots):
     if number is not None:
         reasons, facts = core.gate(repo, policy, rows, number)
@@ -48,7 +61,7 @@ def build(core, repo, policy, rows, number, sha, shots):
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
     r = core.receipt(rows, subject, head, base, "review") or core.carried_review(rows, subject, head, base)
-    checks.append(("Independent review", "clean" if r and r.get("ok") else "found problems" if r else "not done on this version"))
+    checks.append(("Independent review", review_result(r)))
     for text in core.judged(policy, kinds):
         v = core.receipt(rows, subject, head, base, "rule", rule=core.rule_id(text))
         checks.append((text, ("yes: " if v["ok"] else "NO: ") + v.get("why", "") if v else "not confirmed on this version"))
