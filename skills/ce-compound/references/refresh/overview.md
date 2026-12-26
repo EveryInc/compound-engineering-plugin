@@ -27,7 +27,7 @@ Candidates are the `.md` files under `<root>/solutions/`, excluding `README.md` 
 
 Check each learning against the current codebase, then check the set for overlap, supersession, and contradiction. A contradiction misleads actively, so it outranks individual staleness.
 
-Judge a learning's code citations against the repository's default branch, where the learning lives, not against a working tree that may hold unmerged work. A citation that matches the default branch has not drifted. When a cited line number no longer points at what the learning describes, cite the function, class, or config key that defines it instead of a new line number.
+Judge a learning's code citations against the repository's default branch, where the learning lives, not against a working tree that may hold unmerged work. A citation that matches the default branch has not drifted. A refresh that a capture started is the exception: the captured fix is what made the doc it audits stale, and the edit ships in the same change as that fix. Wherever these refresh references say to read code on the default branch, that refresh reads the code the captured lesson merges with instead, the tree `references/grounding-validation.md` defines under "Which tree is the ground truth". That holds in a prompt it gives a subagent too. When a cited line number no longer points at what the learning describes, cite the function, class, or config key that defines it instead of a new line number.
 
 A knowledge-track learning sometimes points at a guidance file it names or links, such as a skill's `SKILL.md`, a runbook, or an instruction file. Compare only guidance the learning names. Never search the guidance layer for one.
 
@@ -56,6 +56,8 @@ Edits apply silently in every mode. The report's `CONCEPTS.md` line records what
 ## Report
 
 **Print the full report as markdown.** It is the deliverable, not an internal summary, and in non-interactive mode it is the only one. Keep it self-contained and never abbreviated, split into **Applied** and **Recommended**. **Read `references/refresh/report.md`** for the summary block, per-file detail, and what belongs under Recommended.
+
+A refresh that a non-interactive capture started prints no report of its own and does not read that reference. Its result is the `Refreshed:` line of the capture's terminal report, which `references/report.md` defines: the doc, the outcome, and what changed or why nothing did.
 
 ## Commit
 

@@ -12,7 +12,7 @@ After individual docs, evaluate the set: overlaps, supersession (an older narrow
 
 ## Subagent prompt
 
-Every investigation subagent's prompt carries these clauses verbatim, plus the clause in `references/refresh/worth-audit.md` unless the user asked for drift fixes only:
+Every investigation subagent's prompt carries these clauses verbatim, plus the clause in `references/refresh/worth-audit.md` unless the user asked for drift fixes only. In a refresh a capture started, the citation clause's first two sentences become one that names only the tree `references/refresh/overview.md` gives that refresh:
 
 > Use your host's dedicated file search and read tools (Glob, Grep, and Read where they exist) for all investigation, rather than shell commands (ls, find, cat, grep, test, bash) for file operations. This avoids permission prompts and is more reliable. If your host exposes no such tools, use whatever read capability it does provide.
 >

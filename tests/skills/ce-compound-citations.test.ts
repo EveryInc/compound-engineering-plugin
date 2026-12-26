@@ -36,5 +36,9 @@ describe("ce-compound code citations", () => {
     expect(read("refresh", "investigate.md")).toMatch(
       /> Check the learning's code citations against the repository's default branch[^\n]*matches the default branch has not drifted/,
     )
+    // A capture runs before its fix merges, so the refresh it starts is judged against that fix.
+    expect(read("refresh", "overview.md")).toMatch(
+      /A refresh that a capture started is the exception[^\n]*reads the code the captured lesson merges with/,
+    )
   })
 })
