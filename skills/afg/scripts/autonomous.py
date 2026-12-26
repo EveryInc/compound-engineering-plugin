@@ -286,6 +286,11 @@ class Repo:
             self._up = upstream.facts(sys.modules[__name__], self) if upstream.wanted(sys.modules[__name__], self) else False
         return self._up
 
+    def origin(self):
+        """Origin's URL matched as (1: host, 2: owner/name), or None when it is not a repository URL."""
+        url = git("config", "--get", "remote.origin.url", check=False).stdout.strip()
+        return re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
+
     @property
     def info(self):
         if self._gh is None and self.upstream:
@@ -294,8 +299,7 @@ class Repo:
             self._gh = (self.upstream["parent"], self.upstream["parent_default"])
         if self._gh is None:
             # Policy and code come from origin, so GitHub facts must be about origin too.
-            url = git("config", "--get", "remote.origin.url", check=False).stdout.strip()
-            m = re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
+            m = self.origin()
             if not m:
                 raise Failure("origin is not a GitHub repository URL")
             d = gh_json("repo", "view", f"{m[1]}/{m[2]}", "--json", "nameWithOwner,defaultBranchRef")
@@ -3714,6 +3718,12 @@ def open_repo(a):
         os.environ["GH_HOST"] = "github.com"
         repo.beginning = a.cmd == "begin"
         why = upstream.refuse(a)
+    elif m := repo.origin():
+        # A call that names only owner/name goes to gh's default host, which must be origin's: with gh signed in
+        # to two hosts, the same name on the other one is another repository. gh takes a *.github.com host in a
+        # repository argument as github.com, but not in GH_HOST.
+        host = m[1].lower()
+        os.environ["GH_HOST"] = "github.com" if host.endswith(".github.com") else host
     return repo, why
 
 

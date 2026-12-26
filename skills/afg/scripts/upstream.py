@@ -117,10 +117,10 @@ def facts(core, repo):
     links = [x for x in (tops[0], LOCAL) if os.path.islink(os.path.join(repo.main, x))]
     if links or any(name.split("/")[0] in tops and (meta[:6] in ("120000", "160000") or name == LOCAL or (name + "/").startswith(STORE + "/")) for meta, name in listed):
         return {"problem": "upstream-settings-tracked", "detail": "the settings or the store are tracked files, so the project could write them"}
-    url = core.git("config", "--get", "remote.origin.url", check=False).stdout.strip()
-    m = re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
+    m = repo.origin()
     if not m:
         return {"problem": "upstream-origin-unreadable", "detail": "origin is not a GitHub repository URL"}
+    url = m.string
     if m[1] not in ("github.com", "ssh.github.com") and ("." in m[1] or "github" not in m[1].lower()):
         return {"problem": "upstream-origin-unreadable", "detail": f"facts come from github.com, and origin is on {m[1]}"}
     fork = core.gh_json("api", f"repos/{m[2]}")

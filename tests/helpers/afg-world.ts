@@ -15,6 +15,7 @@ import json, os, sys, re
 d = os.environ["FAKE_GH_DIR"]
 a = sys.argv[1:]
 open(os.path.join(d, "calls.jsonl"), "a").write(json.dumps(a) + "\\n")
+open(os.path.join(d, "hosts.jsonl"), "a").write(json.dumps(os.environ.get("GH_HOST")) + "\\n")
 w = json.load(open(os.path.join(d, "world.json")))
 def out(o): print(json.dumps(o)); sys.exit(0)
 if w.get("down"): print("gh: error connecting to api.github.com", file=sys.stderr); sys.exit(1)
@@ -184,9 +185,15 @@ export class World {
   save() {
     writeFileSync(path.join(this.fake, "world.json"), JSON.stringify(this.w))
   }
-  calls(): string[][] {
-    const p = path.join(this.fake, "calls.jsonl")
+  private jsonl(name: string) {
+    const p = path.join(this.fake, name)
     return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []
+  }
+  calls(): string[][] {
+    return this.jsonl("calls.jsonl")
+  }
+  hosts(): (string | null)[] {
+    return this.jsonl("hosts.jsonl")
   }
   writes() {
     return this.calls().filter((c) => ["merge", "close", "comment"].includes(c[1]!) || c.includes("-X"))

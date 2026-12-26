@@ -276,6 +276,18 @@ describe("merge gate", () => {
     expect(w.run(["observe"]).json.error).toContain("GitHub answered for")
   })
 
+  test.each([
+    ["https://ghe.example.com/o/r.git", "ghe.example.com"],
+    ["git@ssh.github.com:o/r.git", "github.com"],
+  ])("every call about origin %s goes to its host", (url, host) => {
+    const w = new World()
+    w.git(w.repo, "remote", "set-url", "origin", url)
+    w.git(w.repo, "config", `url.${path.join(w.root, "origin.git")}.insteadOf`, url)
+    expect(w.run(["observe"]).json.error).toBeUndefined()
+    expect(w.calls().length).toBeGreaterThan(1)
+    expect([...new Set(w.hosts())]).toEqual([host])
+  })
+
   test("commits that stop short of the head vouch for nothing", () => {
     const w = new World()
     w.ready()
