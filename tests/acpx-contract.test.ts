@@ -168,11 +168,12 @@ describe.skipIf(process.env.ACPX_CONTRACT !== "1" || process.platform === "win32
     const ws = workspace()
     const run = withLines(await acpx([
       "--cwd", ws.cwd, "--format", "json", "--timeout", "5", "--agent", `node ${STUB} refuse-effort`, "exec",
-      "--config-option", "mode=read-only", "--config-option", "reasoning_effort=high", "--file", ws.prompt,
+      "--config-option", "mode=read-only", "--config-option", "reasoning_effort=persistent", "--file", ws.prompt,
     ], ws))
     expect(run.code).not.toBe(0)
     expect(promptRequest(run)).toBeUndefined()
     const refused = run.lines.find((line) => line.method === "session/set_config_option" && line.params?.configId === "reasoning_effort")
+    expect(refused?.params?.value).toBe("persistent")
     expect(run.lines.find((line) => line.method === undefined && line.id === refused?.id)?.error?.code).toBe(-32602)
   })
 

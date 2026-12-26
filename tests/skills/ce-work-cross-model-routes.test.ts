@@ -299,6 +299,7 @@ describe("ce-work fixed write routes", () => {
 
   test.each([
     ["codex", "xhigh", "reasoning_effort=xhigh"],
+    ["codex", "persistent", "reasoning_effort=persistent"],
     ["codex", "ultra", "reasoning_effort=ultra"],
     ["claude", "low", "effort=low"],
     ["claude", "max", "effort=max"],
@@ -561,6 +562,7 @@ describe("ce-work fixed write routes", () => {
   })
 
   test.each([
+    ["codex", "persistent", "reasoning_effort=persistent"],
     ["codex", "xhigh", "reasoning_effort=xhigh"],
     ["claude", "max", "effort=max"],
     ["grok-cli", "low", "reasoning_effort=low"],
@@ -748,6 +750,23 @@ describe("ce-work fixed write routes", () => {
 })
 
 describe("ce-work acpx outcomes", () => {
+  test("a Codex model that refuses persistent is unavailable without an effort downgrade", () => {
+    const f = fixture()
+    const stream = path.join(f.root, "refused")
+    writeFileSync(`${stream}.1.stdout`, [
+      JSON.stringify({ jsonrpc: "2.0", id: 3, method: "session/set_config_option", params: { configId: "reasoning_effort", value: "persistent" } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 3, error: { code: -32602, message: "Invalid params" } }),
+    ].join("\n") + "\n")
+    writeFileSync(`${stream}.1.exit`, "1\n")
+    const bin = acpNpxBin(temp("ce-work-bin-"), f.capture, stream, "", true)
+    const result = run("codex", f, withBin(bin), undefined, { effort_requested: "persistent" })
+    expect(result.code).toBe(2)
+    expect(result.result.terminal_status).toBe("unavailable")
+    expect(result.result.failure_reason).toContain("transport unavailable (pre-egress, route): Invalid params")
+    expect(result.result.effort_requested).toBe("persistent")
+    expect(captured(f, "calls").trim()).toBe("1")
+  })
+
   test("an end_turn after acpx exit 5 (a denied permission) is read as a finished turn", () => {
     const f = fixture()
     const result = run("codex", f, withBin(stubBin(f, path.join(STREAMS, "permission-denied-end-turn"))))
