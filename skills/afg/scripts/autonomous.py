@@ -2833,29 +2833,41 @@ def cmd_check(a, repo):
                                  cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
             if add.returncode != 0:
                 raise Failure(f"worktree: {add.stderr.strip()}")
-            # A recorded failure decides something, so it is tried once more first.
-            for command, last in [(c, n == 1) for c in a.run for n in range(2 if a.saved else 1)]:
-                if ran and ran[-1]["run"] == command and last:
-                    if ran[-1]["exit"] == 0:
-                        continue
-                    ran.pop()
+            # A recorded failure decides something, so the ordered checks are tried once more on a clean tree.
+            for attempt in (1, 2) if a.saved else (1,):
+                if attempt == 2:
+                    # Earlier checks may install dependencies used by later ones.
+                    # Recreate the entire ordered sequence after cleaning the tree.
+                    prepared = True
                     for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-                        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree, env=env, capture_output=True)
-                if a.saved:
-                    with locked(repo):
-                        require_lease(repo, a.token)
-                with open(log, "wb") as out:
-                    proc = subprocess.Popen(command, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                                            stderr=subprocess.STDOUT, start_new_session=True)
-                    try:
-                        code = proc.wait(timeout=a.timeout)
-                    except subprocess.TimeoutExpired:
-                        code = "timeout"
-                    kill_group(proc)
-                if code == 0 and not still_at(tree, head):
-                    code = "changed-the-tree"
-                with open(log, encoding="utf-8", errors="replace") as f:
-                    ran.append({"run": command, "exit": code, "tail": "" if code == 0 else f.read()[-1500:]})
+                        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
+                                                env=env, capture_output=True)
+                        if result.returncode != 0:
+                            prepared = False
+                            break
+                    if not prepared or not still_at(tree, head):
+                        # Keep the failed first pass instead of retrying in an uncleaned tree.
+                        break
+                attempt_ran = []
+                for command in a.run:
+                    if a.saved:
+                        with locked(repo):
+                            require_lease(repo, a.token)
+                    with open(log, "wb") as out:
+                        proc = subprocess.Popen(command, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                                stderr=subprocess.STDOUT, start_new_session=True)
+                        try:
+                            code = proc.wait(timeout=a.timeout)
+                        except subprocess.TimeoutExpired:
+                            code = "timeout"
+                        kill_group(proc)
+                    if code == 0 and not still_at(tree, head):
+                        code = "changed-the-tree"
+                    with open(log, encoding="utf-8", errors="replace") as f:
+                        attempt_ran.append({"run": command, "exit": code, "tail": "" if code == 0 else f.read()[-1500:]})
+                ran = attempt_ran
+                if all(x["exit"] == 0 for x in ran) or any(x["exit"] in ("timeout", "changed-the-tree") for x in ran):
+                    break
     finally:
         if proc is not None:
             kill_group(proc)
