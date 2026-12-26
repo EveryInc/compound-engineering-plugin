@@ -219,6 +219,9 @@ describe("refresh named-guidance comparison", () => {
     // The blockquoted subagent prompt is what delegated investigations see; pin it on its own.
     expect(investigate).toMatch(/^> [^\n]*guidance file[^\n]*(names|links)/im)
     expect(classify).toMatch(/never edit[^\n]*(skill|runbook|instruction file)/i)
+    // A delegated investigation is handed investigate.md's prompt, not overview.md's copy.
+    const prompt = await readFile(path.join(PLUGIN_ROOT, "ce-compound", "references", "refresh", "investigate.md"), "utf8")
+    expect(prompt).toMatch(/^> [^\n]*names or links a guidance file[^\n]*Read only guidance the learning names/im)
   })
 })
 
