@@ -34,7 +34,7 @@ A case a stated condition already covers is not a finding; answer it with the co
 
 ## Handoffs
 
-- When a skill changes what it accepts, rejects, emits, or returns, every caller and callee changes in the same diff, or a parity test pins both sides. Each invocation of another skill says how control resumes.
+- When a diff changes one side of something two files must hold alike, the other side changes in the same diff, or a parity test pins both. That covers what a skill accepts, rejects, emits, or returns, where every caller and callee changes, and one copy of a mirrored block (the code-review/doc-review workers, the ce-pov copies, paired references), where the twin changes identically. Each invocation of another skill says how control resumes.
 - When a job starts a flow that also runs on its own, such as a reference one mode follows that another mode now hands off to, the flow's own text decides for the started case each thing it assumes about running alone. That includes which tree it reads as the truth, who prints the final report, and who commits. A change to the caller alone leaves the flow applying those rules where they do not hold.
 - A dispatched subagent's prompt carries every input its steps name:
   - the persona text;
@@ -45,7 +45,6 @@ A case a stated condition already covers is not a finding; answer it with the co
 
   A fresh subagent inherits none of the parent's context. The dispatch also says what happens on capacity backpressure versus other failures.
 - Prompts and documents go to peer CLIs on stdin or as a file, so they never hit the OS argument limit.
-- When a diff edits one copy of a mirrored block (the code-review/doc-review workers, the ce-pov copies, paired references), the twin changes identically or a parity test pins it.
 
 ## Git and targets
 
