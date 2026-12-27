@@ -59,6 +59,7 @@ Applies to `src/`, `scripts/`, and `skills/*/scripts/`.
 
 - Acknowledgements and externally visible effects happen after the durable commit. Audit and diagnostic writes after the commit are best-effort and never turn success into failure.
 - For each state a script persists, resume handles a crash immediately after that write, including held locks and stale receipts.
+- A state file that another process can read at any moment is replaced by writing a temporary file and renaming it, never rewritten in place. An in-place write empties the file first, and a reader in that gap takes the empty file for missing state.
 - Code that spawns detached process groups installs INT/TERM/HUP/QUIT handlers before spawning and kills the group on every exit path, including normal completion. Liveness checks go through `tests/helpers/process.ts`, which treats zombies as dead.
 - Code that starts `bash` on native Windows resolves Git Bash and skips anything under System32. The first `bash` on PATH there is the WSL launcher, which cannot see the host's files, so the script runs and finds nothing.
 
