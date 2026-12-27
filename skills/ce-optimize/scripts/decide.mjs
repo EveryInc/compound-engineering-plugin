@@ -15,7 +15,8 @@
 //
 // Input: { spec, baseline, candidate, holdout? }. `holdout` is a second
 // { baseline, candidate } snapshot pair from the held-out set. When the spec
-// configures a holdout and the pair is absent, a would-be keep returns
+// configures a holdout and the pair is absent, or has fewer runs on either
+// side than the protocol's count, a would-be keep returns
 // `next_measurement: "holdout"` instead of keeping. When either snapshot
 // carries a `cases` object, the output lists `regressions` (report only).
 //
@@ -26,7 +27,8 @@
 // the decide input, with the log's `harness_validation`. A gain inside the
 // recorded spread is `inconclusive`, never a keep. A record that is not
 // `complete` is an `error`: the baseline needs the runs its `reason` names.
-// Without a `spread` key the decision is the one this script always made.
+// Without a `spread` key no gain is held to a spread and the selection pair is
+// not held to `repeat_count`; the holdout pair still is.
 
 export function median(values) {
   if (!values.length) return null
@@ -499,7 +501,16 @@ function compareRequired({
 // The held-out pair is scored with the same gates, objectives, and thresholds
 // as the selection pair. It confirms a keep; it never selects. A holdout that
 // does not improve an objective the selection improved withholds the keep.
-function confirmHoldout({ spec, holdout, required, comparison, aggregation, selectionImproved, spreads }) {
+function confirmHoldout({
+  spec,
+  holdout,
+  required,
+  comparison,
+  aggregation,
+  selectionImproved,
+  spreads,
+  requiredRepeats,
+}) {
   const gateFailures = evaluateGates(spec, holdout.candidate)
   if (gateFailures.length) {
     return {
@@ -534,7 +545,10 @@ function confirmHoldout({ spec, holdout, required, comparison, aggregation, sele
       reason: `holdout missing required metric: ${compared.missing.join(", ")}`,
     }
   }
-  if (compared.incompleteBaselines.length) {
+  const referenceRuns = runCount(compared.baselineBundles, required, holdout.baseline ?? {})
+  const candidateRuns = runCount(compared.candidateBundles, required, holdout.candidate ?? {})
+  const short = Math.min(referenceRuns, candidateRuns) < requiredRepeats
+  if (compared.incompleteBaselines.length && !short) {
     return {
       ...summary,
       agrees: false,
@@ -550,12 +564,23 @@ function confirmHoldout({ spec, holdout, required, comparison, aggregation, sele
       reason: `holdout regressed ${compared.violated.join(", ")}`,
     }
   }
-  if (!compared.improved.some((item) => selectionImproved.includes(item.name))) {
+  if (
+    !compared.incompleteBaselines.length &&
+    !compared.improved.some((item) => selectionImproved.includes(item.name))
+  ) {
     return {
       ...summary,
       agrees: false,
       decision: "inconclusive",
       reason: `holdout did not confirm the selection gain in ${selectionImproved.join(", ")}`,
+    }
+  }
+  if (short) {
+    return {
+      ...summary,
+      agrees: false,
+      decision: "promising",
+      reason: `holdout has ${referenceRuns} reference and ${candidateRuns} candidate of ${requiredRepeats} runs per side; measure the rest before keeping`,
     }
   }
   return { ...summary, agrees: true, decision: "keep", reason: null }
@@ -833,10 +858,12 @@ export function decide(input) {
         aggregation,
         selectionImproved: improvedNames,
         spreads,
+        requiredRepeats: ladderEnabled ? confirmationRepeats : (protocol?.repeat_count ?? 1),
       })
       if (!holdout.agrees) {
         decision = holdout.decision
-        keepEligible = false
+        keepEligible = decision === "promising"
+        if (keepEligible) nextMeasurement = "holdout"
         reason = holdout.reason
       }
     }
