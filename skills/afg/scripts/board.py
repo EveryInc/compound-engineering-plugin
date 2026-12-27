@@ -152,16 +152,36 @@ def waiting(path, rows):
         os.chdir(here)
 
 
+def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):
+    """Hide a deferred step only if its job replaced that head after it was parked."""
+    if not sha or park.get("needs") != "later":
+        return False
+    park_idx = row_pos.get(id(park))
+    owners = sha_jobs.get(sha)
+    if park_idx is None or not owners or len(owners) != 1:
+        return False
+    heads = active_heads.get(next(iter(owners)))
+    if not heads:
+        return False
+    head_idx = row_pos.get(id(heads[-1]))
+    if head_idx is None or head_idx <= park_idx or heads[-1].get("sha") == sha:
+        return False
+    # An explicit re-park of an already replaced attempt is still actionable.
+    prior = next((r for r in reversed(heads) if row_pos[id(r)] < park_idx), None)
+    return prior is not None and prior.get("sha") == sha
+
+
 def look(path):
     name, rows = origin(path), [r for r in ledger(path) if isinstance(r, dict) and "event" in r]
     out = {"path": path, "repo": name, "items": [], "unreadable": []}
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():
-        if item.startswith("pr:") and park.get("needs") == "later":
+        if item.startswith(("pr:", "commit:")) and park.get("needs") == "later":
             parks[item] = autonomous.owner_question(rows, item) or park
-    waits, jobs = waiting(path, rows), {}
-    for r in rows:
+    waits, jobs, row_pos, sha_jobs = waiting(path, rows), {}, {}, {}
+    for idx, r in enumerate(rows):
+        row_pos[id(r)] = idx
         e = r.get("event")
         if e in ("land", "rejected"):
             landed.add(r.get("sha") or r.get("pr"))
@@ -170,7 +190,11 @@ def look(path):
         elif e == "job-end":
             ended.add(r["job"])
         elif e == "adopt":
-            adopted.setdefault(r["job"], []).append(r)
+            job_id = r["job"]
+            adopted.setdefault(job_id, []).append(r)
+            for sha in (r.get("sha"), r.get("head")):
+                if isinstance(sha, str) and sha:
+                    sha_jobs.setdefault(sha, set()).add(job_id)
     me = (run(["gh", "api", "user", "--jq", ".login"], path) or "").strip()
     fields = "number,title,url,isDraft,headRefName,baseRefName,mergeable,reviewDecision,statusCheckRollup,createdAt,updatedAt"
     raw = run(["gh", "pr", "list", "-R", name, "--author", me, "--state", "open", "--limit", "100", "--json", fields], path) if name and me else None
@@ -187,6 +211,7 @@ def look(path):
         out["items"].append({"kind": "pr", "id": f"#{pr['number']}", "title": pr["title"], "url": pr["url"], "by": "afg" if pr["number"] in ours else "owner",
                              "who": who if pr["number"] in ours or f"pr:{pr['number']}" in parks else "owner",
                              "step": step, "idle_hours": hours(pr["updatedAt"])})
+    shown_commits, active_heads = set(), {}
     for job, j in jobs.items():
         heads = adopted.get(job, [])
         if job in ended or any((r.get("sha") or r.get("pr")) in landed for r in heads):
@@ -195,6 +220,8 @@ def look(path):
             continue
         if heads:
             sha = heads[-1]["sha"]
+            shown_commits.add(sha)
+            active_heads[job] = heads
             p = parks.get(f"commit:{sha}")
             owner = p and p.get("needs") in ("authority", "access", "fact")
             out["items"].append({"kind": "commit", "id": sha[:10], "title": j["what"], "by": "afg", "who": "owner" if owner else "run",
@@ -213,10 +240,10 @@ def look(path):
         else:
             open_parked = unlisted.intersection(f"pr:{n}" for n in numbers.splitlines())
     for item, p in parks.items():
-        kind = item.partition(":")[0]
+        kind, _, rest = item.partition(":")
         if kind == "pr" and item not in open_parked:
             continue
-        if kind == "commit" and any(i["id"] == item[7:17] for i in out["items"]):
+        if kind == "commit" and (rest in shown_commits or superseded_later_park(rest, p, active_heads, sha_jobs, row_pos)):
             continue
         out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
