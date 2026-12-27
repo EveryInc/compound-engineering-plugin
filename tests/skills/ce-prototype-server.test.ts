@@ -43,10 +43,11 @@ async function readJsonLine(stream: ReadableStream<Uint8Array> | null): Promise<
   throw new Error(`Timed out waiting for server JSON. Received: ${text}`)
 }
 
-async function runServerCommand(args: string[]): Promise<RunResult> {
+async function runServerCommand(args: string[], env: Record<string, string> = {}): Promise<RunResult> {
   const proc = Bun.spawn(["node", serverScript, ...args], {
     stdout: "pipe",
     stderr: "pipe",
+    env: { ...process.env, ...env },
   })
   const [exitCode, stdout, stderr] = await Promise.all([
     proc.exited,
@@ -556,6 +557,52 @@ describe("ce-prototype light-webserver.js", () => {
     const ended = await ending
     expect(ended.exitCode, ended.stderr).toBe(1)
     expect(JSON.parse(ended.stdout.trim()).status).toBe("session-ended")
+  })
+
+  test("wait that reads the info file while the session end is being recorded reports session-ended", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "ce-prototype-wait-mid-end-"))
+    const held = path.join(root, "held")
+    const release = path.join(root, "release")
+    // Server side: stop between the truncate and the write of the session-end
+    // record. Wait side: let the server go on once wait has found it.
+    const preload = path.join(root, "preload.cjs")
+    await fs.writeFile(preload, `
+      const fs = require("node:fs")
+      const [held, release] = ${JSON.stringify([held, release])}
+      const writeFileSync = fs.writeFileSync
+      fs.writeFileSync = (file, data, ...rest) => {
+        if (!String(data).includes('"session_ended"')) return writeFileSync(file, data, ...rest)
+        const fd = fs.openSync(file, "w")
+        writeFileSync(held, "")
+        const deadline = Date.now() + 15000
+        while (!fs.existsSync(release) && Date.now() < deadline) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+        }
+        fs.writeSync(fd, data)
+        fs.closeSync(fd)
+      }
+      const fetch = globalThis.fetch
+      globalThis.fetch = (...args) => {
+        writeFileSync(release, "")
+        return fetch(...args)
+      }
+    `)
+    const env = { NODE_OPTIONS: `--require ${JSON.stringify(preload)}` }
+    const info = await startServer(root, ["--annotate"], env)
+    const ending = fetch(`http://localhost:${info.port}/session/end?token=${info.token}`, { method: "POST" })
+    try {
+      const deadline = Date.now() + 10_000
+      while (!(await Bun.file(held).exists())) {
+        expect(Date.now(), "the server never recorded the session end").toBeLessThan(deadline)
+        await Bun.sleep(10)
+      }
+      const result = await runServerCommand(["wait", "--root", root], env)
+      expect(result.exitCode, result.stderr).toBe(1)
+      expect(JSON.parse(result.stdout.trim())).toEqual({ status: "session-ended", reason: "user-ended" })
+    } finally {
+      await fs.writeFile(release, "")
+      await ending
+    }
   })
 
   test("wait reports an unreadable live info file as an error, not session-ended", async () => {
