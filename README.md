@@ -417,6 +417,17 @@ The bundled `.agy/` directory remains a compatibility entry point (`agy plugin i
 
 See [`.agy/INSTALL.md`](.agy/INSTALL.md) for pinning, local development, uninstall, and legacy Gemini import.
 
+### AtomCode
+
+[AtomCode](https://github.com/atomgit-atomcode/atomcode) reads the existing `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` manifests, so Compound Engineering installs from this repository without a separate manifest:
+
+```bash
+atomcode plugin marketplace add https://github.com/EveryInc/compound-engineering-plugin
+atomcode plugin install compound-engineering@compound-engineering-plugin
+```
+
+`atomcode skill check` loads all skills. It warns about Claude tool names that AtomCode does not define (`AskUserQuestion` and `Agent` in `allowed-tools`), and flags the `<reviewer-name>.md` placeholder in `ce-doc-review` as a false positive.
+
 ---
 
 ## Upgrading an existing install
