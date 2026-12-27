@@ -695,7 +695,9 @@ describe("what running it taught", () => {
 
   test("a repair may start when the saved checks fail here although hosted checks are green", () => {
     const w = new World(HANDS_OFF.replace("run: true", "run: test -f absent")).begin()
-    const note = (motion: string, what: string) => w.run(["looked", "--token", w.token, "--motion", motion, "--what", what])
+    const tip = w.run(["observe"]).json.tip
+    const note = (motion: string, what: string) =>
+      w.run(["looked", "--token", w.token, "--tip", tip, "--motion", motion, "--what", what])
     note("main-red", "checks passed")
     note("backlog", "no issues")
     expect(w.run(["observe"]).json.looked["main-red"].what).toBe("checks passed")
