@@ -15,7 +15,8 @@
 //
 // Input: { spec, baseline, candidate, holdout? }. `holdout` is a second
 // { baseline, candidate } snapshot pair from the held-out set. When the spec
-// configures a holdout and the pair is absent, a would-be keep returns
+// configures a holdout and the pair is absent, or has fewer runs on either
+// side than the protocol's count, a would-be keep returns
 // `next_measurement: "holdout"` instead of keeping. When either snapshot
 // carries a `cases` object, the output lists `regressions` (report only).
 //
@@ -26,7 +27,8 @@
 // the decide input, with the log's `harness_validation`. A gain inside the
 // recorded spread is `inconclusive`, never a keep. A record that is not
 // `complete` is an `error`: the baseline needs the runs its `reason` names.
-// Without a `spread` key the decision is the one this script always made.
+// Without a `spread` key no gain is held to a spread and the selection pair is
+// not held to `repeat_count`; the holdout pair still is.
 
 export function median(values) {
   if (!values.length) return null
@@ -507,8 +509,7 @@ function confirmHoldout({
   aggregation,
   selectionImproved,
   spreads,
-  ladderEnabled = false,
-  requiredRepeats = 1,
+  requiredRepeats,
 }) {
   const gateFailures = evaluateGates(spec, holdout.candidate)
   if (gateFailures.length) {
@@ -527,8 +528,8 @@ function confirmHoldout({
     aggregation,
     baseline: holdout.baseline ?? {},
     candidate: holdout.candidate ?? {},
-    ladderEnabled,
-    confirmationRepeats: requiredRepeats,
+    ladderEnabled: false,
+    confirmationRepeats: 1,
     spreads,
   })
   const summary = {
@@ -544,32 +545,10 @@ function confirmHoldout({
       reason: `holdout missing required metric: ${compared.missing.join(", ")}`,
     }
   }
-  // The holdout is measured under the same protocol as the selection pair:
-  // both sides must carry the protocol's repeat count before it can confirm.
-  const insufficientSamples = required
-    .map((objective) => {
-      const baseCount =
-        compared.baselineBundles[objective.name]?.samples?.length ||
-        positiveInteger(holdout.baseline?.sample_count, 1)
-      const candCount =
-        compared.candidateBundles[objective.name]?.samples?.length ||
-        positiveInteger(holdout.candidate?.sample_count, 1)
-      return { name: objective.name, baseCount, candCount }
-    })
-    .filter(({ baseCount, candCount }) => baseCount < requiredRepeats || candCount < requiredRepeats)
-    .map(
-      ({ name, baseCount, candCount }) =>
-        `${name} (baseline ${baseCount} of ${requiredRepeats} required, candidate ${candCount} of ${requiredRepeats} required)`,
-    )
-  if (insufficientSamples.length) {
-    return {
-      ...summary,
-      agrees: false,
-      decision: "error",
-      reason: `holdout has insufficient samples: ${insufficientSamples.join(", ")}`,
-    }
-  }
-  if (compared.incompleteBaselines.length) {
+  const referenceRuns = runCount(compared.baselineBundles, required, holdout.baseline ?? {})
+  const candidateRuns = runCount(compared.candidateBundles, required, holdout.candidate ?? {})
+  const short = Math.min(referenceRuns, candidateRuns) < requiredRepeats
+  if (compared.incompleteBaselines.length && !short) {
     return {
       ...summary,
       agrees: false,
@@ -585,12 +564,23 @@ function confirmHoldout({
       reason: `holdout regressed ${compared.violated.join(", ")}`,
     }
   }
-  if (!compared.improved.some((item) => selectionImproved.includes(item.name))) {
+  if (
+    !compared.incompleteBaselines.length &&
+    !compared.improved.some((item) => selectionImproved.includes(item.name))
+  ) {
     return {
       ...summary,
       agrees: false,
       decision: "inconclusive",
       reason: `holdout did not confirm the selection gain in ${selectionImproved.join(", ")}`,
+    }
+  }
+  if (short) {
+    return {
+      ...summary,
+      agrees: false,
+      decision: "promising",
+      reason: `holdout has ${referenceRuns} reference and ${candidateRuns} candidate of ${requiredRepeats} runs per side; measure the rest before keeping`,
     }
   }
   return { ...summary, agrees: true, decision: "keep", reason: null }
@@ -868,16 +858,12 @@ export function decide(input) {
         aggregation,
         selectionImproved: improvedNames,
         spreads,
-        ladderEnabled,
-        requiredRepeats: ladderEnabled
-          ? confirmationRepeats
-          : protocol?.mode === "repeat"
-            ? protocol.repeat_count
-            : 1,
+        requiredRepeats: ladderEnabled ? confirmationRepeats : (protocol?.repeat_count ?? 1),
       })
       if (!holdout.agrees) {
         decision = holdout.decision
-        keepEligible = false
+        keepEligible = decision === "promising"
+        if (keepEligible) nextMeasurement = "holdout"
         reason = holdout.reason
       }
     }

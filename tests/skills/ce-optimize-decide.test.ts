@@ -1613,45 +1613,67 @@ describe("held-out confirmation", () => {
     )
   })
 
-  test("a holdout below the paired repeat protocol cannot confirm a keep", () => {
+  describe("a holdout is held to the protocol's run count", () => {
     const pair = (value: number, count: number) => ({
       gates: { suite_passed: 1 },
       metrics: { wall_seconds: { samples: Array(count).fill(value) } },
     })
-    const spec = hardSpec({
-      stability_mode: "repeat",
-      repeat_count: 3,
-      comparison: { method: "paired", relative_threshold: 0.05, noise_threshold: 1 },
-      measurement: { holdout: { command: "python evaluate.py --holdout" } },
-    })
-    const result = decide({
-      spec,
-      baseline: pair(10, 3),
-      candidate: pair(8, 3),
-      holdout: { baseline: pair(10, 1), candidate: pair(8, 1) },
-    })
-    expect(result.decision).toBe("error")
-    expect(result.eligible).toBe(false)
-    expect(result.holdout?.agrees).toBe(false)
-    expect(result.reason).toBe(
-      "holdout has insufficient samples: wall_seconds (baseline 1 of 3 required, candidate 1 of 3 required)",
-    )
-
-    const ladderSpec = hardSpec({
+    const holdoutSpec = (stability: Record<string, unknown>) =>
+      hardSpec({
+        ...stability,
+        comparison: { method: "paired", relative_threshold: 0.05, noise_threshold: 1 },
+        measurement: { holdout: { command: "python evaluate.py --holdout" } },
+      })
+    const repeat = holdoutSpec({ stability_mode: "repeat", repeat_count: 3 })
+    const ladder = holdoutSpec({
       ladder: { enabled: true, confirmation_repeats: 3, exploratory_pairs: 1 },
-      comparison: { method: "paired", relative_threshold: 0.05, noise_threshold: 1 },
-      measurement: { holdout: { command: "python evaluate.py --holdout" } },
     })
-    const ladderResult = decide({
-      spec: ladderSpec,
-      baseline: pair(10, 3),
-      candidate: pair(8, 3),
-      holdout: { baseline: pair(10, 1), candidate: pair(8, 1) },
+    const selection = { baseline: pair(10, 3), candidate: pair(8, 3) }
+    const spread = spreadRecord({ spec: repeat, baseline: selection.baseline })
+
+    test.each([
+      ["repeat", { spec: repeat }],
+      ["repeat with a recorded spread", { spec: repeat, spread }],
+      ["ladder", { spec: ladder }],
+    ])("%s: a short pair asks for the missing runs, and a full pair keeps", (_name, payload) => {
+      for (const [reference, candidate] of [[1, 1], [3, 1], [1, 3]]) {
+        const short = decide({
+          ...payload,
+          ...selection,
+          holdout: { baseline: pair(10, reference), candidate: pair(8, candidate) },
+        })
+        expect(short.decision).toBe("promising")
+        expect(short.next_measurement).toBe("holdout")
+        expect(short.eligible).toBe(true)
+        expect(short.holdout?.agrees).toBe(false)
+        expect(short.reason).toContain(`${reference} reference and ${candidate} candidate of 3 runs`)
+      }
+      const full = decide({ ...payload, ...selection, holdout: selection })
+      expect(full.decision).toBe("keep")
+      expect(full.next_measurement).toBe("none")
     })
-    expect(ladderResult.decision).toBe("error")
-    expect(ladderResult.eligible).toBe(false)
-    expect(ladderResult.holdout?.agrees).toBe(false)
-    expect(ladderResult.reason).toContain("holdout has insufficient samples: wall_seconds")
+
+    test("a short pair that regresses still reverts", () => {
+      const result = decide({
+        spec: repeat,
+        ...selection,
+        holdout: { baseline: pair(10, 1), candidate: pair(12, 1) },
+      })
+      expect(result.decision).toBe("revert")
+      expect(result.next_measurement).toBe("none")
+    })
+
+    test("aggregates count the runs their snapshot records", () => {
+      const scored = (value: number, runs?: number) => ({
+        gates: { suite_passed: 1 },
+        metrics: { wall_seconds: value },
+        ...(runs ? { sample_count: runs } : {}),
+      })
+      const spec = { ...repeat, comparison: { method: "relative", relative_threshold: 0.05 } }
+      const holdoutOf = (runs?: number) => ({ baseline: scored(10, runs), candidate: scored(8, runs) })
+      expect(decide({ spec, ...selection, holdout: holdoutOf() }).next_measurement).toBe("holdout")
+      expect(decide({ spec, ...selection, holdout: holdoutOf(3) }).decision).toBe("keep")
+    })
   })
 
   test("a holdout gain only in an objective the selection did not improve withholds the keep", () => {

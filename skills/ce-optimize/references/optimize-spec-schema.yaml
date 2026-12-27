@@ -280,10 +280,11 @@ required_fields:
           confirmation. When configured, a keep requires the holdout comparison
           to agree with the selection comparison (decide.mjs takes the second
           snapshot pair as `holdout` and returns `next_measurement: holdout`
-          when it is still missing). Required when metric.primary.type is
-          'judge' and when the run waits between ticks through a wake after
-          turn end; otherwise optional, and its absence is stated in the
-          Phase 1 approval presentation.
+          when it is still missing or has fewer runs than the protocol's
+          count). Required when metric.primary.type is 'judge' and when the
+          run waits between ticks through a wake after turn end; otherwise
+          optional, and its absence is stated in the Phase 1 approval
+          presentation.
         optional_children:
           command:
             type: string
