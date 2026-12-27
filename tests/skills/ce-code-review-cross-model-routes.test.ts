@@ -819,7 +819,7 @@ describe("cross-model-adversarial-review skip paths — non-blocking, no file", 
 
   describe("omp host family resolved from the session's recorded model", () => {
     const FOREIGN_HARNESS_MARKERS = ["CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_CI", "GROK_AGENT", "GROK_SESSION_ID", "CURSOR_AGENT", "CURSOR_CONVERSATION_ID", "OPENCODE_TERMINAL"]
-    const entry = (model: string, role?: string) => JSON.stringify({ type: "model_change", model, ...(role ? { role } : {}) })
+    const entry = (model: string, role?: string, resolvedModelIsFallback?: boolean) => JSON.stringify({ type: "model_change", model, role, resolvedModelIsFallback })
     function ompRun(target: string, lines: string[] | null, extra: NodeJS.ProcessEnv = {}) {
       const sb = sandbox([target])
       const runDir = makeRunDir()
@@ -854,6 +854,14 @@ describe("cross-model-adversarial-review skip paths — non-blocking, no file", 
       expect(calls(sb)).toBe(0)
     })
 
+    test("a return from a fallback to the configured model attests that model", () => {
+      const lines = [entry("openai/gpt-5.4", "fallback", true), entry("anthropic/claude-sonnet-5-5", "fallback", false)]
+      expect(ompRun("codex", lines).r.files).toContain("adversarial-codex.json")
+      const { sb, r } = ompRun("claude", lines)
+      expect(r.files).not.toContain("adversarial-claude.json")
+      expect(calls(sb)).toBe(0)
+    })
+
     test("a later default entry wins and non-default roles are ignored", () => {
       const { r } = ompRun("codex", [entry("openai/gpt-5.4"), entry("anthropic/claude-sonnet-5-5", "smol"), entry("anthropic/claude-opus-4-8")])
       expect(r.files).toContain("adversarial-codex.json")
@@ -864,6 +872,7 @@ describe("cross-model-adversarial-review skip paths — non-blocking, no file", 
       ["a local model", [entry("ollama/llama3")]],
       ["a malformed trailing line after a valid entry", [entry("anthropic/claude-sonnet-5-5"), '{"type":"model_change","mod']],
       ["a latest entry that is a retry fallback", [entry("anthropic/claude-sonnet-5-5"), entry("openai/gpt-5.4", "fallback")]],
+      ["a latest entry that marks its fallback as in force", [entry("openai/gpt-5.4"), entry("anthropic/claude-sonnet-5-5", "fallback", true)]],
       ["a latest entry with the undocumented temporary role", [entry("anthropic/claude-sonnet-5-5"), entry("openai/gpt-5.4", "temporary")]],
       ["a session file with no model_change", [JSON.stringify({ type: "message" })]],
       ["no session file", null],

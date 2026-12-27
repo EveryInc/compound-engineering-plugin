@@ -723,7 +723,8 @@ if { [ "$HOST_HARNESS" = omp ] || [ "$HOST_HARNESS" = pi ]; } && [ "$HOST_PROVID
   # pipefail makes a jq parse failure (torn trailing line) fail the substitution; keep the family unknown then.
   if [ "$HOST_HARNESS" = omp ]; then
     # A fallback or temporary switch (the latter is undocumented by omp but present in real sessions) makes the serving model unknowable.
-    host_model=$(jq -r 'select(.type=="model_change" and ((.role // "default")=="default" or .role=="fallback" or .role=="temporary")) | if .role=="fallback" or .role=="temporary" then "" else .model // "" end' "${PI_SESSION_FILE:-/dev/null}" 2>/dev/null | tail -n 1) || host_model=
+    # A fallback entry with resolvedModelIsFallback false is not a retry: omp set that model itself, for example on returning to the configured one, so it does name the serving model.
+    host_model=$(jq -r 'select(.type=="model_change" and ((.role // "default")=="default" or .role=="fallback" or .role=="temporary")) | if (.role=="fallback" and .resolvedModelIsFallback != false) or .role=="temporary" then "" else .model // "" end' "${PI_SESSION_FILE:-/dev/null}" 2>/dev/null | tail -n 1) || host_model=
   elif [ -n "${PI_SESSION_FILE:-}" ]; then
     # Pi writes each reply with the provider and model that produced it before running the reply's tool calls.
     host_model=$(jq -r 'select(.type=="message" and .message.role=="assistant") | "\(.message.provider // "")/\(.message.model // "")"' "$PI_SESSION_FILE" 2>/dev/null | tail -n 1) || host_model=
