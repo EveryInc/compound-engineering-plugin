@@ -25,6 +25,7 @@ Return:
 - `blockers`: every named blocker, or an empty list when none remain. Stop before every in-scope unit is complete only for a named blocker; a finished intake or a progress point is not one.
 - `recovery_path`: the run/workspace location the controller preserved and checked, when recovery remains; otherwise `null`
 - `settled_decision_conflicts`: conflicts with `session-settled:`-labeled KTDs or Key Decisions encountered during implementation — each entry names the labeled entry, the evidence, and how it was routed (proceeded-and-flagged vs blocker); empty when none
+- `reported_decisions`: every decision reported under **Report the decisions that change the result** in `references/implementation-loop.md`. Each entry states what the choice does, the alternative considered, and why it was rejected. An empty list when there were none.
 - `behavior_change`: whether behavior-bearing code changed
 - `simplified_through`: present only when a phase-boundary `ce-simplify-code` pass ran; the commit SHA its latest pass covered, as `references/implementation-loop.md` records it. Omit the field otherwise.
 - `standalone_shipping_skipped: true`

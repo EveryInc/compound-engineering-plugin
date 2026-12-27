@@ -88,6 +88,7 @@ This file contains the shipping workflow (Phase 3-4). It is loaded when all Phas
 
 3. **Notify User**
    - Summarize what was completed
+   - Include each decision reported under **Report the decisions that change the result** (`references/implementation-loop.md`)
    - Link to PR (if one was created)
    - Note any follow-up work needed
    - Suggest next steps if applicable

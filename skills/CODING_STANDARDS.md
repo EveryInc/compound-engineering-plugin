@@ -25,6 +25,7 @@ A case a stated condition already covers is not a finding; answer it with the co
 - A condition that decides a mutation, an ask, or the next route is in always-loaded prose, or it is read before the first step it governs. Reference pointers often go unread on Codex.
 - A contract that several paths depend on lives in a reference every one of those paths reads.
 - A verdict or next route for a case is stated only by the block that owns that decision. A block that owns something else, such as how deeply to read or another rule's exclusions, says the case is outside it and leaves the verdict to the owner. A second flat verdict competes with the owner, and agents follow the one they met first. See `docs/solutions/skill-design/a-verdict-stated-outside-its-owning-block-competes-with-it.md`.
+- When a run ends in a structured result whose fields one block lists, everything the skill requires the run to report is a named field in that list. A report rule stated only in another block does not reach the result on Codex, which returns the listed fields. See `docs/solutions/skill-design/a-report-rule-outside-the-return-field-list-is-dropped-on-codex.md`.
 - A step that gathers input for a runnable command comes before that command's block, and the command shows a slot for the input. Agents run a command block when they reach it, so a step placed after the block is often skipped.
 - A blocking question offers at most three explicit options and no explicit "Other", because Codex's question tool renders no more and adds its own.
 
@@ -45,6 +46,7 @@ A case a stated condition already covers is not a finding; answer it with the co
 
   A fresh subagent inherits none of the parent's context. The dispatch also says what happens on capacity backpressure versus other failures.
 - Prompts and documents go to peer CLIs on stdin or as a file, so they never hit the OS argument limit.
+- When text must reach another skill's output intact, such as a section of a PR body, the caller composes it and passes it to be rendered verbatim. Text passed as loose context is the callee's to rewrite, and a callee that sees only the handoff drops part of it on Codex. See `docs/solutions/skill-design/portable-agent-skill-authoring.md`.
 
 ## Git and targets
 

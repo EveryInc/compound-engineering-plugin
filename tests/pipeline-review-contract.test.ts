@@ -458,6 +458,23 @@ describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
     }
   })
 
+  test("ce-work's reported decisions reach lfg's PR description, or its close-out when no PR exists", async () => {
+    const returned = await readRepoFile("skills/ce-work/references/return-to-caller.md")
+    const workReturn = await readRepoFile("skills/lfg/references/work-return.md")
+    const shipping = await readRepoFile("skills/lfg/references/shipping.md")
+    const passed = sliceSection(
+      shipping,
+      "## Step 9 — what LFG passes into the default",
+      "## Step 10 — stack handoff from step 9",
+    )
+    const closeOut = sliceSection(shipping, "## Step 11 — close out", "### The optional next-work offer")
+
+    expect(returned).toMatch(/`reported_decisions`:/)
+    expect(workReturn).toContain("`reported_decisions`")
+    expect(passed).toContain("`reported_decisions`")
+    expect(closeOut).toContain("`reported_decisions`")
+  })
+
   test("ce-work returns simplified_through only when a phase-boundary simplify pass ran", async () => {
     const returned = await readRepoFile("skills/ce-work/references/return-to-caller.md")
     const loop = await readRepoFile("skills/ce-work/references/implementation-loop.md")
