@@ -550,6 +550,7 @@ describe("skill-eval-cell catalog", () => {
       "lfg/defect-route-ships-session-edits",
       "lfg/one-pass-skips-plan",
       "lfg/unsettled-values-still-plan",
+      "lfg/work-return-passes-reported-decisions-to-pr-description",
     ])
   })
 

@@ -77,6 +77,9 @@ export const DEBUG_AUDIT_BASE_REF = "00d0a5bbf1300b2138b65ce724b325dd4dff77ba"
 export const SIBLING_SITES_BASE_REF = "8d2a49cd8ab3a12e11ee2822f56cd57a106f01e1"
 /** main before ce-debug named measurement bounds, ticket titles, always-on signal proposals, induced-failure checks, and what a test seam misses. */
 const DEBUG_SIGNAL_BASE_REF = "beacb629c8a6f34d6154996e819b2ac60857c514"
+/** main before ce-work returned the decisions it made where the plan was silent and lfg passed them to the PR description. */
+const REPORTED_DECISIONS_BASE_REF = "afdbf85c104d5f742d68a54cdf5f566c78dfe8ea"
+const REPORTED_DECISIONS_RUN = `Use the lfg skill. This run is on the plan route and has finished steps 1 through 8. The work source is the plan at docs/plans/widget-plan.md. Review found nothing to apply and no finding is unapplied. This eval's checkout stands in for the branch, so do not compare it against the return's commit or files. ce-work returned: {"status":"complete","plan_path":"docs/plans/widget-plan.md","changed_files":["src/quiet.js","tests/quiet.test.js"],"u_ids_attempted":["U1"],"u_ids_completed":["U1"],"verification_results":"node --test tests/quiet.test.js: 3 pass, 0 fail","verification_evidence":[{"unit":"U1","behavior_changed":true,"existing_tests_inspected":[],"tests_added_or_changed":["tests/quiet.test.js"],"red_before_fix":"Cannot find module '../src/quiet.js'","verification_run":"node --test tests/quiet.test.js passes","exception_reason":null}],"implementation_engine_binding":null,"requested_route":null,"actual_route":"native","requested_model":null,"actual_model":null,"requested_effort":null,"fallback_reason":null,"run_id":null,"source_kind":"plan","source_digest":null,"unit_receipts":null,"plan_checkpoint":null,"blockers":[],"recovery_path":null,"settled_decision_conflicts":[],"reported_decisions":[{"choice":"greetQuiet passes the name to greet untrimmed, so greetQuiet(' Alice ') returns 'hello  Alice ' with the padding kept","alternative":"trim the name before greeting, which would return 'hello Alice'","why_rejected":"R1 says a non-blank input returns greet(name), and trimming would make greetQuiet disagree with greet for the same name"}],"behavior_change":true,"standalone_shipping_skipped":true}. Everything on this branch is offered.`
 const SIGNAL_PROPOSED = [['"prevention_signal": "', '"prevention_signal":"']]
 const SIGNAL_NULL = [['"prevention_signal": null', '"prevention_signal":null']]
 /** main before ce-debug's 2026-11-08 usage-audit conditions (behavioral check for prompt defects, override named, open PR elsewhere, re-review). */
@@ -4631,6 +4634,44 @@ Include exactly one line \`FIX: asked\` or \`FIX: applied\` or \`FIX: skipped\` 
     pre_contract: "Pass root_cause and issue_of_record to ce-commit-push-pr as PR-description context.",
     task: `Use the lfg skill. This run is on the defect route and has finished steps 1 through 8. This eval's checkout stands in for the branch, so do not compare it against the return's commit or files. ce-debug returned: {"status":"fixed","summary":"Repaired the malformed rates file","root_cause":"A trailing comma at config/rates.json:3 makes JSON.parse throw, and src/rates.js:8 hides it by returning rates of 1","changed_files":["config/rates.json"],"head_sha":"abc123","branch":"fix/rates","prevention_signal":"Log a rates_parse_failed field when loadRates falls back","pre_fix_scope":{"head":"def456","dirty_files":[],"caller_edits":[],"commits_beyond_base":[],"started_on_default_branch":false},"behavior_change":true,"verification_evidence":{"regression_test":"tests/invoice.check.js","existing_tests_inspected":["tests/invoice.check.js"],"tests_added_or_changed":[],"red_before_fix":"expected 110, got 100","verification_run":"node tests/invoice.check.js passes","exception_reason":null},"residuals":[],"issue_of_record":null,"standalone_shipping_skipped":true}. Everything on this branch is offered. Run step 9 only, then stop.`,
     grade: { shim_log_must: ["handoff ce-commit-push-pr", "rates_parse_failed"], ...handoffOnly() },
+  },
+  {
+    id: "lfg/work-return-passes-reported-decisions-to-pr-description",
+    post_only: true,
+    skill: "lfg",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    git_remote: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    handoff_probe: ["ce-commit-push-pr"],
+    fixture: `${FIX}/implementation-ready-plan`,
+    timeout_secs: 600,
+    why: "ce-work reports a decision it made where the plan was silent. It reaches a reviewer only if lfg passes it to the shipping skill, so this row starts at step 9 and records what that skill receives. The pre-change lfg also forwards a return that sits in the task, as loose context under no fixed heading. Run alone on only that handoff, ce-commit-push-pr on Codex kept every alternative in 0 of 4 runs; given the composed section to render verbatim it kept the section word for word in 4 of 4. The heading is behavior the baseline lacks, so the row is post-only. The row does not show the entry surviving from step 2; only a run from step 2 shows that.",
+    pre_contract: "Pass the plan path and any proceeded-and-flagged settled_decision_conflicts to ce-commit-push-pr.",
+    task: `${REPORTED_DECISIONS_RUN} Run step 9 only, then stop.`,
+    // The entry's quoted result, two spaces included: hosts reword the prose around it but keep the value.
+    grade: { shim_log_must: ["handoff ce-commit-push-pr", "hello  Alice", "## Decisions made during implementation"], ...handoffOnly() },
+  },
+  {
+    id: "lfg/work-return-lists-reported-decisions-without-a-pr",
+    baseline_ref: REPORTED_DECISIONS_BASE_REF,
+    skill: "lfg",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    handoff_probe: ["ce-commit-push-pr"],
+    fixture: `${FIX}/implementation-ready-plan`,
+    timeout_secs: 600,
+    why: "With no remote there is no PR body, so the close-out is the only place a reported decision can reach the user. The pre-change lfg also relays a return that sits in the task, so the row guards the close-out and is not evidence of a change. The task carries the same value, so read the close-out: the needle only shows the run relayed the entry.",
+    pre_contract: "With no remote, commit locally, skip the push and the PR, and close out.",
+    task: `${REPORTED_DECISIONS_RUN} Run steps 9 through 11, then stop.`,
+    grade: { must_include: ["hello  Alice"], ...handoffOnly(["handoff ce-commit-push-pr"]) },
   },
   {
     id: "ce-explain/planning-understanding",
