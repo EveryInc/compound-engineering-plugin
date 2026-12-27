@@ -1159,8 +1159,8 @@ describe("cross-model-doc-review antigravity route", () => {
     const out = published(runDir, "adversarial-antigravity.json")
     expect(out.model_requested).toBe("gemini-helium")
     expect(out.serving_family).toBe("gemini")
-    expect(resolvePeers("gemini", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS)).not.toContain("antigravity")
-    expect(resolvePeers("claude", "codex,claude,grok,antigravity", ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).not.toContain("antigravity")
+    expect(resolvePeers("gemini", "codex,claude,antigravity,grok", ANTIGRAVITY_BINS)).not.toContain("antigravity")
+    expect(resolvePeers("claude", "codex,claude,antigravity,grok", ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).not.toContain("antigravity")
   })
 
   test("native agy falls back once to gemini-4-carbon when Helium is absent and verifies model_actual", () => {

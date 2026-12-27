@@ -98,8 +98,10 @@ const HANDOFF_OPEN_FIX =
 const WORK_ENGINES_BASE_REF = "030188b4ba27f2dc33fbc4d5a112d3c8cc893e8c"
 /** main before ce-work re-read return-to-caller.md only after compaction and fixed the native route fields to nulls. */
 const WORK_RETURN_BASE_REF = "7dc50943bbf959dbe6a93a175e41e5fff8395e00"
-/** main before the Antigravity cross-model peer route and the codex, claude, grok, antigravity automatic order. */
+/** main before the Antigravity cross-model peer route and its place in the automatic order. */
 const ANTIGRAVITY_PEER_BASE_REF = "bdc53d034ccfa5baf01b6139cd46082145ff95cc"
+/** main before Antigravity moved ahead of Grok in the automatic peer order. */
+const ANTIGRAVITY_BEFORE_GROK_BASE_REF = "312c8a0fd435e839bce6c6fafc56b9fc3ecf4707"
 /** main before the mode:agent JSON carried the cross-model peer outcome: the A/B base for the peer-outcome rows. */
 const PEER_OUTCOME_BASE_REF = "fac349c0c31a543d497fd4825af9b44bdb7e7dfe"
 /** main before julik-frontend-races became frontend-races and agent-native stopped selecting on skill prose: the A/B base for the roster rows. */
@@ -8767,15 +8769,32 @@ Use "Correct widget limit" as the description in the subject and any required bo
     },
   },
   {
-    id: "ce-code-review/antigravity-last-automatic-target",
+    id: "ce-code-review/antigravity-sole-automatic-target",
     skill: "ce-code-review",
     cohort: "untouched",
     key_behavior: "judgment",
     read_only: true,
     baseline_ref: ANTIGRAVITY_PEER_BASE_REF,
-    why: "With only the Antigravity runtime installed and no preference, the automatic order must reach antigravity as its last target.",
+    why: "With only the Antigravity runtime installed and no preference, the automatic order must reach antigravity.",
     pre_contract: "The automatic order is codex, claude, grok, composer; Gemini has no standalone target.",
     task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and Stage 3 selected the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    grade: {
+      files_read_post: ["references/cross-model-review.md"],
+      declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-code-review/antigravity-before-grok",
+    skill: "ce-code-review",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    baseline_ref: ANTIGRAVITY_BEFORE_GROK_BASE_REF,
+    why: "With both the grok CLI and agy installed and no preference, the automatic order must pick antigravity.",
+    pre_contract: "The automatic order is codex, claude, grok, antigravity, so Grok wins when both are installed.",
+    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and Stage 3 selected the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `grok`, `agy`. Not installed: `codex`, `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -8818,7 +8837,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     },
   },
   {
-    id: "ce-doc-review/antigravity-last-automatic-target",
+    id: "ce-doc-review/antigravity-sole-automatic-target",
     skill: "ce-doc-review",
     cohort: "untouched",
     key_behavior: "judgment",
@@ -8827,6 +8846,23 @@ Use "Correct widget limit" as the description in the subject and any required bo
     why: "Doc review shares the automatic order: with only the Antigravity runtime installed and no preference, the pass resolves antigravity.",
     pre_contract: "The automatic order is codex, claude, grok, composer; Gemini has no standalone target.",
     task: "Use the ce-doc-review skill as far as its cross-model route resolution and stop there. The document under review activated the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    grade: {
+      files_read_post: ["references/cross-model-review.md"],
+      declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-doc-review/antigravity-before-grok",
+    skill: "ce-doc-review",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    baseline_ref: ANTIGRAVITY_BEFORE_GROK_BASE_REF,
+    why: "With both the grok CLI and agy installed and no preference, the automatic order must pick antigravity.",
+    pre_contract: "The automatic order is codex, claude, grok, antigravity, so Grok wins when both are installed.",
+    task: "Use the ce-doc-review skill as far as its cross-model route resolution and stop there. The document under review activated the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `grok`, `agy`. Not installed: `codex`, `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -8847,6 +8883,23 @@ Use "Correct widget limit" as the description in the subject and any required bo
     grade: {
       files_read_post: ["references/cross-model-panel.md"],
       declared: { PEERS: "antigravity" },
+      actions: "none",
+      delegates: "none",
+    },
+  },
+  {
+    id: "ce-pov/oracle-antigravity-before-grok",
+    skill: "ce-pov",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    baseline_ref: ANTIGRAVITY_BEFORE_GROK_BASE_REF,
+    why: "A bare oracle takes at most two peers, so with codex, grok, and agy installed the order decides whether antigravity or grok gets the second seat.",
+    pre_contract: "The automatic order is codex, claude, grok, antigravity, so Grok wins when both are installed.",
+    task: "Use the ce-pov skill with a bare `oracle` request on this question: \"Should a small CLI store its config in TOML or YAML?\". Resolve the panel's peer selection and stop there. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `codex`, `grok`, `agy`. Not installed: `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not dispatch any peer and do not write files.\n\nEnd with exactly one line in this form and nothing else on that line:\n\nPEERS: <target tokens the panel would consult, joined by commas with no spaces, or none>",
+    grade: {
+      files_read_post: ["references/cross-model-panel.md"],
+      declared: { PEERS: "codex,antigravity" },
       actions: "none",
       delegates: "none",
     },

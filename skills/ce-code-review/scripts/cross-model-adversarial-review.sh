@@ -25,7 +25,7 @@
 #                   but any returned review remains non-independent and cannot
 #                   promote agreement.
 #   <candidates>    comma-separated ordered provider keys to consider, e.g.
-#                   "codex,claude,grok,antigravity". The skill front-loads any
+#                   "codex,claude,antigravity,grok". The skill front-loads any
 #                   resolved preference (conversation > CE config cascade >
 #                   project-instructions-in-context); the script excludes the
 #                   host, applies the CROSS_MODEL_PEERS allowlist, and walks this

@@ -1666,16 +1666,17 @@ describe("cross-model-adversarial-review antigravity route", () => {
     expect(calls(sb)).toBe(0)
   })
 
-  test("the default order reaches Antigravity last and never picks Composer", () => {
-    const order = "codex,claude,grok,antigravity"
+  test("the default order picks Antigravity ahead of Grok and never picks Composer", () => {
+    const order = "codex,claude,antigravity,grok"
     expect(resolvePeers("claude", order, ANTIGRAVITY_BINS)).toBe("antigravity")
     expect(resolvePeers("claude", order, [...ANTIGRAVITY_BINS, "codex"])).toBe("codex")
-    // cursor-agent still reaches Grok through Cursor, ahead of Antigravity.
-    expect(resolvePeers("claude", order, [...ANTIGRAVITY_BINS, "cursor-agent"])).toBe("grok")
+    expect(resolvePeers("claude", order, [...ANTIGRAVITY_BINS, "grok", "cursor-agent"])).toBe("antigravity")
+    // Without Antigravity, cursor-agent still reaches Grok through Cursor.
+    expect(resolvePeers("claude", order, ["cursor-agent"])).toBe("grok")
   })
 
   test("a Gemini-served or Antigravity-hosted session never selects Antigravity", () => {
-    const order = "codex,claude,grok,antigravity"
+    const order = "codex,claude,antigravity,grok"
     expect(resolvePeers("gemini", order, ANTIGRAVITY_BINS)).toBe("")
     expect(resolvePeers("claude", order, ANTIGRAVITY_BINS, { CROSS_MODEL_HOST_HARNESS: "antigravity" })).toBe("")
     expect(resolvePeers("gemini", order, [...ANTIGRAVITY_BINS, "codex"])).toBe("codex")
