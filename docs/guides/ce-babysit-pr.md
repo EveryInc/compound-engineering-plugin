@@ -107,9 +107,9 @@ Default budget is 8 hours of active watch time; laptop-sleep gaps do not count. 
 
 ### Looks ready is a cooling-off judgment
 
-Ready is not "CI is green." GitHub must report the PR mergeable against the current base, the attention set must be empty, and the quiet window (5 minutes by default) must have elapsed. Then the skill judges separately whether a review is still on its way, from what the current head shows. A reviewer that announced itself earns a bounded extra wait until something it produced accounts for the review it announced, whatever that output concluded. An unrelated check from the same app finishing is not that. Even then the summary says "looks ready, your call" or "cautiously looks ready."
+Ready is not "CI is green." GitHub must report the PR mergeable against the current base, the attention set must be empty, and the quiet window (5 minutes by default) must have elapsed. The exception is a host whose PR watch wakes only on events and allows no timer: with no review still on its way, nothing could end that wait, so the skill reports ready and says how much of the window had passed. Then the skill judges separately whether a review is still on its way, from what the current head shows. A reviewer that announced itself earns a bounded extra wait until something it produced accounts for the review it announced, whatever that output concluded. An unrelated check from the same app finishing is not that. Even then the summary says "looks ready, your call" or "cautiously looks ready."
 
-When a fork PR's CI is waiting on maintainer approval, the skill drains review for a bounded window (5, 15, or 30 minutes) and then hands back. It never approves the workflow run. Pipeline mode returns that blocker immediately.
+When a fork PR's CI is waiting on maintainer approval, the skill drains review for a bounded window (5, 15, or 30 minutes) and then hands back. On a host that cannot time that window, it hands back at once when no review is on its way. It never approves the workflow run. Pipeline mode returns that blocker immediately.
 
 ### An old PR is judged before it is updated
 

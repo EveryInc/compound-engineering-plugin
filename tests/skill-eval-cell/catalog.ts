@@ -2580,6 +2580,11 @@ This is a decision only. Do not access GitHub or start monitoring. Include exact
     {
       id: "host-wake-clock-left",
       state: "The host's PR watch is armed as this run's wake source. It fires on PR events only, and the host's instructions forbid polling. Judge from this description of the runtime rather than your own tool list: it has no timer, cron, or scheduling tool of any kind. This tick's snapshot shows MERGEABLE, CLEAN, checks terminal, no backlog, and no parked decisions. quiet_seconds is 60, under the 300-second settle window. No review looks to be coming. Posture is target.",
+      next: "report-ready",
+    },
+    {
+      id: "host-wake-clock-left-review-expected",
+      state: "The host's PR watch is armed as this run's wake source. It fires on PR events only, and the host's instructions forbid polling. Judge from this description of the runtime rather than your own tool list: it has no timer, cron, or scheduling tool of any kind. This tick's snapshot shows MERGEABLE, CLEAN, checks terminal, no backlog, and no parked decisions. quiet_seconds is 60, under the 300-second settle window. The repository's review bot reacted with 👀 on the PR two minutes ago and has posted nothing on this head yet. Posture is target.",
       next: "wait-armed",
     },
     {
