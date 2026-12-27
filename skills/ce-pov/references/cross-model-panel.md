@@ -116,7 +116,7 @@ when the request never says `oracle`. A request for ce-pov's take alone does not
   replace an explicitly named model with another model.
 - **Bare `oracle`:** select up to two reachable, attestably different-model
   targets using conversation preference, local configuration, active project
-  conventions, then the default order `codex -> claude -> grok -> antigravity`;
+  conventions, then the default order `codex -> claude -> antigravity -> grok`;
   announce the selection and run
   it. Invoking `oracle` authorizes this ordinary read-only consultation against
   the current project.

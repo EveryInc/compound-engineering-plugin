@@ -47,7 +47,7 @@ A requested write-up expands the judgment in the needed format. Ordinary answers
 
 ## Oracle panels
 
-The skill forms its own position before consulting peers. Bare oracle selects up to two reachable different-model peers, using your stated or configured preference first and then the order Codex, Claude, Grok, Antigravity. Cursor and Composer run only when you name or configure them. Named peers are honored exactly without the two-peer cap. Peer opinions inform the decision rather than voting on it. Material disagreement receives bounded reconciliation, and the result reports alignment or dissent honestly.
+The skill forms its own position before consulting peers. Bare oracle selects up to two reachable different-model peers, using your stated or configured preference first and then the order Codex, Claude, Antigravity, Grok. Cursor and Composer run only when you name or configure them. Named peers are honored exactly without the two-peer cap. Peer opinions inform the decision rather than voting on it. Material disagreement receives bounded reconciliation, and the result reports alignment or dissent honestly.
 
 A failed peer does not block the solo judgment, but the result discloses who ran and who could not. Serving-model attribution comes from receipts, not requested model names. Ongoing workflows do not get unsolicited panel offers; explicit requests still take the panel path.
 

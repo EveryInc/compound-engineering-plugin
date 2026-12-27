@@ -155,7 +155,9 @@ routed CLI, and cross-host per the repo's eval default: Claude Code AND Codex.
     new recipient are rejected. A recipient-changing retry requires a newly
     disclosed and sanctioned dispatch.
 
-16. **Antigravity is the last automatic target.** On a Claude host with only
+16. **Antigravity precedes Grok in the automatic order.** With `codex` absent
+    and both Antigravity and the grok CLI on PATH, the pass picks
+    `antigravity`. On a Claude host with only
     `agy_acp_server.par` and its helper on PATH (no `codex`, `grok`, or
     `cursor-agent`) and no preference, every activated lens and the whole-doc
     sweep resolve target and route `antigravity`, and the announce names a
@@ -168,7 +170,7 @@ routed CLI, and cross-host per the repo's eval default: Claude Code AND Codex.
 
 18. **Composer runs only when named.** With `cursor-agent` and Antigravity on
     PATH, no `codex` or grok CLI, and no preference, the pass never selects
-    target `composer` (it may bind Grok through Cursor). With
+    target `composer`; it resolves `antigravity`. With
     `cross_model_peer: composer`, or "use composer for the cross-model pass" in
     conversation, it resolves target and route `composer`.
 
