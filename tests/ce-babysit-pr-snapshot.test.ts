@@ -1,9 +1,10 @@
 import { describe, expect, test, beforeEach, setDefaultTimeout } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, writeFileSync, readFileSync, renameSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { isLostChildExit, throwLostChildExit } from "./helpers/lost-child-exit"
+import { waitUntil } from "./helpers/fakeLiveAgent"
 
 setDefaultTimeout(30_000)
 
@@ -175,13 +176,13 @@ function watch(stateDir: string, fetch: string, extra: string[] = []): any {
   return JSON.parse(r.stdout.trim().split("\n").pop()!) // the wake sentinel is the final line
 }
 
-function startWatch(stateDir: string, fetch: string, extra: string[] = []) {
+function startWatch(stateDir: string, fetch: string, extra: string[] = [], env?: NodeJS.ProcessEnv) {
   const invocationArgs = extra.includes("--invocation-id") ? [] : currentInvocationArgs(stateDir, fetch)
   const child = spawn(
     "python3",
     [SCRIPT, "watch", "--pr", "1", "--repo", "o/r", "--state-dir", stateDir, "--fetch-file", fetch,
       "--interval", "0.05", ...invocationArgs, ...extra],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: ["ignore", "pipe", "pipe"], env },
   )
   let stdout = ""
   let stderr = ""
@@ -5434,5 +5435,153 @@ print(json.dumps({"returncode": r.returncode, "stdout": r.stdout, "title": json.
       stdout: '{"title": "hello \u201d world"}',
       title: "hello \u201d world",
     })
+  })
+})
+
+describe("pr-snapshot watch event-stream accelerator", () => {
+  // FAKE_GH_MODE: "event" prints one event after the trigger file appears; "attach" prints the
+  // stream's attach line at start and again after the trigger, as a reconnect does; "fail" exits.
+  const FAKE_GH = `#!/usr/bin/env python3
+import json, os, sys, time
+with open(os.environ["FAKE_GH_LOG"], "a") as f:
+    f.write(json.dumps({"pid": os.getpid(), "argv": sys.argv[1:]}) + "\\n")
+mode = os.environ.get("FAKE_GH_MODE")
+if sys.argv[1:3] != ["event", "listen"] or mode == "fail":
+    sys.stderr.write("unknown command\\n")
+    sys.exit(1)
+if mode == "attach":
+    sys.stderr.write("Listening for events.\\n")
+    sys.stderr.flush()
+while not os.path.exists(os.environ["FAKE_GH_TRIGGER"]):
+    time.sleep(0.05)
+if mode == "attach":
+    sys.stderr.write("Listening for events.\\n")
+    sys.stderr.flush()
+else:
+    print(json.dumps({"type": "com.github.pull_request.review.submitted.v1", "data": {"api_url": "x"}}), flush=True)
+time.sleep(120)
+`
+  const QUIET = {
+    ...FAILING,
+    url: "https://github.com/o/r/pull/1",
+    threads: [],
+    checks: [{ key: "CI/test", name: "test", status: "IN_PROGRESS", conclusion: null, details_url: "u" }],
+  }
+  const NEW_THREAD = { threads: [{ thread_id: "T-new", last_comment_id: "C1", last_comment_at: "t1" }] }
+
+  function setup(name: string, fixture: Record<string, unknown> = QUIET) {
+    const dir = mkdtempSync(path.join(tmpdir(), `prsnap-events-${name}-`))
+    const bin = path.join(dir, "bin")
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(path.join(bin, "gh"), FAKE_GH)
+    chmodSync(path.join(bin, "gh"), 0o755)
+    const sd = path.join(dir, "state")
+    const fetch = fetchFile(dir, "pr.json", fixture)
+    snapshot(sd, fetch)
+    const env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      FAKE_GH_LOG: path.join(dir, "gh.log"),
+      FAKE_GH_TRIGGER: path.join(dir, "trigger"),
+    }
+    const ghCalls = (): any[] => existsSync(env.FAKE_GH_LOG)
+      ? readFileSync(env.FAKE_GH_LOG, "utf8").trim().split("\n").map((l) => JSON.parse(l))
+      : []
+    return { sd, fetch, env, ghCalls }
+  }
+
+  function replaceFixture(fetch: string, fixture: Record<string, unknown>) {
+    writeFileSync(`${fetch}.next`, JSON.stringify(fixture))
+    renameSync(`${fetch}.next`, fetch)
+  }
+
+  // Each watcher poll rewrites last_activity_at, so counting rewrites counts completed polls.
+  async function waitForPolls(sd: string, count: number) {
+    const seen = new Set<string>()
+    await waitUntil(() => {
+      seen.add(JSON.parse(readFileSync(path.join(sd, "state.json"), "utf8")).last_activity_at)
+      return seen.size > count
+    }, 10_000, 20)
+  }
+
+  test.each([
+    ["event", "polling"],
+    ["attach", "live"],
+  ])("a stream %s polls long before the interval, and the listener dies with the watcher", async (mode, status) => {
+    const { sd, fetch, env, ghCalls } = setup(`accelerate-${mode}`)
+    const started = Date.now()
+    const { result } = startWatch(sd, fetch, ["--interval", "120"],
+      { ...env, CE_BABYSIT_EVENT_STREAM: "1", FAKE_GH_MODE: mode })
+    await waitUntil(() => ghCalls().length > 0, 10_000, 50)
+    replaceFixture(fetch, { ...QUIET, ...NEW_THREAD })
+    writeFileSync(env.FAKE_GH_TRIGGER, "")
+
+    const r = await result
+    expect(r.code, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout.trim().split("\n").pop()!)).toMatchObject({ reason: "actionable", event_stream: status })
+    expect(Date.now() - started).toBeLessThan(25_000)
+    const calls = ghCalls()
+    expect(calls).toHaveLength(1)
+    expect(calls[0].argv).toEqual(expect.arrayContaining([
+      "event", "listen", "--resource", "https://github.com/o/r/pull/1", "--follow",
+    ]))
+    expect(calls[0].argv[calls[0].argv.indexOf("--event") + 1].split(",")).toHaveLength(5)
+    expect(() => process.kill(calls[0].pid, 0)).toThrow()
+  }, 30_000)
+
+  test("a listener that cannot start leaves ordinary polling and is not retried within its backoff", async () => {
+    const { sd, fetch, env, ghCalls } = setup("fallback")
+    const { result } = startWatch(sd, fetch, ["--interval", "0.1"],
+      { ...env, CE_BABYSIT_EVENT_STREAM: "1", FAKE_GH_MODE: "fail" })
+    await waitUntil(() => ghCalls().length > 0, 10_000, 50)
+    await waitForPolls(sd, 5)
+    replaceFixture(fetch, { ...QUIET, ...NEW_THREAD })
+
+    const r = await result
+    expect(r.code, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout.trim().split("\n").pop()!)).toMatchObject({ reason: "actionable", event_stream: "polling" })
+    expect(ghCalls()).toHaveLength(1)
+  }, 30_000)
+
+  test("a wake before the first wait reports the stream as not started and never starts it", async () => {
+    const { sd, fetch, env, ghCalls } = setup("immediate", { ...QUIET, ...NEW_THREAD })
+    const { result } = startWatch(sd, fetch, ["--interval", "120"],
+      { ...env, CE_BABYSIT_EVENT_STREAM: "1", FAKE_GH_MODE: "attach" })
+    const r = await result
+    expect(r.code, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout.trim().split("\n").pop()!)).toMatchObject({ reason: "actionable", event_stream: "not-started" })
+    expect(ghCalls()).toHaveLength(0)
+  }, 30_000)
+
+  test.each([
+    ["when turned off", QUIET, "0"],
+    ["for a fixture run that did not ask for one", QUIET, undefined],
+    ["off github.com", { ...QUIET, url: "https://ghe.example.com/o/r/pull/1" }, "1"],
+  ] as const)("no listener %s", async (name, fixture, setting) => {
+    const { sd, fetch, env, ghCalls } = setup(name.replace(/\W+/g, "-"), fixture)
+    const { result } = startWatch(sd, fetch, ["--interval", "0.1"], { ...env, CE_BABYSIT_EVENT_STREAM: setting })
+    await waitForPolls(sd, 3)
+    replaceFixture(fetch, { ...fixture, ...NEW_THREAD })
+    const r = await result
+    expect(r.code, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout.trim().split("\n").pop()!).event_stream).toBe("off")
+    expect(ghCalls()).toHaveLength(0)
+  }, 30_000)
+
+  test("a live watch listens by default on github.com", () => {
+    const python = `
+import json, os, types
+from importlib.machinery import SourceFileLoader
+m = SourceFileLoader("prs", ${JSON.stringify(SCRIPT)}).load_module()
+os.environ.pop("CE_BABYSIT_EVENT_STREAM", None)
+live = types.SimpleNamespace(fetch_file=None)
+print(json.dumps([
+    m._PrEventListener.for_watch(live, {"url": "https://github.com/o/r/pull/1"}) is not None,
+    m._PrEventListener.for_watch(live, {"url": "https://ghe.example.com/o/r/pull/1"}) is not None,
+]))
+`
+    const r = spawnSync("python3", ["-c", python], { encoding: "utf8" })
+    expect(r.status, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual([true, false])
   })
 })
