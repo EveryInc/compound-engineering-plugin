@@ -273,6 +273,15 @@ Numbering breaks when units are reordered, split, or deleted. U-IDs stay put, so
 **Why does the confidence check run automatically?**
 The expensive moment to discover a thin section is during execution, not during planning. Auto-deepening runs while research context is still warm.
 
+**When should I ask for a platform skill?**
+Ask before the first decision its guidance could change. For example, if you're scheduling a job with Vercel Cron:
+
+- During `ce-brainstorm`, check the current schedule limits if they determine whether the feature is feasible.
+- During `ce-plan`, ask for the installed Vercel skill before choosing how to handle missed runs. Record the decision and how to test it in the plan.
+- During `ce-work`, consult the skill again if you need implementation details, such as how to configure the schedule.
+
+Official docs can confirm platform limits. A skill can also recommend patterns or walk you through setup. When `ce-plan` runs its best-practices researcher, the researcher checks available skills for relevant guidance. Reading that guidance doesn't run the skill's workflow. If you need that workflow, name the skill and ask the agent to run it.
+
 **What if I want to keep the existing plan and just review it?**
 Use the deepen fast path: `/ce-plan deepen <plan>`. It runs interactively, presenting findings one by one for accept/reject.
 
