@@ -4,9 +4,16 @@ Every command below is `"$PY" "$SKILL_DIR/scripts/autonomous.py" <subcommand>`, 
 
 ## Begin
 
-`begin` before making a branch or worktree, so a run that finds the lock leaves nothing behind. It returns a `token`; pass it as `--token` to every later command that takes one (`answer` does not). `mode: contribute` means this account is not the one these settings speak for: it cannot push here, or this is a fork of the repository that has the contract. Read `references/contribute.md` instead; nothing lands from here. `mode: blocked` means every landing waits on one parked answer and a run has already come back with nothing: tell the owner that one thing once, when `tell_owner` is true, through whatever this run may use, with its recommendation; then stop, without a board or digest. With a person here who wants other work done, `begin --anyway`. `locked` means another run is active: report its `holder` and when the lease `expires`, and stop, without a digest or a board; what the board shows in flight is that run's. Settle or close this thread only when it is this run's alone: a schedule may reuse one thread, and settling it ends the run that holds the lock. `report-only` means observe, report, and stop.
+Run `begin` before making a branch or worktree so a run that finds the lock leaves nothing behind.
 
-Whatever happens after a token is issued, finish with `end --token`. `heartbeat` when a wait is long: the lease expires after three hours without a write, and a run that loses it stops at once. `--help` shows which take one; `turn`, `check`, `gate`, `observe` and `digest` do not. No report, brief or log repeats a token.
+- On `locked`, report the `holder` and when the lease `expires`, then stop without a board or digest. The work in flight belongs to the holder. Settle or close this thread only if this run alone uses it. A schedule may reuse one thread, and settling it ends the run that holds the lock.
+- In `mode: contribute`, the settings do not authorize this account to land work here. It cannot push here or this is a fork of the repository that has the contract. Read `references/contribute.md` instead. Nothing lands from here.
+- In `mode: blocked`, every landing waits on one parked answer and a run has already come back with nothing. Only when `tell_owner` is true, send the owner that question and its recommendation once through a channel this run may use. Stop without a board or digest. With a person here who wants other work done, use `begin --anyway`.
+- In `mode: report-only`, observe, report, and stop.
+
+When `begin` returns a lease token, pass it as `--token <t>` to each subcommand whose `--help` lists that option. You can preview checks with `test --dry-run` without a token. You need the token to run `test`, record tip checks with `check --saved` or preview cleanup with `clean --dry-run`. Never include the token in a report, brief or log.
+
+Use `heartbeat --token <t>` during long waits. The lease expires after three hours without a write. Stop immediately if you lose it. Whatever happens after a token is issued, finish with `end --token <t>`.
 
 ## The board
 
