@@ -418,4 +418,8 @@ describe("what the run is told", () => {
     expect(section("End")).toContain("references/trail.md")
     for (const command of ["`chose --token", "`audit --token", "`flags --token"]) expect(ref("trail.md")).toContain(command)
   })
+
+  test("a brief leaves each helper on the model its own skill chooses, within the owner's limit (#2207)", () => {
+    expect(ref("run.md")).toContain("within the owner's limit, each native helper runs on the model chosen by the skill that starts it")
+  })
 })
