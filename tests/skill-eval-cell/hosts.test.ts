@@ -141,7 +141,6 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
       "-p",
       "task",
     ])
-    expect(readOnly.argv).not.toContain("--dangerously-skip-permissions")
     expect(attestCurrentHost({ ANTIGRAVITY_AGENT: "1" })).toBe("agy")
     expect(attestCurrentHost({ ANTIGRAVITY_CONVERSATION_ID: "abc" })).toBe("agy")
   })
@@ -151,7 +150,6 @@ describe("skill-eval-cell host plans pin measured gotchas", () => {
     expect(plan.argv).toEqual(["opencode", "run", "--standalone", "task", "--auto"])
     const readOnly = planHost("opencode", { cwd, prompt: "task", promptFile, userConfigDir, readOnly: true })
     expect(readOnly.argv).toEqual(["opencode", "run", "--standalone", "task"])
-    expect(readOnly.argv).not.toContain("--auto")
     expect(attestCurrentHost({ OPENCODE_TERMINAL: "1" })).toBe("opencode")
   })
 

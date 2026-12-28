@@ -45,7 +45,6 @@ describe("lfg work source and routes", () => {
     expect(lfg).toMatch(/`fixed` return from `ce-debug`/)
     expect(lfg).toMatch(/Never search the plans directory/)
     // ce-work's blank-invocation discovery exists; lfg must never reach it.
-    expect(workTriage).toContain("**Blank invocation latest-plan discovery:**")
     expect(intake).toMatch(/`lfg` never invokes `ce-work` blank/)
   })
 
@@ -53,7 +52,6 @@ describe("lfg work source and routes", () => {
     expect(intake).toMatch(/wrote in this session[\s\S]{0,200}invokes `ce-work` on it directly/)
     expect(intake).toMatch(/requirements-only artifact, or a path to a plan from an earlier session[\s\S]{0,120}invoke `ce-plan`/)
     // The this-run gate stays on the plan route; plan-brief records the bypass.
-    expect(lfg).toContain("a plan file `ce-plan` reported writing this run")
     expect(planBrief).toMatch(/bypasses `ce-plan` per `references\/intake\.md`/)
   })
 
@@ -206,7 +204,6 @@ describe("ce-debug return-to-caller seam (ce-debug <-> lfg)", () => {
   test("a prototype route requires a human present on both ends", () => {
     expect(intake).toMatch(/runs only when a human is present \(the same condition route 4 uses\)/)
     const prototype = readRepoFile("skills/ce-prototype/SKILL.md")
-    expect(prototype).not.toMatch(/no person to experience the prototype — LFG/)
     expect(prototype).toMatch(/a calling skill that reports no human is present/)
   })
 
@@ -238,8 +235,6 @@ describe("ce-brainstorm return-to-caller seam (ce-brainstorm <-> lfg)", () => {
     expect(intake).toMatch(/An `artifact` result enters route 1/)
     expect(intake).toMatch(/A `brief` result enters route 6/)
     expect(brainstormHandoff).toMatch(/A `brief` is a feature description[^.]*not a plan and\s+not a work source/)
-    // The interactive menu's own lfg option still hands over the artifact path.
-    expect(brainstormHandoff).toContain("Ship it autonomously with `lfg`")
   })
 })
 

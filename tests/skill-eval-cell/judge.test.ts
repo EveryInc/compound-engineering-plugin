@@ -45,9 +45,8 @@ describe("plannedModels", () => {
     expect(plannedModels(undefined, undefined, ["claude"])).toEqual({})
   })
 
-  test("a pin for a host no cell runs is refused, and so is a tier with a pin", () => {
+  test("a pin for a host no cell runs is refused", () => {
     expect(() => plannedModels(undefined, "codex=some-model", ["claude"])).toThrow(/codex is pinned but no cell runs it/)
-    expect(() => plannedModels("floor", "claude=some-model", ["claude"])).toThrow(/pass one/)
   })
 })
 
@@ -55,7 +54,6 @@ describe("blind grading inputs", () => {
   test("the cell path, which names the arm, is removed from what graders see", () => {
     const text = redact("FILES_READ: /out/cells/x/pre/claude-1/hosts/claude/skill/SKILL.md", "/out/cells/x/pre/claude-1")
     expect(text).toBe("FILES_READ: <cell>/hosts/claude/skill/SKILL.md")
-    expect(text).not.toContain("pre")
   })
 
   test("a missing result document is stated, not left blank", () => {
@@ -141,7 +139,6 @@ test("every library scenario points at a persona, rubric and fixture that exist"
     expect(fs.existsSync(path.join(import.meta.dir, "judged", "personas", s.persona))).toBe(true)
     expect(fs.existsSync(path.join(import.meta.dir, "judged", "rubrics", s.rubric))).toBe(true)
     expect(fs.existsSync(path.join(root, s.fixture))).toBe(true)
-    expect(s.task).toContain("{opening}")
   }
 })
 

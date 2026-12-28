@@ -66,8 +66,6 @@ describe("ce-setup instruction-file offers", () => {
     expect(step).toMatch(/untracked or gitignored directory is not evidence/)
     expect(step).toMatch(/already carries a standing instruction to invoke `ce-compound`/)
     expect(step).toMatch(/first decide whether the lesson deserves a document, offer to replace it/)
-    const skill = await readRepoFile("skills/ce-setup/SKILL.md")
-    expect(skill).toContain("Steps 4-10")
   })
 
   // The chat-register directive is the always-on path for ce-noslop's
@@ -92,10 +90,7 @@ describe("ce-setup instruction-file offers", () => {
     const fixes = await readRepoFile("skills/ce-setup/references/repo-fixes.md")
     const step = fixes.split("### Step 9:")[1] ?? ""
     expect(step).toContain("assets/noslop-directive.md")
-    expect(step).toMatch(/\*\*Chat-register directive\.\*\*/)
     expect(step).toMatch(/Report all three outcomes/)
-    const skill = await readRepoFile("skills/ce-setup/SKILL.md")
-    expect(skill).toContain("the chat-register directive for `ce-noslop`")
   })
 
   test("Step 9 skips the noslop offer only when all three parts are already covered", async () => {

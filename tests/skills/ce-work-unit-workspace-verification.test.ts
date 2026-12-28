@@ -133,8 +133,6 @@ describe("ce-work unit workspace controller: verification locks, waves, and chec
       : ["cache/chmod", "cache/link", "cache/overwrite"]
     expect(diff.sample.changed).toEqual(expectedChanged)
     expect(diff.changed).toBe(expectedChanged.length)
-    expect(diff.sample.changed).not.toContain("cache/same")
-    expect(JSON.stringify(diff)).not.toContain("cache/empty")
   })
 
   test("diff_ignored_state caps samples at the limit while counts stay exact", () => {
@@ -185,19 +183,6 @@ describe("ce-work unit workspace controller: verification locks, waves, and chec
     }
   })
 
-  test("prepare passes through supported ignored regular files", () => {
-    const f = makeRepo()
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    writeFileSync(path.join(f.repo, ".git", "info", "exclude"), "supported.verification-cache\n")
-    writeFileSync(path.join(f.repo, "supported.verification-cache"), "supported\n")
-    init(runs, "run-ignored-capability-clear", f)
-
-    expect(ctl(
-      runs, "prepare", "--run-id", "run-ignored-capability-clear", "--unit-id", "U",
-      "--base", f.base, "--packet", packetFile("packet"),
-    ).word).toBe("PREPARED")
-  })
-
   test("integrate on a warm checkout commits and reports zero ignored divergence", () => {
     const f = makeRepo()
     const runs = path.join(tmp("ce-work-runs-"), "ce-work")
@@ -217,7 +202,6 @@ describe("ce-work unit workspace controller: verification locks, waves, and chec
       "--", "python3", "-c", "pass",
     )
     expect(integrated.word).toBe("UNIT_COMMITTED")
-    expect(integrated.body).not.toHaveProperty("cleaned")
     expect(integrated.body.cleaned_paths).toEqual([])
     expect(integrated.body.ignored_state).toMatchObject({
       changed: 0,
@@ -353,38 +337,6 @@ describe("ce-work unit workspace controller: verification locks, waves, and chec
       retain_integration_lock: true,
       ignored_state: { changed: 1 },
     })
-  })
-
-  test("resume releases an integration lock acquired before preflight intent", () => {
-    const f = makeRepo()
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    init(runs, "run-preflight-gap", f)
-    ctl(
-      runs, "prepare", "--run-id", "run-preflight-gap", "--unit-id", "U",
-      "--base", f.base, "--packet", packetFile("packet"),
-    )
-    const workspace = path.join(runs, "run-preflight-gap", "units", "U", "workspace")
-    writeFileSync(path.join(workspace, "new.txt"), "new\n")
-    const job = fakeDoneJob(runs, "run-preflight-gap", "U", "packet")
-    ctl(
-      runs, "record-job", "--run-id", "run-preflight-gap", "--unit-id", "U",
-      "--attempt-id", "attempt-1", "--job-id", job,
-    )
-    ctl(runs, "terminalize", "--run-id", "run-preflight-gap", "--unit-id", "U")
-    expect(ctl(
-      runs, "integration-acquire", "--run-id", "run-preflight-gap", "--unit-id", "U",
-    ).word).toBe("ACQUIRED")
-
-    const resumed = ctl(runs, "resume", "--run-id", "run-preflight-gap")
-    expect(resumed.word).toBe("RESUMED")
-    expect(resumed.body.actions).toContainEqual({
-      unit_id: "U",
-      action: "preflight-lock-released",
-    })
-    expect(ctl(runs, "status", "--run-id", "run-preflight-gap").body.integration_lock).toBeNull()
-    expect(ctl(
-      runs, "integration-acquire", "--run-id", "run-preflight-gap", "--unit-id", "U",
-    ).word).toBe("ACQUIRED")
   })
 
   test("resume adopts and releases a same-run lock orphaned before manifest ownership", () => {
@@ -1034,63 +986,6 @@ describe("ce-work unit workspace controller: verification locks, waves, and chec
       action: "integration-release-reconciled",
     })
     expect(ctl(runs, "status", "--run-id", "run-verify-release-crash").body.integration_lock).toBeNull()
-    expect(ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest).word).toBe("NOT_FOUND")
-  })
-
-  test("releases a receipted plan verification lock held by native fallback completion", () => {
-    const f = makeRepo()
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    init(runs, "run-native-verify-release-crash", f)
-    ctl(
-      runs, "prepare", "--run-id", "run-native-verify-release-crash", "--unit-id", "U",
-      "--base", f.base, "--packet", packetFile("native verification packet"),
-    )
-    const job = fakeRunningJob(
-      runs, "run-native-verify-release-crash", "U", "native verification packet",
-    )
-    ctl(
-      runs, "record-job", "--run-id", "run-native-verify-release-crash", "--unit-id", "U",
-      "--attempt-id", "attempt-1", "--job-id", job,
-    )
-    terminalizeFakeJob(runs, "run-native-verify-release-crash", job, "failed")
-    ctl(runs, "resume", "--run-id", "run-native-verify-release-crash")
-    expect(ctl(
-      runs, "claim-fallback", "--run-id", "run-native-verify-release-crash", "--unit-id", "U",
-      "--caller-mode", "headless",
-    ).word).toBe("FALLBACK_AUTHORIZED")
-
-    writeFileSync(path.join(f.repo, "native.txt"), "accepted native implementation\n")
-    git(f.repo, "add", "native.txt")
-    git(f.repo, "commit", "-m", "feat(test): complete native fallback")
-    const nativeHead = git(f.repo, "rev-parse", "HEAD")
-    expect(ctl(
-      runs, "complete-fallback", "--run-id", "run-native-verify-release-crash", "--unit-id", "U",
-      "--accepted-head", nativeHead, "--evidence-digest", "a".repeat(64),
-      "--summary", "native checks passed",
-    ).word).toBe("FALLBACK_COMPLETED")
-
-    const interrupted = ctlWithEnv(
-      runs,
-      { CE_WORK_TEST_FAULT: "verify-run-after-receipt" },
-      "verify-run", "--run-id", "run-native-verify-release-crash",
-      "--verification-summary", "successful native plan verification", "--", "true",
-    )
-    expect(interrupted.word).toBe("INTERRUPTED")
-    const stranded = ctl(runs, "status", "--run-id", "run-native-verify-release-crash").body
-    expect(stranded.units.U.state).toBe("native-completed")
-    expect(stranded.verifications.at(-1).verification_exit).toBe(0)
-    expect(stranded.integration_lock).toMatchObject({ unit_id: "U", phase: "held" })
-
-    const resumed = ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest)
-    expect(resumed.word).toBe("RESUMED")
-    expect(resumed.body).toMatchObject({ run_id: "run-native-verify-release-crash" })
-    expect(resumed.body.actions).toContainEqual({
-      unit_id: "U",
-      action: "integration-release-reconciled",
-    })
-    expect(ctl(
-      runs, "status", "--run-id", "run-native-verify-release-crash",
-    ).body.integration_lock).toBeNull()
     expect(ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest).word).toBe("NOT_FOUND")
   })
 

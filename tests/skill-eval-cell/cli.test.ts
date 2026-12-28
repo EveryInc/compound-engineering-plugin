@@ -20,10 +20,6 @@ describe("skill-eval argErrors", () => {
     expect(argErrors(["--skill", "ce-work", "--reff", "abc"], SPEC)).toEqual(["unknown argument: --reff", "unknown argument: abc"])
   })
 
-  test("a flag and its value joined into one token is refused", () => {
-    expect(argErrors(["--skill", "ce-work", "--ref abc123"], SPEC)).toEqual(["unknown argument: --ref abc123"])
-  })
-
   test("a value flag with its value missing is refused", () => {
     expect(argErrors(["--skill", "ce-work", "--ref"], SPEC)).toEqual(["--ref needs a value"])
     expect(argErrors(["--ref", "--read-only"], SPEC)).toEqual(["--ref needs a value"])

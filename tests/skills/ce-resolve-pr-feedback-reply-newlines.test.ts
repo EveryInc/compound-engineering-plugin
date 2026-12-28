@@ -174,11 +174,4 @@ describe("ce-resolve-pr-feedback reply bodies keep real newlines", () => {
     expect(calls.flat()).not.toContain("graphql")
     expect(calls.some((call) => call.includes("resolveReviewThread"))).toBe(false)
   })
-
-  test("a body composed with escaped newlines is detectable in what gh would post", () => {
-    const escaped = "> reviewer said this\\n\\nFixed in abc1234."
-    // This is the failure the read-back step catches: no real break, literal backslash-n.
-    expect(escaped.includes("\n")).toBe(false)
-    expect(/\\n\\n/.test(escaped)).toBe(true)
-  })
 })

@@ -45,12 +45,15 @@ Load when changing test-file layout, worker counts, or CI proxies.
 
 AGENTS.md "CI and Quality Gates" owns the test-script contract and the no-pinned-worker-count rule. `--parallel` with no value tracks the runner's core count. The re-run contract: `docs/solutions/developer-experience/bun-parallel-worker-loses-subprocess-exit.md`.
 
-**Current size (measured 2026-12-26).** The figures dated 2026-09 below come from a suite that took about 90 seconds. It no longer does. In the `linux-test-timings` artifact of a full main run, 192 test files sum to 2,578s of file time, and the `tests/skills/afg-*.test.ts` files are 1,644s of it (64%). `afg-upstream.test.ts` alone is 532s on the hosted runner and 761s run by itself on a many-core laptop; `afg-work` is 332s, `afg-gate` 223s, and `afg-contract` 138s. The `Run tests` step on main pushes took 588-823s.
+**Current size (measured 2026-12-27, PR #2259).** A full run on three hosted 4-core shards is 1,931s of file time across 196 files, and the `tests/skills/afg-*.test.ts` files are more than half of it. The longest are `afg-work-landing` (196s) and `afg-work` (192s). Before that PR a full run was one job with 1,790-2,702s of file time, and `afg-upstream.test.ts` alone reached 547s.
 
-Two things follow:
+Three things follow:
 
-- **A full run on the 4-core runner is bound by total work, not by its slowest file.** 2,578s across four workers is about 644s, a floor close to what the step takes (791s in that run). Splitting the largest file changes little there. It helps a many-core local run, where the slowest file is the floor. On CI the lever is doing less work: the `afg` group in `scripts/test-scope.ts` keeps the files it lists out of pull requests whose changes select neither that group nor the full suite (#2153). Main pushes, pull requests that touch `skills/afg/`, and every run that selects the full suite still pay for them.
-- **A first pass still running at 20 minutes is killed, stuck or not.** `scripts/run-tests.ts` kills it at `DEFAULT_PASS_TIMEOUT_MS` (`CE_TEST_PASS_TIMEOUT_SECONDS` overrides) and fails without a re-run. `afg-upstream.test.ts` is about 13 minutes of work alone. On 2026-12-26 two full suites running on one laptop pushed it past the limit, and the kill was first read as machine load when the file's own size accounts for most of it (#2152 recorded a kill at this limit with the file still running). Run one full suite at a time, or raise the limit for that run.
+- **On one 4-core runner a full run is bound by total work; across shards the slowest file comes into play.** 1,931s over twelve workers is 161s, below the longest file. Splitting a file helps only once it is longer than that average.
+- **Take `tests/timings.json` from hosted runs, never from a laptop.** Laptop times put 847s of hosted work in one shard and 512s in another, because the `afg` files take a larger share of the time on a hosted runner. `docs/guides/ci.md` has the refresh command.
+- **A first pass still running at 20 minutes is killed, stuck or not.** `scripts/run-tests.ts` kills it at `DEFAULT_PASS_TIMEOUT_MS` (`CE_TEST_PASS_TIMEOUT_SECONDS` overrides) and fails without a re-run. On 2026-12-26 two full suites running on one laptop reached the limit, and the kill was first read as a hang. Run one full suite at a time, or raise the limit for that run.
+
+`afg` tests repeat the same git and Python setup, so `tests/helpers/afg-replay.ts` runs each setup step once per file and copies the folder it left. The key covers every name, mode, and byte under the test's root, so a changed starting state runs for real. The rest of their time is the script's own work: a sampled section ran about 20 git processes per script call.
 
 **Worker count (measured 2026-09, not repeated at the current size).** Raising it looks free — the suite is idle-bound — but it was measured on CI and it is not: at `--parallel=8` on a 4-core runner, wall time improved ~9% (102s -> 93s) while total test-CPU inflated from 223s to 343s, and five tests crossed the 5000ms default per-test timeout. A file that legitimately runs for seconds should call `setDefaultTimeout`.
 
@@ -58,13 +61,13 @@ A file never splits across workers, so an oversized file sets a floor. `tests/sk
 
 Splitting bought ~8% of CI wall time and most of the run-to-run variance — baseline spread 25s, split spread 3s. Do not use `bun test --parallel=4` on a many-core laptop as a CI proxy. It predicted a 26% CI win where the real number was 8%. Dispatch the real workflow on both refs instead.
 
-Where workers outnumber the work, a file is a wall-time problem when it approaches the suite's slowest file. Hosted per-file times are in the `linux-test-timings` artifact of any CI run. Get local ones with:
+Where workers outnumber the work, a file is a wall-time problem when it approaches the suite's slowest file. Hosted per-file times are in the `linux-test-timings-<shard>` artifacts of any CI run. Get local ones with:
 
 ```bash
 bun test --parallel --reporter=junit --reporter-outfile=/tmp/t.xml
 ```
 
-In 2026-09 the `ce-work-unit-workspace-*` shards ran 10-23s each and the slowest file took about 36s (`tests/ce-babysit-pr-snapshot.test.ts`). The slowest file is now `tests/skills/afg-upstream.test.ts`, at the figures above. Put shared fixtures in `tests/skills/helpers/`.
+In 2026-09 the `ce-work-unit-workspace-*` shards ran 10-23s each and the slowest file took about 36s (`tests/ce-babysit-pr-snapshot.test.ts`). The slowest files now are the `afg` ones above. Put shared fixtures in `tests/skills/helpers/`.
 
 For the AGENTS.md throwaway-repo rule, the fixture pattern is `dirtyFixtureRepo()` in `tests/skills/ce-code-review-cross-model-routes.test.ts`.
 

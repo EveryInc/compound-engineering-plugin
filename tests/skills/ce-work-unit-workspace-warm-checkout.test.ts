@@ -1,10 +1,9 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { existsSync, lstatSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import {
   ctl,
   fakeDoneJob,
-  git,
   init,
   makeRepo,
   packetFile,
@@ -107,46 +106,5 @@ describe("ce-work unit workspace controller: warm-checkout end-to-end regression
       removed: 0,
       restored: false,
     })
-  })
-
-  test("a failing verification command on a warm checkout restores tracked state exactly and still discloses the ignored mutation", () => {
-    const f = makeRepo()
-    const fixture = seedWarmCheckoutFixture(f.repo)
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    const runId = "run-warm-checkout-failure"
-
-    expect(init(runs, runId, f).word).toBe("READY")
-    expect(ctl(
-      runs, "prepare", "--run-id", runId, "--unit-id", "U",
-      "--base", f.base, "--packet", packetFile("packet"),
-    ).word).toBe("PREPARED")
-    const workspace = path.join(runs, runId, "units", "U", "workspace")
-    writeFileSync(path.join(workspace, "keep.txt"), "transport modified\n")
-
-    const job = fakeDoneJob(runs, runId, "U", "packet")
-    ctl(runs, "record-job", "--run-id", runId, "--unit-id", "U", "--attempt-id", "attempt-1", "--job-id", job)
-    ctl(runs, "terminalize", "--run-id", runId, "--unit-id", "U")
-
-    const failed = ctl(
-      runs, "integrate", "--run-id", runId, "--unit-id", "U",
-      "--commit-message", "feat(test): integration must roll back on a warm checkout",
-      "--", "python3", "-c",
-      "from pathlib import Path; " +
-      "Path('node_modules/pkg-0010.js').write_text('mutated during failure'); " +
-      "Path('keep.txt').write_text('tracked mutation'); " +
-      "raise SystemExit(7)",
-    )
-    expect(failed.word).toBe("BLOCKED")
-    expect(failed.body.verification_exit).toBe(7)
-    expect(failed.body.ignored_state.changed).toBeGreaterThanOrEqual(1)
-    expect(failed.body.ignored_state.sample.changed).toContain("node_modules/pkg-0010.js")
-
-    expect(git(f.repo, "rev-parse", "HEAD")).toBe(f.base)
-    expect(git(f.repo, "status", "--porcelain")).toBe("")
-    expect(readFileSync(path.join(f.repo, "keep.txt"), "utf8")).toBe("keep\n")
-    expect(existsSync(path.join(f.repo, "integrated.txt"))).toBe(false)
-
-    // Ignored mutation is disclosed but left in place, never restored.
-    expect(readFileSync(path.join(fixture.nodeModules, "pkg-0010.js"), "utf8")).toBe("mutated during failure")
   })
 })

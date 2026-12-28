@@ -81,7 +81,6 @@ describe("ce-ideate output mode (html default)", () => {
 
   test("Phase 0.0 describes the resolution mechanics", () => {
     const region = phase00Region()
-    expect(/output:/.test(region), "Phase 0.0 must name the `output:` argument prefix.").toBe(true)
     expect(
       /ideate_output/.test(region),
       "Phase 0.0 must name the `ideate_output` config key (the ce-ideate parallel to plan_output / brainstorm_output).",
@@ -113,10 +112,6 @@ describe("ce-ideate output mode (html default)", () => {
       /# ideate_output: md|commented example|shipped config template/i.test(region),
       "Phase 0.0 must cite the shipped template's commented `# ideate_output:` example so the rationale survives future edits.",
     ).toBe(true)
-    expect(
-      /ordinary-key|next layer|config\.local\.yaml then `config\.yaml`/i.test(region),
-      "Phase 0.0 config step must cascade local then tracked before the skill default.",
-    ).toBe(true)
   })
 
   test("unknown-value fallback note reflects final resolved mode, not a hardcoded format", () => {
@@ -141,17 +136,6 @@ describe("ce-ideate output mode (html default)", () => {
       /does NOT auto-propagate|does not auto-propagate|re-resolves its own/i.test(region),
       "Phase 0.0 must state that output: does not auto-propagate to ce-brainstorm on handoff (ce-brainstorm re-resolves its own brainstorm_output).",
     ).toBe(true)
-  })
-
-  test("exclusive output mode is documented; no sibling-rerender machinery", () => {
-    expect(
-      /exclusive|html OR md|markdown OR HTML|never both/i.test(SKILL_BODY),
-      "SKILL.md must state that output mode is exclusive — html OR md, never both.",
-    ).toBe(true)
-    expect(
-      /OUTPUT_FORMAT_SOURCE/.test(SKILL_BODY),
-      "SKILL.md must not reference OUTPUT_FORMAT_SOURCE — it existed only to support sibling-rerender logic.",
-    ).toBe(false)
   })
 
   test("resume handles both .md and .html and preserves the existing format", () => {

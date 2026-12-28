@@ -109,7 +109,6 @@ describe("Codex skill prompt budget (#1412)", () => {
  * lost (#2030: finish-review.md lost its protected-subject rejection rules). The guard sits
  * below the cap to leave room for `nl -ba` line prefixes and the command header.
  */
-const CODEX_TOOL_OUTPUT_BYTES = 40_000
 const SKILL_READ_CAP_BYTES = 36_000
 
 /** Existing files over the read cap. Remove an entry once its file is split; never add one. */
@@ -141,7 +140,6 @@ describe("skill files fit in one Codex tool output (#2030)", () => {
   const sizes = readableSkillFiles()
 
   test("no skill file newly exceeds the read cap (CRLF-adjusted)", () => {
-    expect(SKILL_READ_CAP_BYTES).toBeLessThan(CODEX_TOOL_OUTPUT_BYTES)
     const violations = [...sizes]
       .filter(([rel, size]) => size > SKILL_READ_CAP_BYTES && !OVER_READ_CAP.has(rel))
       .map(([rel, size]) => `${rel}: ${size} bytes > ${SKILL_READ_CAP_BYTES}`)

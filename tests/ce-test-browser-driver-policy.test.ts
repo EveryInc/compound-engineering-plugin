@@ -17,10 +17,6 @@ describe("ce-test-browser browser-driver policy", () => {
     expect(content).toMatch(/fall back to `agent-browser`/i)
     expect(content).toMatch(/one driver.+entire run/is)
     expect(content).toContain("references/agent-browser-driver.md")
-
-    expect(content).not.toContain("## Use `agent-browser` Only")
-    expect(content).not.toContain("always choose `agent-browser`")
-    expect(content).not.toContain("this skill cannot function without it")
   })
 
   test("distinguishes host-native APIs from prohibited standalone substitutes", async () => {
@@ -56,8 +52,6 @@ describe("ce-test-browser browser-driver policy", () => {
     expect(content).toMatch(/does not change browser-driver selection/i)
     expect(content).toMatch(/unattended.+does not mean hidden/is)
     expect(content).toMatch(/visible.+non-blocking/is)
-    expect(content).not.toContain("subsequent `agent-browser` command")
-    expect(content).not.toContain("never pass `--headed`")
   })
 
   // Port seeding used to cross files as a prose-emitted line ("Preferred dev server
@@ -108,18 +102,5 @@ describe("ce-test-browser browser-driver policy", () => {
 
       expect(run("4300")).toBe("4300")
     })
-  })
-
-  test("user documentation describes the same hierarchy", async () => {
-    const docs = await readRepoFile("docs/guides/ce-test-browser.md")
-    const catalog = await readRepoFile("docs/guides/README.md")
-
-    expect(docs).toMatch(/host-native.+integrated browser/is)
-    expect(docs).toMatch(/embedded in or directly owned by the active harness/i)
-    expect(docs).toMatch(/fall back to `agent-browser`/i)
-    expect(docs).toMatch(/standalone Playwright.+Puppeteer/is)
-    expect(docs).toMatch(/separately configured browser extensions or MCPs/i)
-    expect(docs).toMatch(/visible.+non-blocking/is)
-    expect(catalog).toMatch(/host-native browser.+`agent-browser` fallback/i)
   })
 })

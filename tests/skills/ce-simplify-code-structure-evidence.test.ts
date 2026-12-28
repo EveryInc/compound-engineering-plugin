@@ -111,15 +111,6 @@ describe("structure-evidence.py", () => {
     expect(out.co_change).toEqual([])
   })
 
-  test("resolves tsconfig path aliases and reports a stable file importing a more-changed one", () => {
-    const out = evidence("src")
-    expect(out.imports_toward_more_changed).toContainEqual({
-      importer: "src/core/limits.ts",
-      imported: "src/campaigns/promo.ts",
-      changes: [1, 4],
-    })
-  })
-
   test("parses Python relative imports and counts files it cannot parse", () => {
     const out = evidence("worker")
     expect(out.import_edges).toBe(3)

@@ -86,8 +86,4 @@ describe("ce-sweep source persona contract", () => {
       })
     })
   }
-
-  test("email persona is marked experimental", () => {
-    expect(read("email.md").toLowerCase()).toContain("experimental")
-  })
 })

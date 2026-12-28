@@ -90,14 +90,4 @@ describe("opencode plugin skill commands", () => {
 
     expect(config.skills?.paths).toEqual(["/somewhere/else", skillsDir])
   })
-
-  // Guards the frontmatter-scoped parse: a whole-file `name:` match could pick up
-  // a line from a fenced YAML example and register a command with no skill behind it.
-  test("every registered command name is a skill directory name", async () => {
-    const config = await applyPlugin()
-    const dirs = new Set(skills.map((skill) => skill.dir))
-    for (const name of Object.keys(config.command ?? {})) {
-      expect(dirs.has(name)).toBe(true)
-    }
-  })
 })

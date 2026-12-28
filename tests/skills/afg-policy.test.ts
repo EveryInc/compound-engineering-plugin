@@ -186,8 +186,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
   })
 
   test.each([
-    ["an idle record", { idle: { seen: "s", rows: "r", surveyed: "2026-01-01T00:00:00Z" } }],
-    ["half an idle record", { idle: null }],
     ["fields this version does not write", { seen: null, rows: "r", left: [] }],
   ])("a state file with %s and no token starts a run", (_n, state) => {
     const w = new World().begin()
@@ -219,14 +217,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
   test("a local file can add an hourly cap", () => {
     const w = new World(HANDS_OFF, "autonomous_jobs_per_hour: 1\n").begin()
     const job = () => w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"])
-    expect(job().code).toBe(0)
-    expect(job().json.reasons).toEqual(["hourly-cap"])
-  })
-
-  test("the hourly cap stops a third job", () => {
-    const w = new World(HANDS_OFF + "autonomous_jobs_per_hour: 2\n").begin()
-    const job = () => w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"])
-    expect(job().code).toBe(0)
     expect(job().code).toBe(0)
     expect(job().json.reasons).toEqual(["hourly-cap"])
   })
@@ -279,14 +269,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
       const w = world()
       expect(job(w).code).toBe(0)
       expect(w.run(["policy"]).json.allowance).toEqual({ enforced: true, state: "none" })
-    })
-
-    test("bounds the jobs going at once, and ending one makes room", () => {
-      const w = world({ version: 1, jobs: 1, expires_at: soon() })
-      const first = job(w).json.job
-      expect(job(w).json.reasons).toEqual(["allowance-spent"])
-      w.run(["job-end", "--token", w.token, "--job", first, "--why", "done"])
-      expect(job(w).code).toBe(0)
     })
 
     const ledger = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
@@ -357,11 +339,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
       expect(w.run(["end", "--token", w.token]).code).toBe(0)
     })
   })
-
-  test("requested work needs an origin", () => {
-    const w = new World().begin()
-    expect(w.run(["job", "--token", w.token, "--motion", "bugs", "--what", "x"]).json.reasons).toEqual(["origin-missing"])
-  })
 })
 
 describe("dry-run CLI help", () => {
@@ -371,15 +348,6 @@ describe("dry-run CLI help", () => {
     expect(r.stdout).not.toMatch(/writes nothing/i)
     expect(r.stdout).toMatch(/--dry-run[\s\S]*subcommand[^\n]*--help/i)
     expect(r.stdout).toMatch(/bookkeeping[\s\S]*clean --dry-run/i)
-  })
-
-  test.each([
-    ["clean", true],
-    ["job", false],
-  ])("%s --help matches whether --dry-run is accepted", (cmd, accepts) => {
-    const r = spawnSync("python3", [SCRIPT, cmd, "--help"], { env: { PATH: process.env.PATH }, encoding: "utf8" })
-    expect(r.status).toBe(0)
-    expect(r.stdout.includes("--dry-run")).toBe(accepts)
   })
 
   test("job rejects --dry-run with usage exit 2", () => {

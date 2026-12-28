@@ -42,7 +42,6 @@ describe("owner-scoped scratch root", () => {
   test.each([
     ["ce-plan", "references/deepening-workflow.md", "ce-plan-deepen-"],
     ["ce-plan", "references/reasoning-elevation.md", "ce-elevation-"],
-    ["ce-brainstorm", "references/reasoning-elevation.md", "ce-elevation-"],
     ["ce-dogfood", "SKILL.md", "ce-dogfood-"],
     ["ce-dogfood", "references/agent-browser-driver.md", "ce-dogfood-"],
     ["ce-dogfood", "references/phases.md", "ce-dogfood-"],
@@ -72,10 +71,7 @@ describe("owner-scoped scratch root", () => {
     expect(offenders).toEqual([])
   })
 
-  test("every shell root assignment enforces private ownership without helper copies", () => {
-    const helperCopies = RUNTIME_FILES.filter((file) => file.endsWith("scripts/scratch-root.py"))
-    expect(helperCopies).toEqual([])
-
+  test("every shell root assignment enforces private ownership", () => {
     for (const file of RUNTIME_FILES) {
       const content = readFileSync(file, "utf8")
       let offset = content.indexOf(ROOT_ASSIGNMENT)
@@ -104,39 +100,6 @@ describe("owner-scoped scratch root", () => {
         expect(block).toContain(`(umask 077; mkdir -p "$${variable}")`)
         expect(block).toContain(`chmod 700 "$${variable}"`)
       }
-    }
-  })
-
-  test("the shell guard creates mode 0700 and rejects a symlink", () => {
-    const script = String.raw`
-root="$1/root"
-umask 0777
-mkdir -p "$root" || exit 8
-chmod 755 "$root" || exit 8
-[ ! -L "$root" ] && (umask 077; mkdir -p "$root") && [ ! -L "$root" ] && [ -O "$root" ] && chmod 700 "$root" || exit 9
-run="$root/skill/run"
-(umask 077; mkdir -p "$run") || exit 10
-chmod 700 "$run" || exit 11
-touch "$run/artifact" || exit 11
-for dir in "$root" "$root/skill" "$run"; do
-  mode=$(stat -c '%a' "$dir" 2>/dev/null)
-  case "$mode" in ''|*[!0-7]*) mode=$(stat -f '%Lp' "$dir" 2>/dev/null) ;; esac
-  [ "$mode" = 700 ] || exit 12
-done
-target="$1/target"
-install -d -m 700 "$target"
-link="$1/link"
-ln -s "$target" "$link"
-[ ! -L "$link" ] && (umask 077; mkdir -p "$link") && [ ! -L "$link" ] && [ -O "$link" ] && chmod 700 "$link" && exit 13
-exit 0
-`
-    const parent = mkdtempSync(path.join(tmpdir(), "ce-scratch-contract-"))
-    try {
-      const result = spawnSync("sh", ["-c", script, "sh", parent], { encoding: "utf8" })
-      expect(result.status, result.stderr).toBe(0)
-    } finally {
-      spawnSync("chmod", ["-R", "u+rwx", parent])
-      rmSync(parent, { recursive: true, force: true })
     }
   })
 

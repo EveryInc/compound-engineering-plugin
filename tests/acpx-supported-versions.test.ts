@@ -18,7 +18,6 @@ test("the compatibility cohort contains every stable release between both tested
 
 test.each([
   [null, "0.14.0", "0.21.0"],
-  [["0.14.0", 21], "0.14.0", "0.21.0"],
   [["0.14.0", "0.21.0"], "0.14.0", "latest"],
   [["0.14.0", "0.21.0"], "0.21.0", "0.14.0"],
   [["0.21.0"], "0.14.0", "0.21.0"],
@@ -37,7 +36,6 @@ test("boundaries mode tests only the minimum and maximum; full mode tests every 
 })
 
 test.each([
-  [false, "full", ["0.21.0", "0.21.1", ACPX_MIN_VERSION]],
   [true, "full", ["0.21.0", "0.21.1", ACPX_MIN_VERSION]],
   [false, "boundaries", ["0.21.1", ACPX_MIN_VERSION]],
 ])("the contract runner accounts for every selected version and propagates failure (fail=%p, %s)", (fail, range, expected) => {

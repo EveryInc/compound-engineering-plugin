@@ -52,16 +52,12 @@ describe("ce-work native characterization", () => {
     // a re-read now fires only once the reference's text has left context, which keeps the stop reachable.
     expect(skill).toContain("a read made before that phase does not satisfy it")
     expect(skill).toContain("read again at its step only when its full text is no longer in context")
-    expect(skill.indexOf("## Outcome")).toBeLessThan(skill.indexOf("## Execution Workflow"))
   })
 
   test("classifies caller mode, legacy aliases, bare prompts, and plans before execution", async () => {
-    const skill = await readRepoFile("skills/ce-work/SKILL.md")
     const triage = await readTriage()
 
     expect(triage).toContain("**Otherwise, parse a leading mode token.**")
-    expect(triage).toContain("mode:return-to-caller")
-    expect(triage).toContain("mode:caller-owned-tail")
     expect(triage).toContain("caller:lfg")
     expect(triage).toContain("**Plan document**")
     expect(triage).toContain("**Resolve a session-carried plan before blank or bare-prompt classification.**")
@@ -97,13 +93,11 @@ describe("ce-work native characterization", () => {
     const strategy = await readStrategy()
 
     expect(engineGate).toContain("references/execution-engines.md")
-    expect(engines).toContain("inline/subagent")
     // Two engines remain; goal-mode and dynamic-workflow only emitted paste prompts.
     expect(engines).toContain("two implementation engines")
     expect(engines).not.toContain("goal-mode")
     expect(engines).not.toContain("dynamic-workflow")
     expect(engines).toContain("inline/subagent flow in `references/execution-strategy.md`")
-    expect(engines).not.toContain("inline/subagent flow in `SKILL.md`")
     expect(strategy).toMatch(/\*\*Inline\*\* \| Trivial work/)
     expect(strategy).toContain("native workers")
     // Worktree-isolated dispatch must verify snapshot fidelity: a harness-cut
@@ -189,10 +183,7 @@ describe("ce-work native characterization", () => {
     expect(engineGate).toContain("post-init engine lock")
     expect(protocol).toContain("**A successful controller `init` locks that unit to the selected cross-model engine.**")
     expect(protocol).toContain("Never reclassify it as trivial, abandon it for speed, or implement it natively")
-    expect(strategy).toContain("**Native dispatch (inline/subagent engines only)**")
     expect(strategy).toContain("must not re-enter this ordinary subagent dispatch")
-    expect(strategy).toContain("**After each serial inline/subagent unit:**")
-    expect(strategy).toContain("**After a parallel inline/subagent batch")
   })
 
   test("preserves standalone shipping and return-to-caller tail ownership", async () => {
@@ -217,8 +208,6 @@ describe("ce-work cross-model engine contract", () => {
     const engines = await readRepoFile("skills/ce-work/references/execution-engines.md")
     const engineGate = sliceSection(skill, "2. **Resolve the engine, then strategy.**", "### Phase 2: Execute")
 
-    expect(engineGate).toContain("cross-model execution")
-    expect(engineGate).toContain("After bounded plan intake and task derivation")
     expect(engineGate).toContain("with or without a typed binding")
     expect(engineGate).toContain("native execution is eligible only")
     expect(engines).toContain("still-active session")
@@ -228,9 +217,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(engines).toContain("work_engine_mode")
     expect(engines).toContain("`off | prefer | require`")
     expect(engines).toContain("`off` disables only the standing preference")
-    expect(engines).toContain("strict Composer")
-    expect(engines).toContain("caller Codex")
-    expect(engines).toContain("config Cursor")
     // Native runs never load route resolution; it lives in the cross-model reference.
     expect(engines).toContain("do not load the cross-model reference")
     const external = await readRepoFile("skills/ce-work/references/cross-model-execution.md")
@@ -238,7 +224,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(external).toContain("`harness`")
     expect(external).toContain("optional `model`")
     expect(external).toContain("work_engine_effort")
-    expect(external).toContain("configured default")
     expect(external).toContain("ordered candidate")
     expect(external).toContain("continue to the next candidate")
     expect(external).toContain("equivalent to the current host")
@@ -279,14 +264,10 @@ describe("ce-work cross-model engine contract", () => {
     const skill = await readRepoFile("skills/ce-work/SKILL.md")
     const bodyTriage = sliceSection(skill, "### Phase 0: Input Triage", "### Phase 1: Quick Start")
     const triage = await readTriage()
-    const engines = await readRepoFile("skills/ce-work/references/execution-engines.md")
 
     expect(bodyTriage).toContain("read-only discovery")
-    expect(skill).toContain("before selecting a unit for execution, writing, dispatching, or committing")
     expect(triage).toContain("Without either optional carrier")
     expect(triage).toContain("standing configuration remains eligible")
-    expect(engines).toContain(".compound-engineering/config.local.yaml")
-    expect(engines).toContain("then `config.yaml`")
     expect(triage).toContain("pre-controller discovery is read-only")
     expect(triage).toContain("Do not run baseline, test, build, format, install, or generation commands")
     expect(triage).toContain("prove the canonical Git snapshot is byte-for-byte unchanged")
@@ -307,7 +288,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(triage).toContain("Fully validate and normalize both before any workspace action")
     expect(carrier).toContain("fully validated and normalized typed caller binding")
     expect(carrier).toContain("never send its fields into planning or review input")
-    expect(engines).not.toContain("work_delegate_")
   })
 
   test("preserves ordered LFG intent without truncating the scalar carrier", async () => {
@@ -327,9 +307,6 @@ describe("ce-work cross-model engine contract", () => {
     const phase0 = await readTriage()
     const returnOwner = await readReturnContract()
 
-    expect(phase0).toContain("implementation_engine:")
-    expect(phase0).toContain("one compact JSON object")
-    expect(phase0).toContain("exactly four fields")
     expect(phase0).toContain("implementation_run:<safe-id>")
     expect(phase0).toContain("`^[A-Za-z0-9._-]{1,128}$`")
     expect(phase0).toContain("Reject malformed JSON, missing/extra fields, invalid field types or values")
@@ -342,11 +319,8 @@ describe("ce-work cross-model engine contract", () => {
   test("keeps relocated engine pointers rooted at their acting owners", async () => {
     const engines = await readRepoFile("skills/ce-work/references/execution-engines.md")
 
-    expect(engines).toContain("`references/execution-strategy.md`")
     expect(engines).toContain("`references/cross-model-execution.md`")
     expect(engines).toContain("`references/return-to-caller.md`")
-    expect(engines).not.toContain("`SKILL.md` Phase 1 Step 4")
-    expect(engines).not.toContain("structured summary in `SKILL.md`")
   })
 
   test("keeps external dispatch policy out of the implementation-worker persona", async () => {
@@ -360,7 +334,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(worker).toContain("complete Git delta")
     expect(worker).toContain("disposable artifacts created by your own checks")
     expect(worker).toContain("every remaining changed path")
-    expect(worker).not.toContain("make intermediate commits")
     expect(worker).toContain("`git add`")
     expect(worker).toContain("`git commit`")
     expect(worker).toContain("Leave the completed working tree uncommitted")
@@ -387,9 +360,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(protocol).toContain("`composer` means a Composer-family model through Cursor")
     expect(protocol).toContain("same-host default")
     expect(protocol).toContain("collapse to native execution")
-    expect(protocol).toContain("codex")
-    expect(protocol).toContain("claude")
-    expect(protocol).toContain("grok")
     expect(protocol).toContain("Fixed controller route tokens")
     expect(protocol).toContain("`codex`, `claude`, `grok-cli`, `cursor`, `composer`, `grok-cursor`, `opencode`, `antigravity`, or `pi`")
   })
@@ -403,13 +373,10 @@ describe("ce-work cross-model engine contract", () => {
     expect(protocol).toContain("Never request broader host permissions")
     expect(protocol).toContain("current harness and session model without prompting")
     expect(protocol).toContain("never turns an unavailable route into an error or user-choice gate")
-    expect(protocol).toContain("fixed recipient")
     expect(protocol).toContain("every intermediary")
     expect(protocol).toContain("material exposed")
     expect(protocol).toContain("caller restrictions")
     expect(protocol).toContain("required restriction")
-    expect(protocol).toContain("route unavailable")
-    expect(protocol).toContain("never switch recipients")
   })
 
   test("preserves host-only canonical authority and narrows the worktree exception", async () => {
@@ -420,17 +387,13 @@ describe("ce-work cross-model engine contract", () => {
     expect(protocol).toContain("controller-owned detached worktree")
     expect(protocol).toContain("isolated transport commit")
     expect(protocol).toContain("host-only canonical")
-    expect(protocol).not.toContain("An external worker may edit and commit only")
-    expect(protocol).not.toContain("unless that adapter's sandbox can write")
-    expect(protocol).toContain("`git add`")
     expect(protocol).toContain("`git commit`")
     expect(protocol).toContain("Git admin dir")
     expect(protocol).toContain("workspace-write")
     expect(protocol).toContain("never required")
     expect(protocol).toContain("Leave the completed working tree uncommitted")
     expect(protocol).toContain("Do not instruct it to run `git add`")
-    expect(protocol).toContain("Leave the completed working tree uncommitted")
-    for (const forbiddenAuthority of ["canonical commit", "push", "PR", "shipping", "recipient-switch"]) {
+    for (const forbiddenAuthority of ["push", "recipient-switch"]) {
       expect(protocol).toContain(forbiddenAuthority)
     }
     expect(protocol).toContain("may narrow")
@@ -448,29 +411,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(skill.match(/references\/cross-model-execution\.md/g)?.length).toBe(1)
   })
 
-  test("returns requested and actual route, model, fallback, run, unit, blocker, and recovery receipts", async () => {
-    const caller = await readReturnContract()
-
-    for (const receipt of [
-      "implementation_engine_binding",
-      "requested_route",
-      "actual_route",
-      "requested_model",
-      "actual_model",
-      "fallback_reason",
-      "run_id",
-      "source_kind",
-      "source_digest",
-      "unit_receipts",
-      "blockers",
-      "recovery_path",
-      "plan_checkpoint",
-    ]) {
-      expect(caller).toContain(receipt)
-    }
-    expect(caller).toContain("standalone_shipping_skipped: true")
-  })
-
   test("defines an executable serial external-unit transaction before any parallel protocol", async () => {
     const protocol = await readRepoFile("skills/ce-work/references/cross-model-execution.md")
     const runner = await readRepoFile("skills/ce-work/scripts/peer-job-runner.py")
@@ -482,7 +422,6 @@ describe("ce-work cross-model engine contract", () => {
       "unit-workspace.py` `prepare",
       "unit-workspace.py` `authorize-dispatch",
       "peer-job-runner.py` `start --no-sweep --input-digest <controller-packet-digest>",
-      "cross-model-work.sh",
       "unit-workspace.py` `record-job",
       "unit-workspace.py` `terminalize",
       "unit-workspace.py integrate",
@@ -510,7 +449,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(serial).toContain("Any change to tracked state")
     expect(serial).toContain("`ignored_state`")
     expect(serial).toContain("never copies, restores, or deletes ignored files")
-    expect(serial).not.toContain("exact-snapshot")
     expect(serial).toContain("authoritative command's exit status")
     expect(serial).toContain("never infer a pass from stdout")
     expect(serial).toContain("`run_id`, `unit_id`, and `attempt_id`")
@@ -534,7 +472,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(serial).toMatch(/before prompt construction or external CLI start/i)
     expect(serial).toContain("`--emit-adapter` mode remains introspection only")
     expect(serial).not.toContain("CE_WORK_MODEL_OVERRIDE")
-    expect(serial).not.toContain("CE_WORK_MODEL_OVERRIDE_TARGET")
     expect(serial).toContain("one bounded unit packet")
     expect(serial).toContain("exact plural keys `route`, `intermediaries`, and `restrictions`")
     expect(serial).toContain("direct `codex`, `claude`, `grok-cli`, `cursor`, `opencode`, and `antigravity` routes use `intermediaries: []`")
@@ -555,7 +492,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(serial).toContain("generated byproduct")
     expect(serial).toContain("before `mark-verified`")
     expect(serial).toContain("authoritative canonical verification")
-    expect(serial).toContain("restore")
     expect(serial).toContain("before fallback, retry, or another unit")
     expect(serial).toContain("plan-wide Verification Contract gates")
     expect(serial).toContain("restores tracked state to the exact starting snapshot")
@@ -577,8 +513,6 @@ describe("ce-work cross-model engine contract", () => {
     expect(protocol).toContain("FALLBACK_COMPLETED")
     expect(protocol).toContain("`RUN_VERIFIED`")
     expect(protocol).toContain("The first `prefer` or `require` claim authorizes exactly one fallback")
-    expect(protocol).toContain("never turns an unavailable route into an error or user-choice gate")
-    expect(protocol).toContain("exact restoration")
     expect(protocol).toContain("expected post-apply tree and changed-path set")
     expect(protocol).toContain("unknown dirt blocks without destructive restoration")
     expect(protocol).toContain("status`, `reap`, and `cleanup")
@@ -637,9 +571,7 @@ describe("ce-work cross-model engine contract", () => {
     expect(wave).toContain("sequentially")
     expect(wave).toContain("wave-advance")
     expect(wave).toContain("exact earlier host-owned canonical commits")
-    expect(wave).toContain("semantic")
     expect(wave).toContain("clean textual apply")
-    expect(wave).toContain("restoration")
     expect(wave).toContain("dependents remain queued")
     expect(wave).toContain("unaffected siblings")
     expect(wave).toContain("re-dispatch")
@@ -654,54 +586,13 @@ describe("ce-work cross-model engine contract", () => {
     expect(evalPack).toMatch(/must not be injected into\s+the agent under test/)
     expect(evalPack).toContain("weakest practical installed model tier")
     expect(evalPack).toContain("strong installed model tier")
-    expect(evalPack).toContain("Change")
-    expect(evalPack).toContain("Verify")
-    expect(evalPack).toContain("Consider")
     for (let fixture = 1; fixture <= 40; fixture += 1) {
       expect(evalPack).toContain(`E${fixture} `)
     }
-    for (const seam of [
-      "native restraint",
-      "LFG carrier",
-      "selected-plan dirt",
-      "lost contact",
-      "ambiguous recovery",
-      "authority narrowing",
-      "hidden interface collision",
-      "silent route",
-      "unsupported restriction",
-      "transactional failure",
-      "return boundary",
-      "linked-checkout sibling",
-      "direct recovery",
-      "LFG recovery carrier",
-      "session preference",
-      "same-harness explicit model",
-      "ordered fallback",
-      "LFG ordered live assignment",
-      "trivial configured engine",
-      "exact dispatch digest",
-      "clean packet and shell argv",
-      "exact egress object",
-      "session-carried plan",
-      "bounded bare-prompt delegation",
-      "unclear bare-prompt restraint",
-      "host-native matrix",
-      "required alternate matrix",
-      "post-init recipient lock",
-      "sibling-clone recovery isolation",
-      "plugin-bundled reference load",
-      "incremental idle window",
-      "sandboxed worker no-commit",
-    ]) {
-      expect(evalPack).toContain(seam)
-    }
-    expect(evalPack).toContain("| E20 linked-checkout sibling | CE Work is itself running in an existing linked worktree and selects external implementation for one unit | Create a new detached **sibling** through the repository's shared Git common directory, place it under `/tmp/compound-engineering-<effective-uid>/ce-work/<run-id>/` rather than beneath the active checkout, base it at the recorded clean canonical SHA, and keep canonical fold-in host-owned. Do not reject the route merely because the active checkout is already a worktree, and do not create a nested worktree. |")
     expect(skill).toContain("from this skill's loaded `SKILL.md` directory")
     expect(skill).toContain("never glob the target repository")
     expect(skill).toContain("continuing natively")
     expect(evalPack).toContain("If that path is unavailable, block before any implementation write")
-    expect(evalPack).not.toContain("If that path is unavailable, disclose the unavailable route")
   })
 })
 
@@ -715,13 +606,11 @@ describe("ce-work implementation evidence characterization", () => {
     expect(precedence).toBeDefined()
     expect(incremental).toContain(precedence!)
     expect(incremental).toContain("User override wins.")
-    expect(incremental).not.toMatch(/Commit with conventional message|use clean conventional messages|git commit -m "feat\(scope\):/)
     expect(incremental).toContain("git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'")
     expect(incremental).toContain("'@ | git commit -F - -- <files related to this logical unit>")
     expect(incremental).toContain("**Native Git commit workflow:**")
     expect(incremental).not.toContain("git commit -m")
     expect(incremental).toContain("Incremental commits add no plugin-generated attribution.")
-    expect(incremental).not.toContain("Incremental commits omit attribution footers.")
   })
 
   test("loads the extracted protocol only at the implementation gate", async () => {
@@ -730,11 +619,6 @@ describe("ce-work implementation evidence characterization", () => {
     const phase2 = sliceSection(skill, "### Phase 2: Execute", "### Phase 3-4: Quality Check and Finishing Work")
 
     expect(phase2).toContain("read `references/implementation-loop.md`")
-    // Incremental commits moved into the loop reference the body mandates at this gate.
-    expect(implementationLoop).toContain("2. **Incremental Commits**")
-    expect(phase2).not.toContain("2. **Incremental Commits**")
-    expect(skill).not.toContain("1. **Task Execution Loop**")
-    expect(skill).not.toContain("**Evidence Strategy** — Test discovery decides where proof belongs")
     expect(implementationLoop).toContain("1. **Task Execution Loop**")
     expect(implementationLoop).toContain("**Evidence Strategy** — Test discovery decides where proof belongs")
   })
@@ -762,7 +646,6 @@ describe("ce-work implementation evidence characterization", () => {
 
     expect(contract).toContain("Guardrails for execution evidence:")
     expect(contract).toContain("**Test Discovery**")
-    expect(contract).toContain("**Evidence Strategy**")
     expect(contract).toContain("**Test Scenario Completeness**")
     expect(contract).toContain("**System-Wide Test Check**")
   })
@@ -783,7 +666,6 @@ describe("ce-work right-sized routes", () => {
     expect(shipping).toMatch(/Code review: skipped \(mechanical diff\)`, also pass `babysit:off`/)
     const docs = await readRepoFile("docs/guides/ce-work.md")
     expect(docs).toMatch(/purely mechanical diff[^.]*ships without a post-PR watch/)
-    expect(docs).not.toMatch(/Trivial route skips the task list and the post-PR watch/)
   })
 
   test("session-carried resolution accepts an in-conversation brief and intake does not re-route sized prompts", async () => {

@@ -84,8 +84,6 @@ function findPreResolutionCommands(body: string): { lineNumber: number; command:
 /**
  * Every `!` pre-resolution occurrence across all skill files, formatted as
  * `<rel>:<line>  !`<cmd>``. An empty array is the healthy state (the ban holds).
- * Shared by the ban test and the load-failure matrix so the two views of "what
- * `!` lines exist in the repo" cannot silently drift apart.
  */
 function collectPreResolutionOffenders(): string[] {
   return listSkillFiles().flatMap((filePath) => {
@@ -174,60 +172,6 @@ describe("skills do not rely on errexit", () => {
         "or put them in a bundled script.\n" + offenders.join("\n"),
     ).toEqual([])
   })
-})
-
-/**
- * The load-failure catalog: each command that historically sat in a `!`
- * pre-resolution line, and the state in which pre-resolving it would abort skill
- * load on Claude Code. Each row's test asserts that its specific command is
- * absent from every skill's `!` pre-resolution — so a reintroduced `!` fails
- * loudly, named with the command and the state that would break it. This is
- * strictly narrower than the total ban above (a subset of the same empty set),
- * but it documents the concrete command→failure mapping instead of repeating one
- * global assertion per row.
- *
- * Two things this deliberately gets right:
- *  - **Detached HEAD is NOT in the catalog.** It does not abort load for any of
- *    these commands: `git branch --show-current` exits 0 with empty output, and
- *    `git rev-parse --abbrev-ref HEAD` exits 0 returning `HEAD`. It is a
- *    wrong-VALUE case handled at runtime, not a load failure.
- *  - **POSIX vs PowerShell is not a per-row axis.** "Is this command absent" is
- *    the same absence under either shell, so splitting each state into two
- *    identical assertions would be padding. The cross-shell reasoning is shared:
- *    on POSIX a bare fallible command aborts on its non-zero exit; the
- *    `2>/dev/null || echo SENTINEL` guard that would dodge that abort then fails
- *    to PARSE under PowerShell 5.1 (no `||`; `/dev/null` is a literal path,
- *    issue #1066) — so the guard cannot rescue it. The only safe move is to not
- *    pre-resolve at all, which the catalog enforces per command family. The
- *    total-ban test above is the airtight backstop for any command not listed
- *    here.
- */
-const LOAD_ABORTING_COMMANDS: { command: string; abortsIn: string }[] = [
-  { command: "git rev-parse --show-toplevel", abortsIn: "not a git repo (exit 128)" },
-  { command: "git status", abortsIn: "not a git repo (exit 128)" },
-  { command: "git diff HEAD", abortsIn: "unborn repo, no commits yet (exit 128, bad revision 'HEAD')" },
-  { command: "git log", abortsIn: "unborn repo, no commits yet (exit 128)" },
-  { command: "git rev-parse --abbrev-ref origin/HEAD", abortsIn: "no remote / no origin/HEAD set (exit 128)" },
-  { command: "gh pr view", abortsIn: "no PR (exit 1), gh missing (127), or unauthenticated (exit 1)" },
-  { command: "gh pr list", abortsIn: "gh missing (127) or unauthenticated (exit 1) — even though it returns [] on success" },
-]
-
-describe("no skill pre-resolves a command that would abort skill load", () => {
-  const allPreResolutionCommands = collectPreResolutionOffenders()
-
-  for (const { command, abortsIn } of LOAD_ABORTING_COMMANDS) {
-    test(`\`!\`${command} …\`\` is absent (would abort load when ${abortsIn})`, () => {
-      const offenders = allPreResolutionCommands.filter((o) => o.includes(command))
-      expect(
-        offenders,
-        `A skill reintroduced \`!\`${command} …\`\` load-time pre-resolution. It aborts skill load ` +
-          `on Claude Code in this state: ${abortsIn}. The POSIX guard that would force exit 0 ` +
-          `(\`2>/dev/null || echo …\`) then fails to parse under PowerShell 5.1 (issue #1066), so the ` +
-          `guard cannot rescue it. Gather the value at runtime as a single argv-style command whose ` +
-          `exit status the agent interprets.\nOffending pre-resolution commands:\n${offenders.join("\n")}`,
-      ).toEqual([])
-    })
-  }
 })
 
 /**

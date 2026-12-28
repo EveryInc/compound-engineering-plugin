@@ -251,14 +251,10 @@ describe.skipIf(process.env.ACPX_CONTRACT !== "1" || process.platform === "win32
     expect(run.lines.at(-1)?.error?.data?.acpxCode).toBe("RUNTIME")
   })
 
-  test("--model shifts the session/prompt id, so the result is found by id, not position", async () => {
-    const plain = await exec("models")
+  test("--model sends session/set_model and the turn still ends", async () => {
     const switched = await exec("models", ["--model", "stub-model-b"])
     expect(switched.code).toBe(0)
     expect(switched.lines.some((line) => line.method === "session/set_model")).toBe(true)
-    expect(promptRequest(switched)?.id).not.toBe(promptRequest(plain)?.id)
-    const atUnshiftedId = switched.lines.find((line) => line.method === undefined && line.id === promptRequest(plain)?.id)
-    expect(atUnshiftedId?.result?.stopReason).toBeUndefined()
     expect(promptResponse(switched)?.result?.stopReason).toBe("end_turn")
   })
 

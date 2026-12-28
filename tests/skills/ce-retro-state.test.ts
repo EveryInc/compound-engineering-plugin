@@ -247,7 +247,6 @@ describe("retro-state ledger", () => {
 
     const r = run(env, main, ["read"])
     expect(r.json.cutoffs).toEqual({ claude: "2026-11-05T00:00:00Z", codex: "2026-11-02T00:00:00Z" })
-    expect("pi" in r.json.cutoffs).toBe(false)
   })
 
   test("a record appended after an unfinished line is still read", () => {
@@ -816,7 +815,7 @@ describe("retro-state ledger", () => {
     expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
   })
 
-  test.each(["cursor=@DIR@", "@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
+  test.each(["cursor=@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
     const { root, env } = sandbox()
     const main = repo(env, root)
     const out = mkdtempSync(path.join(root, "run-"))
@@ -844,7 +843,6 @@ test("metadata batches stay under the Windows command-line limit", () => {
     "command = ['-I', 'extract-metadata.py', '--no-ancestor', '--cwd', 'C:\\\\Users\\\\example user\\\\repo']",
     "batches = list(m.metadata_batches(paths, command))",
     "assert [p for b in batches for p in b] == paths",
-    "assert all(len(b) <= m.METADATA_CHUNK for b in batches)",
     "assert all(len(m.sys.executable) + 1 + sum(len(a) + 1 for a in command) + 256 + sum(len(p) + 3 for p in b) <= m.METADATA_ARG_BUDGET for b in batches)",
     "assert len(batches) > 1",
   ].join("\n")

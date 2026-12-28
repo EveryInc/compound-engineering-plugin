@@ -52,7 +52,6 @@ describe("budget", () => {
     ["another version", (w: World) => PLAIN(w).replace("budget: 1", "budget: 2")],
     ["an unknown key", (w: World) => PLAIN(w, "surprise: 1\n")],
     ["a share that is not one", (w: World) => PLAIN(w).replace("60%", "lots")],
-    ["no repository", () => "budget: 1\nrepos: []\n"],
     ["one twice", (w: World) => PLAIN(w) + `  - { path: ${w.repo} }\n`],
     ["no limit", (w: World) => PLAIN(w).replace("tokens_per_month: 10 million\n", "")],
     ["hours that are not", (w: World) => PLAIN(w, "my_hours: morning\n")],

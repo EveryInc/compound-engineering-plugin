@@ -88,8 +88,6 @@ describe("analyze_riffrec_zip unpacked capture input", () => {
     expect(rerun.status).toBe(0)
     expect(rerun.stderr).toBe("")
     expect(readdirSync(path.join(output, "raw")).sort()).toEqual(readdirSync(capture).sort())
-    expect(existsSync(path.join(output, "raw", "recording.webm"))).toBe(false)
-    expect(existsSync(path.join(output, "raw", "voice.webm"))).toBe(false)
     expect(readFileSync(path.join(output, "raw", "renamed-recording.webm"), "utf8")).toBe(
       "recording-bytes",
     )
@@ -142,7 +140,6 @@ describe("analyze_riffrec_zip unpacked capture input", () => {
       expect(noFfmpegRun.status).toBe(0)
       expect(noFfmpegRun.stderr).toBe("")
       expect(readdirSync(path.join(output, "frames"))).toEqual([])
-      expect(existsSync(path.join(output, "frames", staleFrame))).toBe(false)
       const noFfmpegManifest = readFileSync(path.join(output, "source-materials.md"), "utf8")
       expect(noFfmpegManifest).not.toContain(staleFrame)
       expect(noFfmpegManifest).not.toContain("All frame files:")

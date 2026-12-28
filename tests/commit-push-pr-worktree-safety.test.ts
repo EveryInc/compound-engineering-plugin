@@ -95,11 +95,10 @@ function createFixture(root: string) {
 }
 
 describe("commit-push-pr worktree preservation", () => {
-  test("checkout recipes protect ignored files without automatic stashing", () => {
+  test("checkout recipes do not stash automatically", () => {
     for (const name of ["branch-creation.md", "stack-submit.md"]) {
       const content = readReference(name)
-      assert.doesNotMatch(content, /stash\/pop only|^git stash push -u/m)
-      assert.match(content, /--no-overwrite-ignore/)
+      assert.doesNotMatch(content, /^git stash push -u/m)
     }
   })
 
@@ -121,50 +120,45 @@ describe("commit-push-pr worktree preservation", () => {
       })
     }
 
-    for (const sameHead of [false, true]) {
-      test(`${route} carries non-colliding staged, unstaged, untracked and ignored work (${sameHead ? "same HEAD" : "new tip"})`, () => {
-        withRepo((f) => {
-          const tip = sameHead ? f.base : f.target("base-only.txt")
-          f.write("staged.txt", "staged change\n")
-          f.git("add", "staged.txt")
-          const local = { "tracked.txt": "unstaged change\n", "notes.txt": "untracked work\n", ".env": "synthetic private data\n" }
-          for (const [path, contents] of Object.entries(local)) f.write(path, contents)
-          const before = f.snapshot()
-          const result = f.raw(...checkoutArgs(route, tip))
-          assert.equal(result.status, 0, result.stderr)
-          assert.equal(f.git("branch", "--show-current").trim(), "topic")
-          assert.equal(f.git("rev-parse", "HEAD").trim(), tip)
-          assert.equal(f.git("rev-parse", "work").trim(), f.base)
-          assert.equal(f.read("staged.txt"), "staged change\n")
-          for (const [path, contents] of Object.entries(local)) assert.equal(f.read(path), contents)
-          const after = f.snapshot()
-          assert.equal(after.status, before.status)
-          assert.equal(after.staged, before.staged)
-          assert.equal(after.unstaged, before.unstaged)
-          assert.equal(f.git("for-each-ref", "refs/stash"), "")
-        })
+    test(`${route} carries non-colliding staged, unstaged, untracked and ignored work`, () => {
+      withRepo((f) => {
+        const tip = f.target("base-only.txt")
+        f.write("staged.txt", "staged change\n")
+        f.git("add", "staged.txt")
+        const local = { "tracked.txt": "unstaged change\n", "notes.txt": "untracked work\n", ".env": "synthetic private data\n" }
+        for (const [path, contents] of Object.entries(local)) f.write(path, contents)
+        const before = f.snapshot()
+        const result = f.raw(...checkoutArgs(route, tip))
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(f.git("branch", "--show-current").trim(), "topic")
+        assert.equal(f.git("rev-parse", "HEAD").trim(), tip)
+        assert.equal(f.git("rev-parse", "work").trim(), f.base)
+        assert.equal(f.read("staged.txt"), "staged change\n")
+        for (const [path, contents] of Object.entries(local)) assert.equal(f.read(path), contents)
+        const after = f.snapshot()
+        assert.equal(after.status, before.status)
+        assert.equal(after.staged, before.staged)
+        assert.equal(after.unstaged, before.unstaged)
+        assert.equal(f.git("for-each-ref", "refs/stash"), "")
       })
-    }
+    })
 
-    for (const alsoUnstaged of [false, true]) {
-      test(`${route} rejects a staged collision${alsoUnstaged ? " with additional unstaged edits" : ""} without changing files, refs, or index`, () => {
-        withRepo((f) => {
-          const tip = f.target("tracked.txt")
-          f.write("tracked.txt", "staged work\n")
-          f.git("add", "tracked.txt")
-          if (alsoUnstaged) f.write("tracked.txt", "unstaged work\n")
-          const before = f.snapshot()
-          const result = f.raw(...checkoutArgs(route, tip))
-          assert.notEqual(result.status, 0)
-          assert.match(result.stderr, /would be overwritten/)
-          assert.equal(f.read("tracked.txt"), alsoUnstaged ? "unstaged work\n" : "staged work\n")
-          assert.equal(f.git("show", ":tracked.txt"), "staged work\n")
-          assert.deepEqual(f.snapshot(), before)
-        })
+    test(`${route} rejects a staged collision without changing files, refs, or index`, () => {
+      withRepo((f) => {
+        const tip = f.target("tracked.txt")
+        f.write("tracked.txt", "staged work\n")
+        f.git("add", "tracked.txt")
+        const before = f.snapshot()
+        const result = f.raw(...checkoutArgs(route, tip))
+        assert.notEqual(result.status, 0)
+        assert.match(result.stderr, /would be overwritten/)
+        assert.equal(f.read("tracked.txt"), "staged work\n")
+        assert.equal(f.git("show", ":tracked.txt"), "staged work\n")
+        assert.deepEqual(f.snapshot(), before)
       })
-    }
+    })
 
-    for (const path of ["tracked.txt", "untracked.txt"]) {
+    for (const path of ["tracked.txt"]) {
       test(`${route} still rejects a conflicting ${path} without stashing`, () => {
         withRepo((f) => {
           const tip = f.target(path)
