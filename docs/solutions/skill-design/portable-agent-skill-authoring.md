@@ -18,7 +18,7 @@ tags:
   - protocol
   - judgment
   - skill-eval
-last_updated: 2026-12-23
+last_updated: 2026-12-27
 ---
 
 # Portable Agent Skill Authoring
@@ -244,6 +244,10 @@ Prefer a local quantifier or threshold over a general reminder elsewhere in the 
 When a skill judges external text (review findings, issue bodies, user requests), do not key an exclusion on a word that text uses about itself, such as "silent" or "breaking". A literal model matches the word instead of testing the condition, so state the property that decides (`key-exclusions-on-the-deciding-property-not-an-echoed-word.md`).
 
 The same text argues its own case. When a condition turns on a benefit, a risk, a harm, or intent, name the evidence the agent must find and say that the judged text's own claim is not that evidence. And state the verdict for a case only in the block that owns that decision: a block that owns something else says the case is outside it and names no verdict, because a second verdict for the same case competes with the owner wherever it sits (`a-verdict-stated-outside-its-owning-block-competes-with-it.md`).
+
+The same ownership holds for what a run reports. When a run ends in a structured result whose fields one block lists, state everything the run must report as a named field in that list, and say what an empty value looks like. A report rule stated only in another block did not reach the result on Codex, which returned the listed fields, although Codex had loaded the rule and described the right behavior when asked (`a-report-rule-outside-the-return-field-list-is-dropped-on-codex.md`).
+
+Text that must reach another skill's output intact is composed by the caller and passed to be rendered verbatim. What a caller passes as loose context is the callee's to rewrite. `lfg` passed `ce-work`'s reported decisions to `ce-commit-push-pr` as context "to be rendered as its own section". Run in a fresh context on only that handoff, the PR skill on Codex kept every entry's alternative in 0 of 4 runs and dissolved the section in 2, while the unapplied-findings section beside it, which `lfg` passes to be rendered verbatim, arrived word for word each time. Passing the decisions the same way gave 4 of 4 word for word. Claude and Antigravity kept the loose section. When the PR skill ran in `lfg`'s own context both wordings kept the content, so a callee tested alone on its handoff text is the stricter check and does not predict the same-context run.
 
 ## Define completion, not effort
 

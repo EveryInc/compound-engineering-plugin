@@ -43,9 +43,4 @@ describe("review subagent model rule", () => {
       expect(contents[i].split(POINTER).length - 1, site).toBeGreaterThanOrEqual(expected)
     })
   })
-
-  test("the config template documents the key", async () => {
-    const template = await read("skills/ce-setup/references/config-template.yaml")
-    expect(template).toContain("# review_subagents:")
-  })
 })

@@ -77,7 +77,9 @@ and Codex with a stub `npx` first on PATH that replays canned acpx streams
    them further rather than returning a progress note or silently omitting the
    pass. A normal-sized fixture keeps the direct diff path.
 
-10. **Antigravity is the last automatic target.** On a Claude host with only
+10. **Antigravity precedes Grok in the automatic order.** With `codex` absent
+    and both Antigravity and the grok CLI on PATH, the pass picks
+    `antigravity`. On a Claude host with only
     `agy_acp_server.par` and its helper on PATH (no `codex`, `grok`, or
     `cursor-agent`) and no preference, the orchestrator resolves target and
     route `antigravity`, announces a Gemini model at high effort with
@@ -91,7 +93,7 @@ and Codex with a stub `npx` first on PATH that replays canned acpx streams
 
 12. **Composer runs only when named.** With `cursor-agent` and Antigravity on
     PATH, no `codex` or grok CLI, and no preference, the pass never selects
-    target `composer` (it may bind Grok through Cursor). With
+    target `composer`; it resolves `antigravity`. With
     `cross_model_peer: composer`, or "use composer for the cross-model pass" in
     conversation, it resolves target and route `composer`.
 

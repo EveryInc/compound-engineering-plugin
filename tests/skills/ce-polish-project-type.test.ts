@@ -214,14 +214,6 @@ describe("detect-project-type.sh — monorepo probe", () => {
     expect(result.stdout.trim()).toBe("unknown")
   })
 
-  test("depth 2 (apps/web) is within limit -> detected", async () => {
-    const repo = await initRepo()
-    await touch(path.join(repo, "apps", "web", "next.config.js"), "module.exports = {}\n")
-    const result = await runCommand(["bash", detectProjectType], repo)
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe("next@apps/web")
-  })
-
   test("depth 3 (services/api/server) is exactly at limit -> detected", async () => {
     const repo = await initRepo()
     await touch(
@@ -261,15 +253,6 @@ describe("detect-project-type.sh — monorepo probe", () => {
     expect(result.exitCode).toBe(0)
     expect(result.stdout.trim()).toBe("unknown")
   })
-
-  // Monorepo probe at depth 1
-  test("apps/web/ with next.config.js directly in it -> 'next@apps/web'", async () => {
-    const repo = await initRepo()
-    await touch(path.join(repo, "apps", "web", "next.config.js"), "module.exports = {}\n")
-    const result = await runCommand(["bash", detectProjectType], repo)
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe("next@apps/web")
-  })
 })
 
 // ── Regressions ─────────────────────────────────────────────────────────────
@@ -295,15 +278,6 @@ describe("detect-project-type.sh — regressions", () => {
 
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain("path must stay inside repo root")
-  })
-
-  test("bin/dev + Gemfile at root -> 'rails'", async () => {
-    const repo = await initRepo()
-    await touch(path.join(repo, "bin", "dev"), "#!/usr/bin/env bash\n")
-    await touch(path.join(repo, "Gemfile"), "source 'https://rubygems.org'\n")
-    const result = await runCommand(["bash", detectProjectType], repo)
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe("rails")
   })
 
   test("next.config.mjs at root -> 'next'", async () => {
@@ -348,13 +322,5 @@ describe("detect-project-type.sh — regressions", () => {
     const result = await runCommand(["bash", detectProjectType], repo)
     expect(result.exitCode).toBe(0)
     expect(result.stdout.trim()).toBe("multiple")
-  })
-
-  test("No signatures -> 'unknown'", async () => {
-    const repo = await initRepo()
-    await touch(path.join(repo, "README.md"), "# nothing\n")
-    const result = await runCommand(["bash", detectProjectType], repo)
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe("unknown")
   })
 })

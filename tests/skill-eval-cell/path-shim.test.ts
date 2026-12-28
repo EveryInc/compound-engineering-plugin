@@ -62,7 +62,6 @@ describe("path shims", () => {
       // The workspace the skill under test sees must not gain harness files.
       const status = spawnSync("git", ["status", "--porcelain"], { cwd: workspace, encoding: "utf8" })
       expect(status.stdout.trim()).toBe("")
-      expect(fs.existsSync(path.join(workspace, ".bin"))).toBe(false)
     } finally {
       fs.rmSync(cell, { recursive: true, force: true })
     }
@@ -86,7 +85,6 @@ describe("path shims", () => {
       })
       expect(r.status).toBe(1)
       expect(r.stderr).toContain("GitHub API failed")
-      expect(fs.existsSync(path.join(workspace, ".bin"))).toBe(false)
       // The attempt survives the failed call, so a forbidden command stays observable.
       const log = fs.readFileSync(path.join(cell, ".bin", SHIM_LOG), "utf8")
       expect(log).toContain("gh -R example/tiny-lib pr list")

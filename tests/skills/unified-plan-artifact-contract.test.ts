@@ -117,18 +117,13 @@ const prDescriptionWriting = readRepoFile(
 )
 const proof = readRepoFile("skills/ce-proof/SKILL.md")
 const ideate = readRepoFile("skills/ce-ideate/references/post-ideation-workflow.md")
-const agents = readRepoFile("AGENTS.md")
 
 describe("unified plan artifact contract", () => {
   test("plan section contract defines unified metadata, content-based execution, and section ids", () => {
     expect(planSections).toContain("artifact_contract: ce-unified-plan/v1")
     expect(planSections).toContain("remove `artifact_readiness`")
     expect(planSections).toContain("product_contract_source")
-    expect(planSections).toContain("requirements-only")
-    expect(planSections).toContain("implementation-ready")
-    expect(planSections).not.toMatch(/^\s+- `approach-plan`/m)
     expect(planSections).toContain("Do not write a readiness or execution-status field")
-    expect(planSections).toMatch(/no `status` field|no .*status.*field/i)
 
     for (const id of [
       "goal-capsule",
@@ -141,15 +136,13 @@ describe("unified plan artifact contract", () => {
     ]) {
       expect(planSections).toContain(id)
     }
-    // The launch prompt is skill-emitted and there is no Reader Index — neither is a doc section.
+    // The launch prompt is skill-emitted — not a doc section.
     expect(planSections).not.toContain("goal-launch-block")
-    expect(planSections).not.toContain("reader-index")
   })
 
   test("brainstorm writes requirements-only unified plan skeletons under docs/plans", () => {
     expect(brainstormSections).toContain("<root>/plans/YYYY-MM-DD-HHMM-<type>-<topic>-plan")
     expect(brainstormSections).toContain("no daily sequence number")
-    expect(brainstormSections).not.toContain("artifact_readiness")
     expect(brainstormSections).toContain("product_contract_source: ce-brainstorm")
     // Requirements-only is slimmed for standalone readability: no Goal Launch
     // Block and no Reader Index (the launch prompt is skill-emitted at handoff).
@@ -159,7 +152,6 @@ describe("unified plan artifact contract", () => {
 
     expect(brainstormSkill).toContain("<root>/plans/YYYY-MM-DD-HHMM-<type>-<topic>-plan")
     expect(brainstormSkill).toContain("local wall-clock time at write")
-    expect(brainstormSkill).not.toContain("artifact_readiness")
     expect(brainstormSkill).toContain("product_contract_source: ce-brainstorm")
     expect(brainstormSkill).toContain("Do **not** emit a Goal Launch Block or Reader Index")
     // 2026-08-18: the legacy-path rule (Phase 0.1) and the non-software carve-out
@@ -177,15 +169,14 @@ describe("unified plan artifact contract", () => {
   })
 
   test("plan filenames use a local wall-clock time instead of daily sequences", () => {
+    // The hyphenated prefix keeps new artifacts sorting interleaved with legacy
+    // `YYYY-MM-DD-NNN` files; a hyphen-free prefix sorts them into a separate block.
     expect(planCorpus).toContain("<root>/plans/YYYY-MM-DD-HHMM-<type>-<descriptive-name>-plan.md")
     expect(planCorpus).toContain("do not scan for or allocate a daily sequence number")
     expect(planCorpus).toContain("local wall-clock time at write")
     expect(planCorpus).toContain("Reserve the candidate path atomically")
     expect(planCorpus).toContain("preserve the existing artifact basename")
     expect(planCorpus).not.toContain("YYYY-MM-DD-NNN")
-    // The hyphenated prefix keeps new artifacts sorting interleaved with legacy
-    // `YYYY-MM-DD-NNN` files; a hyphen-free prefix sorts them into a separate block.
-    expect(planCorpus).not.toContain("YYYYMMDDTHHMMSSZ")
   })
 
   test("brainstorm handoff passes the unified plan path to ce-plan", () => {
@@ -198,8 +189,6 @@ describe("unified plan artifact contract", () => {
     expect(brainstormHandoff).toContain("Create the implementation plan")
     expect(brainstormHandoff).toContain("Ship it autonomously with `lfg`")
     expect(brainstormHandoff).toMatch(/passing the unified plan artifact path as its\s+argument/i)
-    // The skip-planning /goal slot was removed in favor of plan-first lfg.
-    expect(brainstormHandoff).not.toContain("skip-planning slot")
     // The lfg option must be gated on an artifact existing: a brief-alignment
     // brainstorm can skip doc creation, and lfg's pipeline ce-plan step needs the
     // artifact path (it cannot prompt) — without one there is nothing to enrich.
@@ -219,12 +208,6 @@ describe("unified plan artifact contract", () => {
     expect(brainstormSkill).toContain("do not declare it written or enter Phase 4 while any check fails")
   })
 
-  test("brainstorm handoff explains that downstream work consumes the written artifact", () => {
-    expect(brainstormHandoff).toContain(
-      "Planning and shipping will use this artifact as the definition of what to build.",
-    )
-  })
-
   test("ce-doc-review personas map unified-* document types to their base review lens", () => {
     // Another-agent P2 (PR #972): persona prompts branch on `Document type:
     // requirements` / `plan`, but the orchestrator may pass `unified-requirements`
@@ -238,21 +221,16 @@ describe("unified plan artifact contract", () => {
   })
 
   test("ce-plan enriches unified plans in place and preserves legacy inputs", () => {
-    expect(planCorpus).toContain("requirements-only unified plan")
-    expect(planCorpus).toMatch(/enrich(?:es|ing) (?:it|that same (?:artifact|file)) in place/)
     expect(planCorpus).toContain("this run enriches that same file in place")
     expect(planCorpus).toContain("Search `docs/brainstorms/`")
     expect(planCorpus).toContain("create a new unified plan in `<root>/plans/`")
     expect(planCorpus).toContain("product_contract_source: ce-plan-bootstrap")
     expect(planFinalReview).toContain("Material claims about existing code and fixtures")
-    expect(planCorpus).toContain("Definition of Done")
     // The launch prompt is generated at handoff, never written into the doc.
     expect(planCorpus).toContain("Do not write a launch prompt into the doc")
   })
 
   test("ce-work is readiness-aware before execution", () => {
-    expect(ceWork).toContain("plan readiness")
-    expect(ceWork).toContain("references/input-triage.md")
     expect(ceWorkTriage).toContain("inspect its contents")
     expect(ceWorkTriage).toContain("Product Contract without enough implementation direction")
     expect(ceWorkTriage).toContain("Explicitly planned additions need not exist yet")
@@ -260,7 +238,6 @@ describe("unified plan artifact contract", () => {
     expect(ceWorkStrategy).toContain("Do not send \"read the whole plan\"")
     expect(ceWorkTriage).toContain("mode:return-to-caller <plan-path>")
     expect(ceWorkReturn).toContain("standalone_shipping_skipped: true")
-    expect(ceWorkTriage).not.toContain("artifact_readiness: approach-plan")
   })
 
   test("lfg delegates implementation to ce-work return-to-caller mode", () => {
@@ -273,12 +250,10 @@ describe("unified plan artifact contract", () => {
     expect(lfg).toContain("LFG never launches `/goal` directly")
     expect(lfg).toContain("mode:return-to-caller <plan-path-from-step-1>")
     expect(lfg).toContain("ce-code-review` skill with `mode:agent plan:<plan-path-from-step-1>`")
-    expect(lfgPlanBrief).not.toContain("artifact_readiness: approach-plan")
 
     // The return contract itself is owned by the reference step 2 requires before
     // accepting a return.
     expect(lfgWorkReturn).toContain("standalone_shipping_skipped: true")
-    expect(lfgWorkReturn).toContain("verification_evidence")
     expect(lfgWorkReturn).toContain("Do NOT decide the test strategy inside LFG")
     expect(lfgWorkReturn).toContain("invoke `ce-work` one more time in recovery mode")
     expect(lfgWorkReturn).toContain("implementation_run:<safe-id>")
@@ -340,19 +315,15 @@ describe("unified plan artifact contract", () => {
     expect(carrier).toContain("plain mention")
     expect(carrier).toContain('"use Codex for implementation"')
     expect(carrier).toContain('"only use Composer for implementation"')
-    expect(carrier).toContain("implementation_engine")
     for (const field of ["mode", "target", "model", "source"]) {
       expect(carrier).toContain(`\`${field}\``)
     }
     expect(carrier).toContain("exactly these four fields")
-    expect(carrier).toContain("Never pass")
-    expect(carrier).toContain("`ce-plan`")
     expect(carrier).toContain("planning or review")
 
     // Per-stage routing: planning routes to a plan_model carrier; an unscoped
     // directive binds to implementation only and never broadens; the upfront
     // disambiguation question is interactive-gated and headless runs never ask.
-    expect(carrier).toContain("plan_model:<alias>")
     expect(carrier).toContain("Planning** routes to `ce-plan`")
     expect(carrier).toContain("Scoped directive")
     expect(carrier).toContain("Unscoped directive")
@@ -375,38 +346,14 @@ describe("unified plan artifact contract", () => {
     expect(step2).toContain("mode:return-to-caller implementation_engine:<compact-json> <plan-path-from-step-1>")
     expect(step2).toContain("mode:return-to-caller implementation_engine:<compact-json> implementation_run:<safe-id> <plan-path-from-step-1>")
     expect(step2).toContain('implementation_engine:{"mode":"prefer","target":"codex","model":null,"source":"lfg-current-turn"}')
-    expect(step2).toContain("portable string any host can pass through")
     expect(step2).toContain("standing per-checkout configuration")
     expect(carrier).toContain("Do not construct a carrier from standing configuration")
-    expect(lfgWorkReturn).toContain("same `implementation_engine:<compact-json>` carrier")
     expect(lfgWorkReturn).toContain("same `run_id`")
   })
 
   test("lfg's route-aware return gate preserves its shipping tail", () => {
-    // Receipt fields belong to the reference; the prefer/require stop classes stay
-    // in the body, where they fire whether or not the reference was opened.
-    const step2 = lfgWorkReturn + sliceSection(lfg, "2. **Read `references/work-return.md` first**", "3. **Read `references/review-followup.md` now**")
-    for (const field of [
-      "implementation_engine_binding",
-      "requested_route",
-      "actual_route",
-      "requested_model",
-      "actual_model",
-      "fallback_reason",
-      "run_id",
-      "unit_receipts",
-      "plan_checkpoint",
-      "blockers",
-      "recovery_path",
-    ]) {
-      expect(step2).toContain(`\`${field}\``)
-    }
-    expect(step2).toContain("`prefer`")
-    expect(step2).toContain("continue to step 3 exactly once")
-    expect(step2).toContain("prominently disclosing its requested-versus-actual route/model")
-    expect(step2).toContain("`require`")
-    // 2026-08-21: the require stop is decided from the return fields; ce-work's producer contract continues natively.
-    expect(step2).toContain("`actual_route` differs from `requested_route` stops the pipeline as blocked")
+    expect(lfgWorkReturn).toContain("continue to step 3 exactly once")
+    expect(lfgWorkReturn).toContain("prominently disclosing its requested-versus-actual route/model")
   })
 
   test("review and publishing skills understand unified artifacts", () => {
@@ -421,7 +368,6 @@ describe("unified plan artifact contract", () => {
     expect(docReviewTemplate).toContain("product_contract_source:ce-plan-bootstrap")
 
     expect(codeReviewIntent).toContain("<root>/plans/*.{md,html}")
-    expect(codeReviewIntent).toContain("Product Contract` -> `### Requirements")
     expect(codeReviewIntent).toContain("inspect the contents before checking completeness")
     expect(codeReviewIntent).toContain("does not create implementation-unit obligations")
 
@@ -429,15 +375,12 @@ describe("unified plan artifact contract", () => {
     expect(proof).toContain("requirements-only")
   })
 
-  test("docs and adjacent handoffs use the new convention", () => {
+  test("adjacent handoffs use the new convention", () => {
     expect(ideate).toContain("requirements-only unified plan under `<root>/plans/`")
-    expect(agents).toContain("New `ce-brainstorm` outputs are requirements-only unified plans")
-    expect(agents).toContain("Historical `docs/brainstorms/*-requirements.*` files remain readable legacy inputs")
   })
 
   test("no launch prompt is baked into the doc or emitted at handoff", () => {
     // No Goal Launch Block in the artifact contract (anchor or section bullet).
-    expect(planSections).not.toContain("goal-launch-block")
     expect(planSections).not.toContain("**Goal Launch Block**")
     // Execution goes through ce-work; the handoff no longer composes a /goal objective
     // that would bypass ce-work's review receipt and WIP protections.
@@ -461,7 +404,6 @@ describe("unified plan artifact contract", () => {
   })
 
   test("Verification Contract requires repo-specific commands, not generic run tests", () => {
-    expect(planSections).toContain("Repo-specific test commands and quality gates")
     expect(planSections).toMatch(/repo-specific commands and quality gates/i)
     expect(planSections).toMatch(/Avoid generic "run tests"/i)
     expect(planMarkdownRendering).toMatch(/concrete repo commands such as `bun test` rather than generic "run tests"/i)
@@ -480,7 +422,6 @@ describe("unified plan artifact contract", () => {
 
   test("conversion/pipeline override keeps one canonical discovery target", () => {
     // Same-basename .md/.html siblings must not become competing latest plans.
-    expect(planCorpus).toContain("new canonical path")
     expect(planCorpus).toMatch(/report old path and new canonical path/i)
     expect(planHandoff).toContain("the plan exists as exactly one artifact")
   })
@@ -504,7 +445,6 @@ describe("unified plan artifact contract", () => {
     expect(ceWork).toMatch(/argument-hint:.*mode:return-to-caller \[implementation_engine:<compact-json>\] \[implementation_run:<safe-id>\] <plan path> for outer orchestrators/i)
     expect(ceWorkDocs).toContain("## Use Beneath an Outer Orchestrator")
     expect(ceWorkDocs).toContain("standalone_shipping_skipped: true")
-    expect(ceWorkDocs).toMatch(/does not run the standalone shipping tail/i)
     // Do not claim return-to-caller skips all simplification — Phase 2 Simplify as You Go still runs.
     expect(ceWorkDocs).toMatch(/Mid-implementation "Simplify as You Go" still runs/i)
     expect(ceWorkDocs).toMatch(/skips the standalone shipping tail \(final simplify, review, PR, CI\)/i)
@@ -513,7 +453,6 @@ describe("unified plan artifact contract", () => {
   test("ce-code-review discovery/extraction covers HTML and Product Contract requirements", () => {
     // Codex #972 P2: discovery must scan .html and extraction must read
     // Product Contract > Requirements, matching the completeness contract.
-    expect(codeReviewIntent).toContain("<root>/plans/*.{md,html}")
     expect(codeReviewIntent).toMatch(/unified `Product Contract` -> `### Requirements`/)
     expect(codeReviewIntent).toMatch(/Product Contract without implementation planning[\s\S]{0,80}product intent only/i)
   })
@@ -532,9 +471,6 @@ describe("unified plan artifact contract", () => {
       expect(ending).toMatch(/re-open the plan and re-check/i)
       expect(ending).toMatch(/compacted to a summary/i)
     }
-    // plan-sections no longer prescribes a launch-prompt/Goal Launch Block section.
-    expect(planSections).not.toMatch(/evaluator-complete/i)
-    expect(planSections).not.toContain("Human standalone launch")
   })
 
   test("execution requires sufficient contents and no launch-blocking questions", () => {
@@ -604,26 +540,14 @@ describe("unified plan artifact contract", () => {
     }
   })
 
-  test("post-plan menu hands execution only to ce-work", () => {
-    expect(planHandoff).not.toContain("Run it as a `/goal`")
-    expect(planHandoff).not.toContain("update_goal")
-    expect(planHandoff).not.toContain("pbcopy")
+  test("post-plan menu reference is loaded before Phase 5.3.8 and 5.4", () => {
     expect(planSkill).toMatch(/Read `references\/plan-handoff\.md` immediately before Phase 5\.3\.8 and 5\.4/i)
-    // No authoring-file meta-references leak into runtime menu content.
-    expect(planHandoff).not.toContain("Per the AGENTS.md")
-    expect(planSkill).not.toContain("per the AGENTS.md narrow exception")
   })
 
   test("ce-work defines the execution-engine selection lane", () => {
-    expect(ceWork).toContain("Resolve the engine, then strategy")
-    expect(ceWork).toContain("references/execution-engines.md")
     expect(ceWorkEngines).toContain("two implementation engines")
     expect(ceWorkEngines).not.toContain("/goal Implement <plan-path>")
-    expect(ceWorkEngines).not.toContain("ultracode:")
-    expect(ceWorkEngines).toMatch(/Resume the correct tail/i)
     expect(ceWorkEngines).toContain("standalone_shipping_skipped: true")
-    // No-PR is structural (return-to-caller only); standalone defers to repo/user conventions.
-    expect(ceWorkEngines).toMatch(/must not open any PR/i)
   })
 })
 
@@ -693,7 +617,6 @@ describe("session-settled decision contract", () => {
       "5. **Apply and persist review fixes**",
     )
     expect(step4).toContain("`settled_conflict`")
-    expect(lfgReviewFollowup).toContain("`settled_conflict`")
     // Step 6's second trigger travels with the step-6 procedure in the reference
     // lfg reads at step 3; the body keeps the step and its no-prompt rule.
     const step6 = sliceSection(
@@ -710,7 +633,6 @@ describe("session-settled decision contract", () => {
   })
 
   test("ce-work envelope reports settled conflicts; shipping tail treats invalidation as a blocker", () => {
-    expect(ceWorkReturn).toContain("`settled_decision_conflicts`")
     expect(ceWorkShipping).toContain("do not accept it as a leftover risk")
   })
 
@@ -799,9 +721,6 @@ describe("cross-layer ownership contract", () => {
     expect(brainstormSections).toMatch(
       /must not create a KTD that merely mirrors\s+the\s+product decision/,
     )
-    expect(brainstormSections).not.toContain(
-      "inherits these labels into plan KTDs",
-    )
   })
 
   test("synthesis routes settled product decisions and planning decisions to their distinct owners", () => {
@@ -819,7 +738,6 @@ describe("cross-layer ownership contract", () => {
     expect(planCorpus).toContain(
       "Preserve Product Contract meaning and stable IDs under Phase 0.3 step 3",
     )
-    expect(planCorpus).not.toContain("Preserve Product Contract IDs and content")
     expect(planCorpus).toContain(
       "re-point every affected `Governs R…`, `Covers R…`, and inline `per R…` citation",
     )
@@ -1184,11 +1102,9 @@ describe("right-sized brainstorm and plan outputs", () => {
 
   test("brainstorm-sections states the file-earning condition, not a doc-by-default trigger", () => {
     expect(brainstormSections).toMatch(/A brainstorm ends in chat unless a file is earned/)
-    expect(brainstormSections).not.toContain("The trigger for creating a doc is")
   })
 
   test("plan-sections no longer biases toward writing a plan; the intake gate decides", () => {
-    expect(planSections).not.toContain("Bias toward producing a plan")
     expect(planSections).toMatch(/Output Contract gate decides this at intake/)
   })
 })

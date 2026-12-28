@@ -30,7 +30,7 @@
 #                   but any returned review remains non-independent and cannot
 #                   promote agreement.
 #   <candidates>    comma-separated ordered provider keys to consider, e.g.
-#                   "codex,claude,grok,antigravity". The skill front-loads any
+#                   "codex,claude,antigravity,grok". The skill front-loads any
 #                   resolved preference (conversation > CE config cascade >
 #                   project-instructions-in-context); the script excludes the
 #                   host, applies the CROSS_MODEL_PEERS allowlist, and walks this
@@ -201,7 +201,7 @@ route_available() {
 # Every route reaches its agent through acpx, which speaks the Agent Client
 # Protocol and prints the JSON-RPC stream, so one parser covers every CLI.
 # The calling worker supplies route_available, route_model, and log.
-ACPX_VERSION="0.25.0"
+ACPX_VERSION="0.27.1"
 # 0.18.0 fixes approve-reads allowing ambiguous destructive permission requests.
 ACPX_MIN_VERSION="0.18.0"
 ACPX_UNAVAILABLE=""   # pre-egress reason; ACPX_SCOPE says whether every route shares it

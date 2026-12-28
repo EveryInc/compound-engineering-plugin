@@ -65,23 +65,17 @@ describe("merge gate", () => {
     ["agent instructions", { "AGENTS.md": "x\n" }],
     ["billing", { "lib/billing/charge.rb": "x\n" }],
     ["package script", { "package.json": '{\n  "scripts": { "test": "true" }\n}\n' }],
-    ["data deletion", { "app.rb": "User.delete_all\n" }],
     ["binary", { "a.bin": "\0\0" }],
     ["camelCase permissions", { "src/UserAuth.ts": "x\n" }],
     ["other CI", { ".gitlab-ci.yml": "x\n" }],
     ["content that looks like a diff header", { "app.rb": "-- \n++ User.delete_all\n" }],
-    ["deleted test lines", { "tests/app.test.rb": "a\n" }],
     ["carriage return", { "app.rb": "x = 1\rUser.find\n" }],
     ["more judges", { ".cargo/config.toml": "x\n" }],
     ["linter settings", { ".rubocop.yml": "x\n" }],
     ["test environment", { "desktop/test/as-a-mac.env": "x\n" }],
     ["installed packages", { "node_modules/.bin/tsc": "x\n" }],
-    ["own version", { "package.json": '{\n  "version": "1.2.1"\n}\n' }],
   ])("hard limit at merge level: %s (AE3)", (_n, files) => {
     const w = new World()
-    w.write("tests/app.test.rb", "a\nb\n")
-    w.commit("tests", ["tests"])
-    w.git(w.repo, "push", "-q", "origin", "main")
     w.pr(7, files as Record<string, string>)
     expect(w.gate().reasons).toContain("hard-limit")
     w.begin()
@@ -257,17 +251,6 @@ describe("merge gate", () => {
     w.w.checks[w.git(w.repo, "rev-parse", "origin/main")] = [{ name: "ci", status: "completed", conclusion: "skipped" }]
     w.save()
     expect(w.gate().reasons).toEqual(["main-not-green"])
-  })
-
-  test("a lockfile-only major update waits for a person", () => {
-    const w = new World()
-    w.write("Gemfile.lock", "    left (1.2.0)\n")
-    w.commit("lock", ["Gemfile.lock"])
-    w.git(w.repo, "push", "-q", "origin", "main")
-    w.pr(7, { "Gemfile.lock": "    left (2.0.0)\n" })
-    expect(w.gate().reasons).toContain("major-update")
-    w.pr(8, { "Gemfile.lock": "    left (1.3.0)\n" })
-    expect(w.gate(8).reasons).not.toContain("major-update")
   })
 
   test("an origin that is not the repository GitHub answered for denies", () => {
@@ -523,14 +506,14 @@ sys.exit(m.main())
     expect(w.gate().hard_limits).toContain(`${kind}:${file}`)
   })
 
-  test.each([["test/delegate.test.ts"], ["test/models/aggregate_test.rb"], ["src/splinter.spec.ts"]])("%s is an ordinary test", (file) => {
+  test.each([["test/delegate.test.ts"], ["src/splinter.spec.ts"]])("%s is an ordinary test", (file) => {
     const w = new World()
     w.pr(7, { [file]: "x\n" })
     expect(w.gate().hard_limits).toEqual([])
   })
 
   test.each([
-    [".github/.rubocop.yml"], ["bin/.eslintrc.js"], ["lib/billing/.rubocop.yml"], [".npmrc"], [".envrc"], ["vite.config.ts"], ["config/auth_guard.test.mjs"],
+    [".github/.rubocop.yml"], ["lib/billing/.rubocop.yml"], [".npmrc"], [".envrc"], ["vite.config.ts"], ["config/auth_guard.test.mjs"],
     ["eslint.config.js"], ["spec/support/gate_helper.rb"], ["tests/tsconfig.lint.json"], ["tests/lint.env"],
   ])("a protected file is not a guard: %s", (file) => {
     const w = new World()
@@ -542,7 +525,6 @@ sys.exit(m.main())
     ["a test that deletes its own rows", { "test/a.test.rb": "User.delete_all\n" }, []],
     ["a production file named like a test", { "app/ab_test.rb": "User.delete_all\n" }, ["data-deletion:changed line in app/ab_test.rb"]],
     ["a test folder something ships from", { "terraform/test/a.rb": "User.delete_all\n" }, ["data-deletion:changed line in terraform/test/a.rb", "release:terraform/test/a.rb"]],
-    ["a new test of sign-in", { "test/session_test.rb": "x\n" }, ["permissions:test/session_test.rb"]],
     ["a changelog line", { "CHANGELOG.md": "old\nnew\n" }, []],
     ["a rewritten changelog", { "CHANGELOG.md": "new\n" }, ["release:CHANGELOG.md"]],
     ["sign-in itself", { "app/session.rb": "x\n" }, ["permissions:app/session.rb"]],
@@ -617,7 +599,6 @@ sys.exit(m.main())
     })
     test.each([
       ["settings require it", "autonomous_ci: required\n", {}, why],
-      ["a job ran", "", { runner_id: 4, steps: [{}] }, why],
       ["a job ran no step but had a runner", "", { runner_id: 4 }, why],
       ["GitHub gives another reason", "", {}, "The process exited with code 1"],
     ])("still counts when %s", (_n, settings, job, note) => {

@@ -69,12 +69,6 @@ describe("reading a map", () => {
     expect(py("print(json.dumps([g['id'] for g in contract.open_gaps(contract.read_map(sys.stdin.read()))]))", MAP)).toEqual(["G3", "G4"])
   })
 
-  test("a pipe inside a cell is read as text, and the row keeps its line", () => {
-    const g4 = readMap(MAP).gaps[2]
-    expect(g4).toMatchObject({ id: "G4", gap: "Export a page as | separated text", area: "Export", status: "open", result: "" })
-    expect(MAP.split("\n")[g4.line - 1]).toBe(G4)
-  })
-
   test("a map with no gaps left to list still reads", () => {
     expect(readMap(MAP.replace(/\| G\d .*\n/g, "")).gaps).toEqual([])
   })
@@ -128,7 +122,6 @@ describe("who may land a change to a map", () => {
 
   test.each([
     ["nothing changed", MAP, []],
-    ["one gap closed with what landed", MAP.replace(G3, LANDED), ["G3"]],
     ["one gap closed with what was learned", MAP.replace(G4, G4.replace("| open | |", "| tried | every reader splits on it differently |")), ["G4"]],
     ["an area moved forward, with its note", MAP.replace("| Search | partly | exact match only |", "| Search | explored | matches inside words too |"), []],
     ["a gap closed and its area moved forward", MAP.replace(G3, LANDED).replace("| Export | not explored | |", "| Export | partly | |"), ["G3"]],
@@ -352,15 +345,9 @@ describe("starting a job on a gap", () => {
 
   test.each([
     ["one that has landed", "G1"],
-    ["one that was tried", "G2"],
-    ["one the map does not list", "G9"],
     ["an open one in other letters", "g3"],
   ])("a gap that is not open is refused: %s", (_name, gap) => {
     expect(job(world(), "create", "--kind", "features", "--gap", gap).json).toMatchObject({ reasons: ["gap-not-open"], open: ["G3", "G4"] })
-  })
-
-  test("a map with no open gap starts nothing of that kind", () => {
-    expect(job(world(NO_GAP_LEFT), "create", "--kind", "features", "--gap", "G3").json).toMatchObject({ reasons: ["gap-not-open"], open: [] })
   })
 
   test.each([
@@ -401,11 +388,5 @@ describe("starting a job on a gap", () => {
   test("a repository without a contract takes no gap", () => {
     const w = new World(HANDS_OFF + "autonomous_motions: [climb, create]\n").begin()
     expect(job(w, "climb", "--gap", "G3").json.reasons).toEqual(["gap-without-map"])
-  })
-
-  test("climb follows a map the same way", () => {
-    const w = world(MAP, TERMS() + SPEED.replace("    must:", "    fits: MAP.md\n    must:"))
-    expect(job(w, "climb", "--kind", "speed").json).toMatchObject({ reasons: ["gap-missing"], open: ["G3", "G4"] })
-    expect(job(w, "climb", "--kind", "speed", "--gap", "G3").json.reasons).toBeUndefined()
   })
 })

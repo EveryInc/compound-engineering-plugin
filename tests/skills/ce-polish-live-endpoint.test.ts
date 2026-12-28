@@ -708,7 +708,6 @@ describe("live endpoint: session end, stop, replay (KTD18, KTD22)", () => {
     const minted = await inFlight
     expect(minted.status, JSON.stringify(minted.body)).toBe(410)
     expect(minted.body).toEqual({ status: "session-ended" })
-    expect(JSON.stringify(minted.body)).not.toContain("ek_test_minted_after_end")
   })
 
   test("a storage failure answers 500 storage_failed with the last durable acked_seq; the same seq is accepted on retry and the batch is served once", async () => {

@@ -134,6 +134,14 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
 }
 
+// Other processes read the info file at any moment, and an unreadable one looks
+// like no server. The rename keeps a half-written file from being seen.
+function writeInfo(options, info) {
+  const tmp = `${options.infoFile}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, `${JSON.stringify(info, null, 2)}\n`)
+  fs.renameSync(tmp, options.infoFile)
+}
+
 function processAlive(pid) {
   if (!pid || !Number.isInteger(pid)) return false
   try {
@@ -709,7 +717,7 @@ async function waitForInfo(options, pid) {
       try {
         return readJson(options.infoFile)
       } catch {
-        // Truncated write; keep polling.
+        // Not readable yet; keep polling.
       }
     }
     if (pid && !processAlive(pid)) return null
@@ -804,7 +812,7 @@ async function serve(options) {
     if (publishedInfo && options.infoFile) {
       publishedInfo = { ...publishedInfo, session_ended: true, session_end_reason: reason }
       try {
-        fs.writeFileSync(options.infoFile, `${JSON.stringify(publishedInfo, null, 2)}\n`)
+        writeInfo(options, publishedInfo)
       } catch {
         // Reuse without this flag would report a live session that cannot wait.
       }
@@ -1229,7 +1237,7 @@ async function serve(options) {
     }
     publishedInfo = info
     fs.writeFileSync(options.pidFile, `${process.pid}\n`)
-    fs.writeFileSync(options.infoFile, `${JSON.stringify(info, null, 2)}\n`)
+    writeInfo(options, info)
     console.log(JSON.stringify(info))
   })
 

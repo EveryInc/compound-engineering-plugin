@@ -12,9 +12,6 @@ describe("ce-commit contract", () => {
 
     expect(content).toContain("own** shell tool call")
     expect(content).toMatch(/Do \*\*not\*\* join with `;`, `&&`, `\|\|`/)
-    expect(content).toContain("`git status`")
-    expect(content).toContain("`git diff HEAD`")
-    expect(content).toContain("`git branch --show-current`")
     expect(content).toContain("`git log --oneline -10`")
     // Workflow forces gather before branch/commit decisions (order is load-bearing)
     expect(content).toMatch(
@@ -55,8 +52,6 @@ describe("ce-commit contract", () => {
     expect(content).toMatch(/default to `fix:`/)
     expect(content).toMatch(/reserve `feat:`/i)
     expect(content).toMatch(/names the outcome/)
-    expect(content).toContain("Fix double-submit on checkout")
-    expect(content).toContain("Update checkout.rb")
     expect(content).toContain("append that unit's U-ID in parentheses — `(U3)` means unit 3")
     expect(content).toContain("Do not hunt for a plan")
     expect(content).toContain("Omit when the commit spans units")

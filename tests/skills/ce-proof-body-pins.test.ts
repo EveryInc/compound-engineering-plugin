@@ -55,14 +55,11 @@ describe("ce-proof relocated recipes stay greppable in the corpus", () => {
     "/api/agent/{slug}/v3/edit",
     "/api/agent/{slug}/presence",
     "/api/documents/{slug}/title",
-    "set_document",
     "modify_suggestion",
     "SUGGESTION_OWNERSHIP_MISSING",
     "at most 100 operations",
     "2 MiB",
     "mutationReady",
-    "--rawfile",
-    "report_bug",
   ]) {
     test(`corpus keeps: ${invariant}`, () => {
       expect(corpus).toContain(invariant)

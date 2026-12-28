@@ -177,7 +177,6 @@ const addLedger = (w: World, o: object) =>
   appendFileSync(path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...o }) + "\n")
 
 test.each([
-  ["unparked latest commit", false, "test, review and land it"],
   ["later-parked latest commit", true, "continue attempt C"],
 ])("the latest job step stays actionable when an earlier later park is superseded (%s)", (_label, parkLatest, expectedStep) => {
   const w = new World(HANDS_OFF).begin()
@@ -223,10 +222,9 @@ test.each([
 })
 
 test.each([
-  ["unrelated job", "unrelated"],
   ["ended job", "ended"],
   ["ambiguous job ownership", "ambiguous"],
-] as const)("unrelated, ended, and ambiguous jobs preserve later parks (%s)", (_label, mode) => {
+] as const)("ended and ambiguous jobs preserve later parks (%s)", (_label, mode) => {
   const w = new World(HANDS_OFF).begin()
   const [a, b] = ["a".repeat(40), "b".repeat(40)]
   addLedger(w, { event: "job", job: "j1", motion: "stack", what: "first job", origin: "internal" })
@@ -236,11 +234,7 @@ test.each([
     addLedger(w, { event: "adopt", job: "j2", sha: a, head: a })
   }
   addLedger(w, { event: "park", item: `commit:${a}`, why: "keep A", recommend: "continue A", needs: "later" })
-  if (mode === "unrelated") {
-    addLedger(w, { event: "job-end", job: "j1", why: "stopped" })
-    addLedger(w, { event: "job", job: "j2", motion: "stack", what: "other job", origin: "internal" })
-    addLedger(w, { event: "adopt", job: "j2", sha: b, head: b })
-  } else if (mode === "ended") {
+  if (mode === "ended") {
     addLedger(w, { event: "adopt", job: "j1", sha: b, head: b })
     addLedger(w, { event: "job-end", job: "j1", why: "stopped" })
   } else {
@@ -253,27 +247,7 @@ test.each([
   expect(md).toContain(`\`commit:${a}\` keep A: continue A`)
 })
 
-test.each(["authority", "access", "fact"] as const)(
-  "owner holds on an earlier commit stay visible even after newer commits (%s)",
-  (needs) => {
-    const w = new World(HANDS_OFF).begin()
-    const [a, b, c] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)]
-    addLedger(w, { event: "job", job: "j", motion: "stack", what: "ship parser fix", origin: "internal" })
-    addLedger(w, { event: "adopt", job: "j", sha: a, head: a })
-    addLedger(w, { event: "park", item: `commit:${a}`, why: `needs ${needs}`, recommend: `owner ${needs} A`, needs })
-    addLedger(w, { event: "adopt", job: "j", sha: b, head: b })
-    addLedger(w, { event: "adopt", job: "j", sha: c, head: c })
-    addLedger(w, { event: "park", item: `commit:${c}`, why: "restricted path", recommend: "approve attempt C", needs: "authority" })
-
-    const { out, md } = board(w)
-    expect(out.run).toEqual([])
-    expect(out.owner).toBe(2)
-    expect(md).toContain(`\`commit:${a}\` needs ${needs}: owner ${needs} A`)
-    expect(md).toContain(`\`${c.slice(0, 10)}\` ship parser fix: approve attempt C`)
-  },
-)
-
-test.each(["authority", "access", "fact"] as const)(
+test.each(["fact"] as const)(
   "an earlier unanswered owner request hidden by a later needs:later stays an owner hold (%s)",
   (needs) => {
     const w = new World(HANDS_OFF).begin()

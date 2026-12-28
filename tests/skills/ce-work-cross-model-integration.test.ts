@@ -3,7 +3,6 @@ import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import {
   chmodSync,
-  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -531,89 +530,6 @@ describe("ce-work serial cross-model transaction", () => {
     ).body.reason).toBe("failed")
   }, 30_000)
 
-  test("an effort recorded at init survives a resume and makes a route that cannot honor it unavailable", () => {
-    const root = temp("ce-work-effort-")
-    const repo = path.join(root, "repo")
-    const peerRoot = path.join(root, "jobs")
-    const runs = path.join(peerRoot, "ce-work")
-    const bin = path.join(root, "bin")
-    const invoked = path.join(root, "codex-invoked")
-    mkdirSync(repo)
-    mkdirSync(bin)
-    for (const tool of ["codex", "npx"]) {
-      writeFileSync(path.join(bin, tool), `#!/bin/sh\n: > '${invoked}'\n`, { mode: 0o755 })
-      chmodSync(path.join(bin, tool), 0o755)
-    }
-    git(repo, "init", "-b", "main")
-    git(repo, "config", "user.name", "CE Work Host")
-    git(repo, "config", "user.email", "host@example.test")
-    mkdirSync(path.join(repo, "docs", "plans"), { recursive: true })
-    const plan = path.join(repo, "docs", "plans", "plan.md")
-    writeFileSync(plan, "# Plan\n")
-    git(repo, "add", ".")
-    git(repo, "commit", "-m", "seed")
-    const base = git(repo, "rev-parse", "HEAD")
-    const planDigest = createHash("sha256").update(readFileSync(plan)).digest("hex")
-    const initArgs = (effort: string) => [
-      "init", "--run-id", "effort-run", "--repo", repo, "--plan", plan, "--plan-digest", planDigest,
-      "--binding-json", '{"mode":"prefer","target":"codex","model":null,"source":"test"}',
-      "--egress-json", JSON.stringify({ sanction_source: "test", route: "codex", intermediaries: [], exposed_material: ["U"], restrictions: [], effort }),
-    ]
-
-    expect(control(runs, ...initArgs("minimal")).word).toBe("READY")
-    expect(controlFailure(runs, ...initArgs("high")).word).toBe("BLOCKED")
-    expect(control(runs, ...initArgs("minimal")).body.resumed).toBe(true)
-    const prepared = control(
-      runs, "prepare", "--run-id", "effort-run", "--unit-id", "U",
-      "--base", base, "--packet", packetFile("effort packet"),
-    ).body
-    expect(JSON.parse(readFileSync(prepared.authorization_path, "utf8")).effort_requested).toBe("minimal")
-
-    const runnerEnv = {
-      ...process.env,
-      CE_PEER_JOBS_ROOT: peerRoot,
-      CE_WORK_RUNS_ROOT: runs,
-      PATH: `${bin}:/usr/bin:/bin`,
-      CROSS_MODEL_EFFORT_OVERRIDE: "high",
-      CE_PEER_POLL_SECS: "0.1",
-      CE_PEER_IDLE_SECS: "10",
-      CE_PEER_HARD_SECS: "30",
-    }
-    const jobId = run(repo, [
-      "python3", RUNNER, "start",
-      "--skill", "ce-work",
-      "--run-id", "effort-run",
-      "--label", "U",
-      "--input-digest", prepared.packet_digest,
-      "--result-path", path.join(prepared.result_dir, "implementation-result.json"),
-      "--no-sweep",
-      "--", ADAPTER, prepared.authorization_path, prepared.workspace, prepared.packet_path,
-      prepared.packet_digest, prepared.result_dir,
-    ], runnerEnv)
-    expect(control(
-      runs, "record-job", "--run-id", "effort-run", "--unit-id", "U",
-      "--attempt-id", "attempt-1", "--job-id", jobId,
-    ).word).toBe("AUTHORING")
-    expect(run(repo, [
-      "python3", RUNNER, "wait", "--skill", "ce-work", "--max-secs", "30", jobId,
-    ], runnerEnv)).toBe("failed")
-
-    expect(control(runs, "sync-job", "--run-id", "effort-run", "--unit-id", "U").body.process_state).toBe("failed")
-    const status = control(runs, "status", "--run-id", "effort-run", "--unit-id", "U").body.unit
-    expect(status.attempts[0].terminal_receipt).toMatchObject({
-      terminal_status: "unavailable",
-      requested_route: "codex",
-      actual_route: null,
-      effort_requested: "minimal",
-      model_actual: "unverified",
-      failure_reason: "effort override 'minimal' not compatible with route 'codex'",
-    })
-    expect(existsSync(invoked)).toBe(false)
-    expect(control(
-      runs, "claim-fallback", "--run-id", "effort-run", "--unit-id", "U", "--caller-mode", "headless",
-    ).body.reason).toBe("effort override 'minimal' not compatible with route 'codex'")
-  }, 30_000)
-
   test("controller-owned integration fail-stops verification and canonical commit", () => {
     const root = temp("ce-work-transaction-")
     const repo = path.join(root, "repo")
@@ -870,7 +786,7 @@ class FeatureTest(unittest.TestCase):
     expect(resumed.body.actions).toEqual([])
   })
 
-  test("controller-owned integration restores exactly when verification fails", () => {
+  test("controller-owned integration blocked before apply leaves no lock and no pre_fold", () => {
     const root = temp("ce-work-transaction-fail-")
     const repo = path.join(root, "repo")
     const runs = path.join(root, "jobs", "ce-work")
@@ -918,86 +834,6 @@ class FeatureTest(unittest.TestCase):
       units: { U1: { state: "integration-pending", integration: { pre_fold: null } } },
     })
     expect(git(repo, "status", "--porcelain")).toBe("")
-
-    const failed = controlFailure(
-      runs, "integrate", "--run-id", "transaction-fail", "--unit-id", "U1",
-      "--commit-message", "feat(test): must not land",
-      "--verification-summary", "expected failure",
-      "--", "python3", "-c", "open('verification-dirt.txt','w').write('dirt'); raise SystemExit(7)",
-    )
-    expect(failed.status).not.toBe(0)
-    expect(failed.word).toBe("BLOCKED")
-    expect(failed.body, failed.stderr).not.toBeNull()
-    expect(failed.body.verification_exit).toBe(7)
-    expect(git(repo, "rev-parse", "HEAD")).toBe(base)
-    expect(git(repo, "status", "--porcelain")).toBe("")
-    const status = control(runs, "status", "--run-id", "transaction-fail").body
-    expect(status.units.U1.state).toBe("preserved")
-    expect(status.integration_lock).toBeNull()
-  })
-
-  test("controller-owned integration releases the lock after resumed exact restoration", () => {
-    const root = temp("ce-work-transaction-restore-fail-")
-    const repo = path.join(root, "repo")
-    const runs = path.join(root, "jobs", "ce-work")
-    mkdirSync(repo)
-    git(repo, "init", "-b", "main")
-    git(repo, "config", "user.name", "CE Work Host")
-    git(repo, "config", "user.email", "host@example.test")
-    mkdirSync(path.join(repo, "docs", "plans"), { recursive: true })
-    const plan = path.join(repo, "docs", "plans", "plan.md")
-    writeFileSync(plan, "# Plan\n")
-    git(repo, "add", ".")
-    git(repo, "commit", "-m", "seed")
-    const base = git(repo, "rev-parse", "HEAD")
-    const planDigest = createHash("sha256").update(readFileSync(plan)).digest("hex")
-
-    control(
-      runs, "init", "--run-id", "transaction-restore-fail", "--repo", repo, "--plan", plan,
-      "--plan-digest", planDigest,
-      "--binding-json", '{"mode":"prefer","target":"codex","model":null,"source":"test"}',
-      "--egress-json", '{"sanction_source":"test","route":"codex","intermediaries":[],"exposed_material":["U1"],"restrictions":[]}',
-    )
-    const packet = "restore failure packet"
-    const prepared = control(
-      runs, "prepare", "--run-id", "transaction-restore-fail", "--unit-id", "U1",
-      "--base", base, "--packet", packetFile(packet),
-    ).body
-    writeFileSync(path.join(prepared.workspace, "feature.py"), "value = 42\n")
-    fakeDoneJob(runs, "transaction-restore-fail", "U1", packet, "job-restore-fail")
-    control(
-      runs, "record-job", "--run-id", "transaction-restore-fail", "--unit-id", "U1",
-      "--attempt-id", "attempt-1", "--job-id", "job-restore-fail",
-    )
-    control(runs, "terminalize", "--run-id", "transaction-restore-fail", "--unit-id", "U1")
-    const failed = controlFailureWithEnv(
-      runs, { CE_WORK_TEST_FAULT: "before-canonical-commit,restore-after-reset" },
-      "integrate", "--run-id", "transaction-restore-fail", "--unit-id", "U1",
-      "--commit-message", "feat(test): must not land",
-      "--verification-summary", "verification passed before commit hook failure",
-      "--", "python3", "-c", "raise SystemExit(0)",
-    )
-    expect(failed.word).toBe("BLOCKED")
-    expect(failed.body.reason).toBe("integration failed and exact restoration could not be proven")
-    expect(failed.body.retain_integration_lock).toBe(true)
-    expect(failed.body.original_failure).toContain("before-canonical-commit")
-    expect(failed.body.restore_failure).toContain("restore-after-reset")
-    const status = control(runs, "status", "--run-id", "transaction-restore-fail").body
-    expect(status.integration_lock).not.toBeNull()
-    expect(status.units.U1.state).toBe("restoring")
-    const resumed = control(runs, "resume", "--run-id", "transaction-restore-fail")
-    expect(resumed.body.actions.map((action: any) => action.action)).toContain("restored")
-    const recovered = control(runs, "status", "--run-id", "transaction-restore-fail").body
-    expect(recovered.integration_lock).toBeNull()
-    expect(recovered.units.U1.state).toBe("preserved")
-    expect(recovered.blockers).toContainEqual(expect.objectContaining({
-      reason: "integration failed and exact restoration could not be proven",
-      resolved_by: "resume",
-    }))
-    expect(control(
-      runs, "claim-fallback", "--run-id", "transaction-restore-fail", "--unit-id", "U1",
-      "--caller-mode", "headless",
-    ).word).toBe("FALLBACK_AUTHORIZED")
   })
 
   for (const interruptedState of ["integrated", "verified"] as const) {

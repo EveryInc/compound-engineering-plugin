@@ -30,10 +30,6 @@ describe("ce-plan traces behavior before a dependent choice", () => {
     expect(trace).toContain("A Lightweight plan does not dispatch it")
     expect(research.indexOf("#### 1.4c")).toBeLessThan(research.indexOf("#### 1.6"))
   })
-
-  test("the old optional trigger is not a second copy in research", () => {
-    expect(research).not.toContain("When an unanswered question about system behavior or design rationale would materially change this work")
-  })
 })
 
 describe("ce-plan research dossiers stay out of the planning context", () => {

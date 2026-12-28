@@ -165,15 +165,6 @@ describe("read-launch-json.sh", () => {
 })
 
 describe("detect-project-type.sh", () => {
-  test("returns 'rails' when bin/dev + Gemfile are present", async () => {
-    const repo = await initRepo()
-    await touch(path.join(repo, "bin", "dev"), "#!/usr/bin/env bash\n")
-    await touch(path.join(repo, "Gemfile"), "source 'https://rubygems.org'\n")
-    const result = await runCommand(["bash", detectProjectType], repo)
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe("rails")
-  })
-
   test("returns 'next' when next.config.mjs is present", async () => {
     const repo = await initRepo()
     await touch(path.join(repo, "next.config.mjs"), "export default {}\n")

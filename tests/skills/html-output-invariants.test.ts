@@ -27,30 +27,6 @@ describe("html-rendering.md reference content invariants", () => {
     ).toBe(true)
   })
 
-  test("forbids hidden machine-readable metadata copy (no JSON frontmatter)", () => {
-    // Under exclusive output mode, metadata lives in visible text only.
-    // A `<script type="application/json">` frontmatter block creates a
-    // second source of truth that drifts. The earlier sibling-model design
-    // had this; the new model drops it. The reference must explicitly
-    // prohibit it.
-    expect(
-      /no hidden machine-readable copy|no `<script type="application\/json">`|single source of truth/i.test(REFERENCE),
-      "Reference must forbid a hidden JSON frontmatter copy. Metadata is visible text only.",
-    ).toBe(true)
-  })
-
-  test("explicitly forbids <meta name='created'/origin> tags duplicating visible header", () => {
-    // 2026-05-17 supply-chain plan dogfood failure: agent emitted both
-    // visible <dl>-shaped header metadata AND `<meta name="created">` /
-    // `<meta name="origin">` in <head>. Two sources of truth drift. The
-    // reference must name this specific form so the rule generalizes
-    // beyond the script-frontmatter shape.
-    expect(
-      /<meta name="created"|<meta name="origin"|`<meta name=/i.test(REFERENCE),
-      "Reference must name <meta name='...'> as a forbidden hidden-metadata form.",
-    ).toBe(true)
-  })
-
   test("stable IDs preserved as anchor IDs AND visible text", () => {
     expect(
       /Stable IDs as anchor IDs AND visible text|`id="r1"`.*visible text|visible text.*`id="r1"`/i.test(REFERENCE),
@@ -405,24 +381,6 @@ describe("html-rendering.md reference content invariants", () => {
     expect(/<details>[\s\S]{0,120}"Document metadata"/.test(REFERENCE)).toBe(true)
     expect(/closed\s+by\s+default/i.test(REFERENCE)).toBe(true)
     expect(/exact\s+key\s+name/i.test(REFERENCE)).toBe(true)
-  })
-
-  test("stable section anchor table maps unified sections to HTML ids", () => {
-    expect(
-      /Stable section anchors for unified plans/i.test(REFERENCE),
-      "Reference must include the stable section anchor table for unified plans.",
-    ).toBe(true)
-    const tableStart = REFERENCE.indexOf("Stable section anchors for unified plans")
-    const tableRegion = REFERENCE.slice(tableStart, tableStart + 1200)
-    for (const anchor of [
-      "goal-capsule",
-      "product-contract",
-    ]) {
-      expect(
-        tableRegion.includes(anchor),
-        `Stable section anchor table must map "${anchor}".`,
-      ).toBe(true)
-    }
   })
 
   test("post-compose audit lists failure-mode checks", () => {

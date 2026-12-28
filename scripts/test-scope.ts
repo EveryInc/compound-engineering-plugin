@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
+const testName = /(?:\.(?:test|spec)|_(?:test|spec))\.[cm]?[jt]sx?$/
+
 export const TEST_GROUPS = {
   "cross-model": {
     inputs: ["skills/ce-work/", "skills/ce-code-review/", "skills/ce-doc-review/", "skills/ce-pov/"],
@@ -14,8 +16,9 @@ export const TEST_GROUPS = {
     ],
   },
   workspace: {
-    inputs: ["skills/ce-work/"],
+    inputs: ["skills/ce-work/", "tests/skills/helpers/ce-work-workspace-harness.ts", "tests/skills/helpers/run-in-group.py"],
     tests: [
+      "tests/skills/helpers/ce-work-workspace-harness.test.ts",
       "tests/skills/ce-work-unit-workspace-fallback.test.ts",
       "tests/skills/ce-work-unit-workspace-init.test.ts",
       "tests/skills/ce-work-unit-workspace-retries.test.ts",
@@ -26,7 +29,7 @@ export const TEST_GROUPS = {
   },
   babysit: { inputs: ["skills/ce-babysit-pr/"], tests: ["tests/ce-babysit-pr-snapshot.test.ts"] },
   setup: {
-    inputs: ["skills/ce-setup/", "skills/ce-polish/", "docs/guides/", "README.md", ".compound-engineering/config.example.yaml"],
+    inputs: ["skills/ce-setup/", "skills/ce-polish/", "docs/guides/", "README.md", "AGENTS.md", ".compound-engineering/config.example.yaml", "tests/fixtures/ce-config-template-pin.json", "tests/fixtures/ce-config-refresh/"],
     tests: [
       "tests/skills/ce-setup-check-health.test.ts",
       "tests/skills/ce-setup-config-refresh.test.ts",
@@ -44,7 +47,7 @@ export const TEST_GROUPS = {
     ],
   },
   afg: {
-    inputs: ["skills/afg/"],
+    inputs: ["skills/afg/", "tests/helpers/afg-world.ts", "tests/helpers/afg-replay.ts", "tests/helpers/afg-fork.ts"],
     tests: [
       "tests/skills/afg-allocate.test.ts",
       "tests/skills/afg-board.test.ts",
@@ -57,14 +60,30 @@ export const TEST_GROUPS = {
       "tests/skills/afg-trail.test.ts",
       "tests/skills/afg-until.test.ts",
       "tests/skills/afg-upstream.test.ts",
+      "tests/skills/afg-upstream-refusals.test.ts",
+      "tests/skills/afg-upstream-work.test.ts",
       "tests/skills/afg-work.test.ts",
+      "tests/skills/afg-work-landing.test.ts",
     ],
   },
+  runner: { inputs: [] as string[], tests: ["tests/run-tests-script.test.ts"] },
 }
+
+/**
+ * Inputs no grouped test reads, so they need only the baseline. tests/test-scope.test.ts checks that for
+ * skills and eval files only: before a grouped test reads the repository's own src/, docs/, .agents/, or
+ * plugin manifests, add that path to its group's inputs.
+ */
+const BASELINE_INPUTS = [
+  "src/", "docs/", "skills/", ".agents/", "tests/skill-eval-cell/",
+  ".claude-plugin/", ".codex-plugin/", ".cursor-plugin/", ".antigravity-plugin/",
+]
+const baselineOnly = (file: string) =>
+  BASELINE_INPUTS.some((dir) => file.startsWith(dir)) || /^[^/]+\.md$/.test(file) || /^tests\/[^/]+\.md$/.test(file) ||
+  (file.startsWith("tests/") && testName.test(file))
 
 type Group = keyof typeof TEST_GROUPS
 export type TestSelection = { mode: "full" | "selected"; reason: string; groups: Group[]; files: string[]; total: number }
-const testName = /(?:\.(?:test|spec)|_(?:test|spec))\.[cm]?[jt]sx?$/
 
 export function discoverTests(cwd = process.cwd()): string[] {
   const configPath = path.join(cwd, "bunfig.toml")
@@ -85,16 +104,16 @@ export function selectTests(changed: readonly string[] | null, runnable: readonl
   const selected = new Set<Group>()
   for (const file of changed) {
     if (file.split("/").some((part) => part === ".." || part === "." || part === "") || file.includes("\\")) return full("invalid changed path")
-    // Helpers and fixtures can feed any group, including those nested under skills.
-    if (file.startsWith("tests/") && /(?:^|\/)(?:helpers|fixtures)\//.test(file)) return full("shared test input")
     const owners = allGroups.filter((name) => {
-      const group = TEST_GROUPS[name]
-      return group.tests.includes(file) || group.inputs.some((input) => input.endsWith("/") ? file.startsWith(input) : file === input)
+      const { tests, inputs } = TEST_GROUPS[name]
+      return tests.includes(file) || inputs.some((input) => input.endsWith("/") ? file.startsWith(input) : file === input)
     })
     if (owners.length) {
       owners.forEach((name) => selected.add(name))
-    } else if (!(file.startsWith("src/") || file.startsWith("docs/") || /^skills\/.*\.md$/.test(file) ||
-      (file.startsWith("tests/") && testName.test(file)) || ["CHANGELOG.md", "CONCEPTS.md"].includes(file))) {
+    } else if (file.startsWith("tests/") && !file.startsWith("tests/skill-eval-cell/") && /(?:^|\/)(?:helpers|fixtures)\//.test(file)) {
+      // Any other helper or fixture can feed any group, including those nested under skills.
+      return full("shared test input")
+    } else if (!baselineOnly(file)) {
       return full("unknown or shared input")
     }
   }

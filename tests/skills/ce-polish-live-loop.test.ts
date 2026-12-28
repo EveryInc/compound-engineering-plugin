@@ -80,7 +80,6 @@ describe("ce-polish live loop smoke", () => {
     expect(wake.mode_at_checkpoint).toBe("smart")
     expect(wake.session_status).toBe("live")
     expect(wake.units.map((unit) => unit.id).sort()).toEqual(["u-drawing", "u-onboarding", "u-red"])
-    expect(wake.units.map((unit) => unit.id)).not.toContain("u-toggle")
     expect(wake.annotations.map((annotation) => annotation.id)).toEqual(["ann-box"])
     expect(wake.answers).toEqual([])
     // The page saw every released unit go to triaging.

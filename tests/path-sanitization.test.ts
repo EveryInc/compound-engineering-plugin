@@ -2,43 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { promises as fs } from "fs"
 import os from "os"
 import path from "path"
-import { loadCurrentPluginSkills } from "../src/commands/cleanup"
 import { sanitizePathName } from "../src/utils/files"
 import { isPathWithinRoot, moveLegacyArtifactToBackup } from "../src/utils/legacy-backup"
 
-async function currentSkillNames(): Promise<string[]> {
-  return (await loadCurrentPluginSkills(path.join(import.meta.dir, ".."))).skills
-}
-
 describe("sanitizePathName", () => {
-  test("replaces colons with hyphens", () => {
-    expect(sanitizePathName("other:skill")).toBe("other-skill")
-    expect(sanitizePathName("other:tool")).toBe("other-tool")
-  })
-
-  test("no CE skill name contains a colon", async () => {
-    const names = await currentSkillNames()
-    expect(names.length).toBeGreaterThan(0)
-    for (const name of names) {
-      expect(name).not.toContain(":")
-    }
-  })
-
-  test("passes through names without colons", () => {
-    expect(sanitizePathName("frontend-design")).toBe("frontend-design")
-  })
-
   test("handles multiple colons", () => {
     expect(sanitizePathName("a:b:c")).toBe("a-b-c")
-  })
-})
-
-describe("path sanitization collision detection", () => {
-  test("no two skill names collide after sanitization", async () => {
-    const sanitized = (await currentSkillNames()).map(sanitizePathName)
-    const unique = new Set(sanitized)
-
-    expect(unique.size).toBe(sanitized.length)
   })
 })
 

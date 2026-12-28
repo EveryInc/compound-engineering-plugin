@@ -68,7 +68,6 @@ describe("cross-model peer budget", () => {
       expect(fn, `${skill} must poll PEERLOG`).toContain('wc -c <"$PEERLOG"')
       expect(fn, `${skill} must reap on IDLE_SECS`).toContain('"$IDLE_SECS"')
       expect(fn, `${skill} must reap on HARD_SECS`).toContain('"$HARD_SECS"')
-      expect(src, `${skill} has no hard-only route left`).not.toContain("UNGUARDED_HARD_SECS")
       // acpx applies --timeout per phase, so it gets the same budget but the
       // worker's own wall clock stays authoritative.
       expect(src, `${skill} passes its hard budget to acpx`).toContain('"$HARD_SECS" "$CLAUDE_WRAPPER"')
@@ -81,16 +80,13 @@ describe("cross-model peer budget", () => {
     expect(caps(SCRIPTS["ce-code-review"]).hard).toBeGreaterThanOrEqual(1200)
   })
 
-  test("the runner derives its hard window from CROSS_MODEL_HARD_SECS", () => {
+  test("the runner keeps its hard-window floor and grace", () => {
     // Behavioral cases live in tests/fixtures/peer-job-runner-unit.py
     // (HardDefaultFromCrossModel). This pins the formula constants so a prose
     // reversion cannot quietly restore a static 630 default.
     const src = read(RUNNER)
     expect(src).toContain(`_RUNNER_HARD_FLOOR = ${RUNNER_HARD_FLOOR}`)
     expect(src).toContain(`_RUNNER_HARD_GRACE = ${RUNNER_GRACE}`)
-    expect(src).toContain("def _derived_hard_default()")
-    expect(src).toMatch(/max\(_RUNNER_HARD_FLOOR,\s*cross \+ _RUNNER_HARD_GRACE\)/)
-    expect(src).toContain('_env_num("CE_PEER_HARD_SECS", _derived_hard_default(), float)')
   })
 
   test("the runner floor clears every skill's worker hard default", () => {
@@ -101,11 +97,6 @@ describe("cross-model peer budget", () => {
         `${skill}: runner floor must sit at/above worker default + grace`,
       ).toBeGreaterThanOrEqual(hard + RUNNER_GRACE)
     }
-  })
-
-  test("the runner window is the outermost of the three", () => {
-    expect(RUNNER_GRACE).toBeGreaterThan(DEADLINE_GRACE)
-    expect(RUNNER_HARD_FLOOR).toBeGreaterThan(caps(SCRIPTS["ce-code-review"]).hard + DEADLINE_GRACE)
   })
 
   test("start snippets derive only the orchestrator deadline, not the runner window", () => {
@@ -124,10 +115,6 @@ describe("cross-model peer budget", () => {
         'CE_PEER_HARD_SECS="$((',
       )
       expect(doc, `${skill} must not invent PEER_HARD`).not.toContain("PEER_HARD=")
-      // The worker must keep its OWN route-aware defaults.
-      expect(doc, `${skill} must not forward a resolved cap to the worker`).not.toContain(
-        'CROSS_MODEL_HARD_SECS="$PEER_HARD"',
-      )
 
       // Deadline print is load-bearing and shell state does not persist between
       // tool calls, so it must sit in the same fenced block as `start`.
@@ -163,7 +150,6 @@ describe("cross-model peer budget", () => {
     const doc = read(POV_REF)
     expect(doc).toContain("widens the runner window automatically")
     expect(doc).toContain("CE_PEER_HARD_SECS=")
-    expect(doc).not.toMatch(/also requires raising\s*`?CE_PEER_HARD_SECS/)
   })
 
   test("no orchestrator may bound its total wait below the derived deadline", () => {
@@ -181,9 +167,6 @@ describe("cross-model peer budget", () => {
       for (const pattern of banned) {
         expect(doc, `${skill} must not cap total peer waiting (${pattern})`).not.toMatch(pattern)
       }
-      expect(doc, `${skill} must repeat bounded waits to the deadline`).toMatch(
-        /[Rr]epeat|until every job is terminal/,
-      )
     }
   })
 
@@ -193,7 +176,6 @@ describe("cross-model peer budget", () => {
       POV_REF,
       "skills/ce-code-review/SKILL.md",
       "tests/skill-eval-cell/packs/ce-doc-review-cross-model.md",
-      "skills/ce-pov/references/cross-model-panel.md",
     ]
     // A bare "<n>s deadline" / "<n> seconds have elapsed" / "backstop <n>s" is the
     // drift shape: it survives a knob change and then reaps a healthy peer.

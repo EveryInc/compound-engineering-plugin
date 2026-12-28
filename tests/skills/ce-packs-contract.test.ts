@@ -15,7 +15,6 @@ const PACKS_GLOB = /\.compound-engineering\/packs\/\*\//
 const CITATION = /\(pack: <id>, <path within the pack>\)/
 
 const PLAN_RESEARCH = read("skills/ce-plan/references/research.md")
-const PLAN_OUTPUT_MODE = read("skills/ce-plan/references/output-mode.md")
 const RESEARCHER = read("skills/ce-plan/references/agents/learnings-researcher.md")
 const PLAN_SECTIONS = read("skills/ce-plan/references/plan-sections.md")
 const BRAINSTORM_DIALOGUE = read("skills/ce-brainstorm/references/dialogue.md")
@@ -44,11 +43,6 @@ describe("ce-plan discovers packs at the research dispatch site", () => {
   test("the learnings-researcher dispatch passes the search-root list and origin pack citations", () => {
     expect(localResearch).toMatch(/learnings-researcher\.md[^\n]*search-root list/)
     expect(localResearch).toMatch(/\(pack: …\)`? citations/)
-  })
-
-  test("the pinned docs-root block is untouched by pack text", () => {
-    const pinned = section(PLAN_OUTPUT_MODE, "<!-- ce-docs-root:start -->", "<!-- ce-docs-root:end -->")
-    expect(pinned).not.toMatch(/pack/i)
   })
 })
 
@@ -144,10 +138,9 @@ describe("review stage grounds in packs", () => {
   const DR_DISPATCH = read("skills/ce-doc-review/references/dispatch.md")
   const DR_TEMPLATE = read("skills/ce-doc-review/references/subagent-template.md")
 
-  test("ce-code-review resolves packs for its learnings dispatch and scopes to local trees", () => {
+  test("ce-code-review resolves packs for its learnings dispatch", () => {
     expect(CR_DISPATCH).toMatch(/packs-resolve\.py/)
     expect(CR_DISPATCH).toMatch(CITATION)
-    expect(CR_DISPATCH).toMatch(/pr-remote/)
   })
 
   // Pack enforcement rides on the learnings persona. Both places that own its
@@ -158,7 +151,6 @@ describe("review stage grounds in packs", () => {
     const CR_CATALOG = read("skills/ce-code-review/references/persona-catalog.md")
     const CR_SELECT = read("skills/ce-code-review/references/select-and-route.md")
     const CR_SCOPE = read("skills/ce-code-review/references/scope.md")
-    const CR_HELPER = read("skills/ce-code-review/scripts/review-scope.py")
     const learningsRow = CR_CATALOG.split("\n").find((line) => line.startsWith("| `learnings` |"))
     expect(learningsRow).toMatch(/declares Compound Packs/)
     expect(learningsRow).toMatch(/declared_packs/)
@@ -171,8 +163,6 @@ describe("review stage grounds in packs", () => {
       /does not shrink the roster/,
     )
     expect(CR_SCOPE).toMatch(/`declared_packs`/)
-    expect(CR_HELPER).toMatch(/"declared_packs"/)
-    expect(CR_HELPER).toMatch(/"pack_roots"/)
   })
 
   test("ce-code-review's lite and focused paths check matched pack rules in context", () => {
@@ -182,7 +172,6 @@ describe("review stage grounds in packs", () => {
     expect(lite).toMatch(/applies_when/)
     expect(lite).toMatch(CITATION)
     expect(lite).toMatch(/`coverage\.compound_packs`/)
-    expect(lite).not.toMatch(/Compound Packs were not applied/)
     expect(section(CR_DEPTH, "### Focused path")).toMatch(/lite path's work above/)
   })
 

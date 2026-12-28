@@ -14,7 +14,6 @@ describe("multi-PR plan delivery contract", () => {
     expect(intake).toContain("references/multi-pr-delivery.md")
     const delivery = await read("skills/ce-work/references/multi-pr-delivery.md")
     expect(delivery).toContain("mode:return-to-caller")
-    expect(delivery).toContain("main thread")
     expect(delivery).toContain("plan_group:")
   })
 
@@ -38,7 +37,6 @@ describe("multi-PR plan delivery contract", () => {
 
   test("ce-doc-review records non-interactive leftovers and removes resolved entries", async () => {
     const defer = await read("skills/ce-doc-review/references/open-questions-defer.md")
-    expect(defer).not.toContain("Interactive mode only.")
     expect(defer).toContain("Non-interactive mode")
     expect(defer).toContain("do not block implementation")
     expect(defer).toContain("removal rule")

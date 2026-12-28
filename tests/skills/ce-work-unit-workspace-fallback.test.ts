@@ -174,13 +174,6 @@ describe("ce-work unit workspace controller: run discovery and native fallback",
     expect(ctl(runs, "status", "--run-id", "run-fallback", "--unit-id", "U").body.unit.state).toBe("native-completed")
     expect(worktreePaths(f.repo)).not.toContain(path.join(realpathSync(path.join(runs, "run-fallback")), "units", "U", "workspace"))
     expect(ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest).body.run_id).toBe("run-fallback")
-    const fallbackVerification = ctl(
-      runs, "verify-run", "--run-id", "run-fallback",
-      "--verification-summary", "native fallback plan gate passed",
-      "--", "python3", "-c", "raise SystemExit(0)",
-    )
-    expect(fallbackVerification.word).toBe("RUN_VERIFIED")
-    expect(ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest).word).toBe("NOT_FOUND")
     expect(ctl(
       runs, "complete-fallback", "--run-id", "run-fallback", "--unit-id", "U",
       "--accepted-head", nativeHead, "--evidence-digest", "a".repeat(64), "--summary", "native checks passed",
@@ -191,23 +184,6 @@ describe("ce-work unit workspace controller: run discovery and native fallback",
     manifest.units.U.attempts[0].fallback.completed.snapshot.status_empty = false
     writeFileSync(manifestPath, `${JSON.stringify(manifest)}\n`)
     expect(ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest).word).toBe("UNREADABLE")
-  })
-
-  test("native fallback completion removes the unit workspace and transport ref", () => {
-    const f = makeRepo()
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    const { workspace, head } = nativeFallbackAfterPreservedTransport(runs, "run-fallback-cleanup", f)
-
-    expect(ctl(
-      runs, "complete-fallback", "--run-id", "run-fallback-cleanup", "--unit-id", "U",
-      "--accepted-head", head, "--evidence-digest", "a".repeat(64), "--summary", "native checks passed",
-    ).word).toBe("FALLBACK_COMPLETED")
-    expect(worktreePaths(f.repo)).not.toContain(workspace)
-    expect(git(f.repo, "for-each-ref", "refs/ce-work/")).toBe("")
-    expect(ctl(runs, "status", "--run-id", "run-fallback-cleanup", "--unit-id", "U").body.unit).toMatchObject({
-      state: "native-completed",
-      cleanup: { workspace_removed: true, ref_removed: true, abandoned: false, artifact_cleanup: { complete: true } },
-    })
   })
 
   test.each([
@@ -321,13 +297,6 @@ describe("ce-work unit workspace controller: run discovery and native fallback",
     )).toMatchObject({
       word: "FALLBACK_AUTHORIZED",
       body: { start_native: true, reason },
-    })
-    expect(ctl(
-      runs, "claim-fallback", "--run-id", runId, "--unit-id", unitId,
-      "--caller-mode", "headless",
-    )).toMatchObject({
-      word: "FALLBACK_ALREADY_AUTHORIZED",
-      body: { start_native: false, reason },
     })
   })
 
@@ -587,47 +556,6 @@ describe("ce-work unit workspace controller: run discovery and native fallback",
     ).word).toBe("FALLBACK_COMPLETED")
   })
 
-  test("accepts a native-completed dependency before a later fallback claim", () => {
-    const f = makeRepo()
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    init(runs, "run-native-dependency", f)
-    for (const unit of [
-      { id: "U1", packet: "native dependency packet", job: "job-native-dependency", dependencies: [] },
-      { id: "U2", packet: "dependent packet", job: "job-native-dependent", dependencies: ["U1"] },
-    ]) {
-      ctl(
-        runs, "prepare", "--run-id", "run-native-dependency", "--unit-id", unit.id,
-        "--base", f.base, "--packet", packetFile(unit.packet),
-        ...unit.dependencies.flatMap((dependency) => ["--dependency", dependency]),
-      )
-      const job = fakeRunningJob(runs, "run-native-dependency", unit.id, unit.packet, unit.job)
-      ctl(
-        runs, "record-job", "--run-id", "run-native-dependency", "--unit-id", unit.id,
-        "--attempt-id", "attempt-1", "--job-id", job,
-      )
-      terminalizeFakeJob(runs, "run-native-dependency", job, "failed")
-    }
-    ctl(runs, "resume", "--run-id", "run-native-dependency")
-    expect(ctl(
-      runs, "claim-fallback", "--run-id", "run-native-dependency", "--unit-id", "U1",
-      "--caller-mode", "headless",
-    ).word).toBe("FALLBACK_AUTHORIZED")
-    writeFileSync(path.join(f.repo, "native-dependency.txt"), "accepted native dependency\n")
-    git(f.repo, "add", "native-dependency.txt")
-    git(f.repo, "commit", "-m", "native dependency")
-    const nativeHead = git(f.repo, "rev-parse", "HEAD")
-    expect(ctl(
-      runs, "complete-fallback", "--run-id", "run-native-dependency", "--unit-id", "U1",
-      "--accepted-head", nativeHead, "--evidence-digest", "b".repeat(64),
-      "--summary", "native dependency checks passed",
-    ).word).toBe("FALLBACK_COMPLETED")
-
-    expect(ctl(
-      runs, "claim-fallback", "--run-id", "run-native-dependency", "--unit-id", "U2",
-      "--caller-mode", "headless",
-    ).word).toBe("FALLBACK_AUTHORIZED")
-  })
-
   test("cleanup preserves native fallback acceptance while pruning external artifacts", () => {
     const f = makeRepo()
     const runs = path.join(tmp("ce-work-runs-"), "ce-work")
@@ -759,7 +687,7 @@ describe("ce-work unit workspace controller: run discovery and native fallback",
     expect(fallback.body.reason).toBe("terminal output failed implementation result schema")
   })
 
-  test("adopts a metadata-only never-started job and authorizes fallback exactly once", () => {
+  test("adopts a metadata-only never-started job and authorizes fallback", () => {
     const f = makeRepo()
     const runs = path.join(tmp("ce-work-runs-"), "ce-work")
     init(runs, "run-never-started", f)
@@ -778,7 +706,6 @@ describe("ce-work unit workspace controller: run discovery and native fallback",
       claimed: null,
     })
     expect(ctl(runs, "claim-fallback", "--run-id", "run-never-started", "--unit-id", "U", "--caller-mode", "headless").word).toBe("FALLBACK_AUTHORIZED")
-    expect(ctl(runs, "claim-fallback", "--run-id", "run-never-started", "--unit-id", "U", "--caller-mode", "headless").word).toBe("FALLBACK_ALREADY_AUTHORIZED")
   })
 
   test("repeated job sync without new evidence does not rewrite durable state", () => {

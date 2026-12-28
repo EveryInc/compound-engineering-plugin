@@ -490,7 +490,7 @@ experiment_entry:
     next_measurement:
       type: string
       enum: [none, smoke, exploratory, add_sample, confirm, holdout]
-      description: "Ladder next step from decide.mjs; none when the decision is terminal. holdout means the selection comparison would keep, and the held-out comparison is still missing."
+      description: "Ladder next step from decide.mjs; none when the decision is terminal. holdout means the selection comparison would keep, and the held-out comparison is still missing or has fewer runs than the protocol's count."
 
     learnings:
       type: string
