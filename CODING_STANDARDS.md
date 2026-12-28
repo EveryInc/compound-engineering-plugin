@@ -67,7 +67,7 @@ Applies to `src/`, `scripts/`, and `skills/*/scripts/`.
 
 Applies to Python under `scripts/` and `skills/*/scripts/`.
 
-- A script that reads repository files, git output, or piped input names its decoding instead of using the locale codec, which is cp1252 on Windows. Git output that carries paths decodes as UTF-8 with `errors="surrogateescape"`, because a path can hold bytes that are not UTF-8 and strict decoding crashes on them. A decoded path that is reused as a `cwd` or argument has to round-trip to the same bytes.
+- A script that reads repository files, git output, or piped input names its decoding instead of using the locale codec, which is cp1252 on Windows. Git output that carries paths decodes as UTF-8 with `errors="surrogateescape"`, because a path can hold bytes that are not UTF-8 and strict decoding crashes on them. That output also comes from `-z` or `-c core.quotepath=off`, because by default git prints a non-ASCII path as a quoted string of octal escapes that matches no file, on every OS. A decoded path that is reused as a `cwd` or argument has to round-trip to the same bytes.
 
 ## Maintaining this file
 

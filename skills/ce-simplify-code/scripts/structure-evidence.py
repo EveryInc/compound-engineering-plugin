@@ -43,8 +43,8 @@ PY_IMPORT = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n]*)|im
 
 def git(root: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(root), *args],
-        check=True, capture_output=True, text=True,
+        ["git", "-c", "core.quotepath=off", "-C", str(root), *args],
+        check=True, capture_output=True, encoding="utf-8", errors="surrogateescape",
     ).stdout
 
 
@@ -65,7 +65,7 @@ def load_aliases(root: Path) -> list[tuple[str, str]]:
         f = root / name
         if not f.is_file():
             continue
-        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", f.read_text(errors="ignore"), flags=re.S)
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", f.read_text(encoding="utf-8", errors="ignore"), flags=re.S)
         text = re.sub(r",(\s*[}\]])", r"\1", text)
         try:
             opts = json.loads(text).get("compilerOptions", {})
@@ -178,7 +178,7 @@ def main() -> int:
             unparsed[ext] += 1
             continue
         try:
-            text = (root / f).read_text(errors="ignore")
+            text = (root / f).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
         if ext in JS_EXT:
