@@ -19,9 +19,9 @@ deps=(
 
 # Bounds match the peer workers; adapter ranges track the ceiling release.
 # The canary advances the ceiling and adapter specs, leaving the minimum stable.
-ACPX_VERSION="0.27.1"
+ACPX_VERSION="0.27.4"
 ACPX_MIN_VERSION="0.18.0"
-ACPX_ADAPTER_SPECS="@agentclientprotocol/codex-acp@^2.14.1 @agentclientprotocol/claude-agent-acp@^0.100.0"
+ACPX_ADAPTER_SPECS="@agentclientprotocol/codex-acp@^2.16.0 @agentclientprotocol/claude-agent-acp@^0.100.0"
 
 # =====================================================
 #  Args
