@@ -279,7 +279,7 @@ Count on it only if the subagent reported it. The main agent drafts the learning
 [`ce-work`](./ce-work.md) already asks its workers to report whatever did not go as briefed, and dropped approaches normally come back that way. When you brief a subagent yourself, ask it to report the failed approach, what ruled it out, and how it verified the fix. For example, "Increasing the timeout still produced duplicate charges. Replaying the same request with an idempotency key produced one charge."
 
 **What if the conversation was compacted before I ran it?**
-Details that compaction dropped are not recovered. The session history search reads earlier sessions and leaves out the one you are in. Run `/ce-compound` soon after the fix is verified, or paste the missing evidence into the session where you run it.
+When the learning needs a result or a failure reason that is no longer in context, `ce-compound` looks for it in the session's own file on disk. If it can't find a reason there, the learning says the reason was not recovered. You can still paste the missing evidence into the session before you run it.
 
 **Do we need to work through tickets one at a time to share learnings?**
 Independent tickets can run in parallel. If your team tracks `docs/solutions/` in Git, commit the learning with the fix. Once other checkouts pick up that commit, [`ce-plan`](./ce-plan.md) can find it during research. Existing plans won't update automatically.
