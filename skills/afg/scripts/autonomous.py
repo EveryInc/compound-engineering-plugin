@@ -109,6 +109,7 @@ DIGEST_RECENT, DIGEST_TEXT, DIGEST_HASH = 5, 160, 12
 # How long a choice can still be checked and a reader's flags stay shown, and how much a reader may flag.
 TRAIL_DAYS, FLAG_MAX, FLAG_TEXT = 7, 10, 400
 ITEM_KINDS = ("pr", "issue", "main", "idea", "security", "commit", "sweep", "setting")
+PARK_NEEDS = ("authority", "access", "fact", "later")
 EVIDENCE = re.compile(r"^(commit:[0-9a-f]{40}|(pr|issue):[1-9][0-9]*)$")
 JOBS_AT_ONCE = 2
 JOBS_WITH_ROOM = 4
@@ -3662,10 +3663,36 @@ def evidence_found(repo, ref):
     return {"found": "exists", **({"state": state} if kind != "commit" and state else {})}
 
 
-def job_report(repo, rows, job_id, head, token=None):
+def park_matches_head(item, head, park):
+    if item.startswith("commit:"):
+        return item == f"commit:{head}"
+    if item.startswith("pr:"):
+        snap = park.get("snapshot")
+        return isinstance(snap, dict) and snap.get("head") == head
+    return False
+
+
+def park_report(rows, item, head, current_parks):
+    """Minimal park evidence for an adopted head, when a current matching park row stands."""
+    park = current_parks().get(item)
+    if not park:
+        return None
+    if park.get("needs") == "later":
+        owner = owner_question(rows, item)
+        if owner and owner.get("needs") in PARK_NEEDS and park_matches_head(item, head, owner):
+            park = owner
+    if not park_matches_head(item, head, park):
+        return None
+    needs = park.get("needs")
+    return {"needs": needs} if needs in PARK_NEEDS else None
+
+
+def job_report(repo, rows, job_id, head, token=None, current_parks=None):
     """What the ledger holds for an adopted head. The skills are the run's word; the receipts are the script's."""
     adopts = [r for r in rows if r["event"] == "adopt" and r["job"] == job_id]
-    subject = f"pr:{adopts[-1]['pr']}" if adopts[-1].get("pr") else f"direct:{adopts[-1]['sha']}"
+    latest = adopts[-1]
+    subject = f"pr:{latest['pr']}" if latest.get("pr") else f"direct:{latest['sha']}"
+    park_item = f"pr:{latest['pr']}" if latest.get("pr") else f"commit:{latest['sha']}"
     job = job_of(rows, job_id) or {}
 
     def receipt_of(kind):
@@ -3674,7 +3701,7 @@ def job_report(repo, rows, job_id, head, token=None):
                   and r.get("head") == head), None)
         if not r and kind == "review":
             try:
-                r = audit_carried_review(repo, rows, subject, head, adopts[-1])
+                r = audit_carried_review(repo, rows, subject, head, latest)
             except UNREADABLE:
                 r = None
             return {"base": r["base"], "carried_from": r["head"]} if r else None
@@ -3688,9 +3715,11 @@ def job_report(repo, rows, job_id, head, token=None):
             failed["run_id"] = clean(raw_id)
         return failed
 
+    parked_info = park_report(rows, park_item, head, current_parks or park_lookup(rows))
     out = {"job": job_id, "head": head, "subject": subject, "motion": job.get("motion"), "what": job.get("what"),
            "named_by_run": sorted({v for r in adopts for v in r.get("via") or []}),
-           "choices": sum(1 for r in rows if r["event"] == "chose" and r.get("job") == job_id)}
+           "choices": sum(1 for r in rows if r["event"] == "chose" and r.get("job") == job_id),
+           **({"parked": parked_info} if parked_info else {})}
     if repo.upstream:
         verdict = next((r for r in reversed(rows) if r["event"] == "upstream-verdict" and r["job"] == job_id and r["sha"] == head), None)
         return {**out, "reproduce": receipt_of("reproduce"), "verdict": {"ok": verdict["ok"], "no": verdict["no"]} if verdict else None}
@@ -3724,7 +3753,8 @@ def cmd_audit(a, repo):
     t = trail(rows)
     # Read before the lock, and one at a time: what cannot be read is unchecked for that choice alone.
     choices = [{**r, **evidence_found(repo, r.get("evidence"))} for r in t["live"] if r["id"] in t["unchecked"]]
-    jobs = [job_report(repo, rows, j["job"], j["head"], token=a.token) for j in t["unchecked_jobs"]]
+    current_parks = park_lookup(rows)
+    jobs = [job_report(repo, rows, j["job"], j["head"], token=a.token, current_parks=current_parks) for j in t["unchecked_jobs"]]
     done = {r["job"] for r in rows if r["event"] in ("adopt", "job-end")}
     cutoff = now() - timedelta(days=TRAIL_DAYS)
     going = [{"job": r["job"], "what": r.get("what")} for r in rows
@@ -3895,7 +3925,7 @@ def main():
     p.add_argument("--updated", help="updatedAt of the pr or issue as this run read it")
     p.add_argument("--why", required=True)
     p.add_argument("--recommend", required=True)
-    p.add_argument("--needs", required=True, choices=["authority", "access", "fact", "later"],
+    p.add_argument("--needs", required=True, choices=PARK_NEEDS,
                    help="what only a person can supply; later: unfinished work the next run continues")
     p.add_argument("--until", help="with later, for an idea or another author's PR: date:<YYYY-MM-DD>, at most 30 days after this wait began, or pr:<n> while that PR is open")
     p.add_argument("--tried", required=True, help="how this run tried to settle it, and what that showed")
