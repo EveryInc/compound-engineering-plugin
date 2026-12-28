@@ -13,6 +13,7 @@ import argparse
 import itertools
 import json
 import os
+import posixpath  # paths inside the repo are git's forward-slash paths on every OS
 import re
 import subprocess
 import sys
@@ -55,7 +56,7 @@ TEST_MARKER = re.compile(r"\.(test|spec)(?=\.)|^test_|_test(?=\.)")
 
 
 def unit_key(path: str) -> str:
-    return os.path.join(os.path.dirname(path), os.path.splitext(TEST_MARKER.sub("", os.path.basename(path)))[0])
+    return posixpath.join(posixpath.dirname(path), posixpath.splitext(TEST_MARKER.sub("", posixpath.basename(path)))[0])
 
 
 def load_aliases(root: Path) -> list[tuple[str, str]]:
@@ -73,23 +74,23 @@ def load_aliases(root: Path) -> list[tuple[str, str]]:
         base = opts.get("baseUrl", ".")
         for pattern, targets in (opts.get("paths") or {}).items():
             if targets:
-                aliases.append((pattern.rstrip("*"), os.path.normpath(os.path.join(base, targets[0].rstrip("*")))))
+                aliases.append((pattern.rstrip("*"), posixpath.normpath(posixpath.join(base, targets[0].rstrip("*")))))
     return aliases
 
 
 def resolve_js(spec: str, importer: str, files: set[str], aliases: list[tuple[str, str]]) -> str | None:
     if spec.startswith("."):
-        base = os.path.normpath(os.path.join(os.path.dirname(importer), spec))
+        base = posixpath.normpath(posixpath.join(posixpath.dirname(importer), spec))
     else:
         base = None
         for prefix, target in aliases:
             if prefix and spec.startswith(prefix):
-                base = os.path.normpath(os.path.join(target, spec[len(prefix):]))
+                base = posixpath.normpath(posixpath.join(target, spec[len(prefix):]))
                 break
         if base is None:
             return None
     stem = re.sub(r"\.(m|c)?js$", "", base)
-    for cand in (base, *(stem + e for e in JS_EXT), *(os.path.join(base, "index" + e) for e in JS_EXT)):
+    for cand in (base, *(stem + e for e in JS_EXT), *(posixpath.join(base, "index" + e) for e in JS_EXT)):
         if cand in files:
             return cand
     return None
@@ -98,16 +99,15 @@ def resolve_js(spec: str, importer: str, files: set[str], aliases: list[tuple[st
 def resolve_py(spec: str, importer: str, files: set[str], roots: list[str]) -> str | None:
     if spec.startswith("."):
         dots = len(spec) - len(spec.lstrip("."))
-        pkg = Path(importer).parent
+        pkg = posixpath.dirname(importer)
         for _ in range(dots - 1):
-            pkg = pkg.parent
-        rel = spec.lstrip(".").replace(".", "/")
-        bases = [str(pkg / rel) if rel else str(pkg)]
+            pkg = posixpath.dirname(pkg)
+        bases = [posixpath.normpath(posixpath.join(pkg, spec.lstrip(".").replace(".", "/")))]
     else:
         rel = spec.replace(".", "/")
-        bases = [os.path.normpath(os.path.join(r, rel)) for r in roots]
+        bases = [posixpath.normpath(posixpath.join(r, rel)) for r in roots]
     for b in bases:
-        for cand in (b + ".py", os.path.join(b, "__init__.py")):
+        for cand in (b + ".py", posixpath.join(b, "__init__.py")):
             if cand in files:
                 return cand
     return None
@@ -139,16 +139,16 @@ def main() -> int:
     a = ap.parse_args()
 
     root = Path(git(Path(a.repo), "rev-parse", "--show-toplevel").strip())
-    scopes = [os.path.relpath((Path(a.repo) / s).resolve(), root) for s in a.scope]
+    scopes = [os.path.relpath((Path(a.repo) / s).resolve(), root).replace(os.sep, "/") for s in a.scope]
     scopes = ["" if s == "." else s for s in scopes]
 
     tracked = set(git(root, "ls-files").splitlines())
     files = sorted(f for f in tracked if f.endswith(CODE_EXT) and in_scope(f, scopes))
     # A test counts as part of the file it tests, so the pair or import between them is not reported.
-    subject_of = {unit_key(f): f for f in sorted(tracked) if f.endswith(CODE_EXT) and not TEST_MARKER.search(os.path.basename(f))}
+    subject_of = {unit_key(f): f for f in sorted(tracked) if f.endswith(CODE_EXT) and not TEST_MARKER.search(posixpath.basename(f))}
 
     def unit(f: str) -> str:
-        return subject_of.get(unit_key(f), f) if TEST_MARKER.search(os.path.basename(f)) else f
+        return subject_of.get(unit_key(f), f) if TEST_MARKER.search(posixpath.basename(f)) else f
 
     # --full-diff lists every file a commit touched, so a repo-wide commit counts as bulk in any scope.
     history = log_changes(root, a.max_commits, [s or "." for s in scopes], "--full-diff")
@@ -168,12 +168,12 @@ def main() -> int:
         pairs.update(itertools.combinations(code, 2))
 
     aliases = load_aliases(root)
-    py_roots = sorted({"."} | {s for s in scopes if s} | {str(Path(s).parent) for s in scopes if s})
+    py_roots = sorted({"."} | {s for s in scopes if s} | {posixpath.dirname(s) or "." for s in scopes if s})
     tracked_code = {f for f in tracked if f.endswith(PARSED_EXT)}
     edges: set[tuple[str, str]] = set()
     unparsed: Counter[str] = Counter()
     for f in files:
-        ext = os.path.splitext(f)[1]
+        ext = posixpath.splitext(f)[1]
         if ext not in PARSED_EXT:
             unparsed[ext] += 1
             continue
@@ -196,7 +196,7 @@ def main() -> int:
 
     co_change = [
         {"files": [x, y], "together": n, "changes": [churn[x], churn[y]],
-         "cross_directory": os.path.dirname(x) != os.path.dirname(y)}
+         "cross_directory": posixpath.dirname(x) != posixpath.dirname(y)}
         for (x, y), n in pairs.most_common() if n >= 2
     ][: a.top]
     toward_volatile = sorted(

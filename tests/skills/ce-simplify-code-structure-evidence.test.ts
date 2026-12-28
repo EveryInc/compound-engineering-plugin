@@ -39,6 +39,22 @@ function evidence(...scope: string[]) {
   return JSON.parse(r.stdout)
 }
 
+const WINDOWS_OS = [
+  "import importlib.util, ntpath, os, sys, types",
+  "win = types.ModuleType('os'); win.__dict__.update(os.__dict__); win.path, win.sep = ntpath, '\\\\'",
+  "spec = importlib.util.spec_from_file_location('structure_evidence', sys.argv[1])",
+  "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.os = win",
+  "sys.argv = sys.argv[1:]",
+  "sys.exit(m.main())",
+].join("\n")
+
+function windowsEvidence(...scope: string[]) {
+  const r = spawnSync("python3", ["-c", WINDOWS_OS, SCRIPT, ...scope], { cwd: repo, encoding: "utf8", env: ENV })
+  expect(r.stderr).toBe("")
+  expect(r.status).toBe(0)
+  return JSON.parse(r.stdout)
+}
+
 type CoChange = { files: string[]; cross_directory: boolean }
 const pair = (files: string[]) => files.join(" + ")
 const pairNames = (out: { co_change: CoChange[] }) => out.co_change.map((p) => pair(p.files))
@@ -145,5 +161,11 @@ describe("structure-evidence.py", () => {
 
   test("reads an absolute scope path the same as a repository-relative one", () => {
     expect(evidence(path.join(repo, "worker"))).toEqual(evidence("worker"))
+  })
+
+  test.each([".", "src", "src/core", "worker/pkg"])("reports the same evidence under Windows path rules for scope %s", (scope) => {
+    const out = windowsEvidence(scope)
+    expect(out.import_edges).toBeGreaterThan(0)
+    expect(out).toEqual(evidence(scope))
   })
 })
