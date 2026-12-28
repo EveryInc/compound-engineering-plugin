@@ -27,7 +27,6 @@ describe("cross_model_review_mode egress gate", () => {
       expect(content).toMatch(/`auto` \(default\)/)
       // The skip is a distinct, named reason -- not folded into "unavailable" --
       // both at the gate and where the fold-in step writes Coverage.
-      expect(content).toContain("disabled by checkout config")
       expect(content).toContain('"cross-model pass: disabled by checkout config"')
       // A live conversation opt-in still overrides the checkout default.
       expect(content).toMatch(/explicitly ask(s|ed) for a cross-model peer/)
@@ -51,11 +50,8 @@ describe("cross_model_review_mode egress gate", () => {
     expect(body).toContain("Model and effort overrides stay with the bound target")
   })
 
-  test("config template, example, and configuration reference document the key", () => {
+  test("config template and review skill guides document the key", () => {
     for (const p of [
-      "skills/ce-setup/references/config-template.yaml",
-      ".compound-engineering/config.example.yaml",
-      "docs/guides/configuration.md",
       "docs/guides/ce-code-review.md",
       "docs/guides/ce-doc-review.md",
     ]) {

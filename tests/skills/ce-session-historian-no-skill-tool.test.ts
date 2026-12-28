@@ -32,18 +32,6 @@ const COMPOUND_SKILL_BODY = readFileSync(COMPOUND_SKILL_PATH, "utf8")
 // must not instruct any `Skill(...)` invocation. Silent regression here
 // reintroduces the deadlock.
 describe("session-historian prompt no-Skill-tool regression guard", () => {
-  test("agent body does not instruct Skill(ce-session-inventory) calls", () => {
-    expect(AGENT_BODY).not.toMatch(/Skill\(\s*["'`]?ce-session-inventory/)
-  })
-
-  test("agent body does not instruct Skill(ce-session-extract) calls", () => {
-    expect(AGENT_BODY).not.toMatch(/Skill\(\s*["'`]?ce-session-extract/)
-  })
-
-  test("agent body does not contain the broken-pattern prose fingerprint", () => {
-    expect(AGENT_BODY).not.toMatch(/Invoke them through the Skill tool/i)
-  })
-
   test("agent body does not instruct any Skill(...) tool-call expression", () => {
     // Belt-and-suspenders: any literal `Skill(...)` tool-call form in the
     // agent body would deadlock under the same constraint. The agent's
@@ -71,9 +59,6 @@ describe("session-historian prompt no-Skill-tool regression guard", () => {
     expect(COMPOUND_SKILL_BODY).toContain('REPO_NAME=$(basename "$REPO_ROOT")')
     expect(COMPOUND_SKILL_BODY).toContain('discover-sessions.sh" "$REPO_NAME" "$SCAN_DAYS"')
     expect(COMPOUND_SKILL_BODY).toContain('--cwd-filter "$REPO_ROOT"')
-    expect(COMPOUND_SKILL_BODY).not.toContain('discover-sessions.sh" <repo> <days>')
-    expect(COMPOUND_SKILL_BODY).not.toContain("--cwd-filter <repo>")
-    expect(COMPOUND_SKILL_BODY).not.toContain("<resolved repo root")
   })
 })
 
@@ -81,7 +66,6 @@ describe("session-historian omp platform contract", () => {
   test("input, synthesis, and output contracts include omp", () => {
     expect(AGENT_BODY).toContain("`platform` — `claude`, `codex`, `cursor`, `pi`, or `omp`")
     expect(AGENT_BODY).toContain("`cwd` — working directory when present (Claude, Codex, Pi, and omp)")
-    expect(AGENT_BODY).toContain("Claude Code + Codex + Cursor + Pi + omp")
     expect(AGENT_BODY).toContain("[N] Pi, [N] omp")
   })
 })

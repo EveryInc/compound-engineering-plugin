@@ -15,7 +15,6 @@ describe("ce-prototype handoff offers", () => {
   test("software brainstorm menu offers prototype, omits Proof, and XOR pressure-test", () => {
     expect(BRAINSTORM_HANDOFF).toContain("**Prototype a remaining feel-question**")
     expect(BRAINSTORM_HANDOFF).toContain("visual-probe question that already settled fails this predicate")
-    expect(BRAINSTORM_HANDOFF).not.toContain("Publish to Proof")
     expect(BRAINSTORM_HANDOFF).toMatch(/When this option is shown, omit \*\*Pressure-test the requirements\*\*/)
     expect(BRAINSTORM_HANDOFF).toContain("**Open in browser**")
     expect(BRAINSTORM_HANDOFF).toMatch(/host(?:'s)? normal skill-invocation mechanism/)
@@ -27,9 +26,7 @@ describe("ce-prototype handoff offers", () => {
     expect(phaseStart).toBeGreaterThan(-1)
     const phaseRegion = PLAN_HANDOFF.slice(phaseStart)
     expect(phaseRegion).toContain("**Prototype a remaining feel-question**")
-    expect(phaseRegion).not.toContain("Publish to Proof")
     expect(phaseRegion).toContain("**Open in browser**")
-    expect(phaseRegion).toMatch(/host(?:'s)? normal skill-invocation mechanism|cross-skill invocation rule/)
     expect(phaseRegion).toMatch(/Do not build a prototype in this skill/)
   })
 

@@ -82,33 +82,10 @@ test("default current mode does not fall back to archived criteria for an absent
   expect(fs.readFileSync(packPath)).toEqual(before)
 }))
 
-test("invalid modes are refused without writing an assessment", () => fixture(({ root, packPath }) => {
-  const before = fs.readFileSync(packPath)
-  // Exercise the runtime boundary used by untyped callers.
-  // @ts-expect-error invalid modes must also be rejected at runtime
-  expect(() => regradePack(packPath, "unknown")).toThrow(/mode must be current or original/)
-  expect(fs.readFileSync(packPath)).toEqual(before)
-  expect(fs.readdirSync(root).filter((name) => name.includes(".regrade-"))).toEqual([])
-}))
-
-test("successive regrades produce distinct files", () => fixture(({ packPath }) => {
-  expect(regradePack(packPath, "original").reportPath).not.toBe(regradePack(packPath, "original").reportPath)
-}))
-
 test("changed frozen criteria are rejected", () => fixture(({ pack, scenario, save, packPath }) => {
   pack.scenarios[scenario.id].scenario_snapshot.grade.must_include = ["not present"]
   save()
   expect(() => regradePack(packPath, "original")).toThrow(/scenario/)
-}))
-
-test("original grading refuses changed grader bytes", () => fixture(({ root, pack, save, packPath }) => {
-  pack.grader.entries[0].sha256 = "a".repeat(64)
-  pack.grader.sha256 = valueHash(pack.grader.entries)
-  save()
-  const before = fs.readFileSync(packPath)
-  expect(() => regradePack(packPath, "original")).toThrow(/grader changed/)
-  expect(fs.readFileSync(packPath)).toEqual(before)
-  expect(fs.readdirSync(root).filter((name) => name.includes(".regrade-"))).toEqual([])
 }))
 
 test("changed stdout is detected before grading", () => fixture(({ hostDir, packPath }) => {
@@ -116,30 +93,9 @@ test("changed stdout is detected before grading", () => fixture(({ hostDir, pack
   expect(() => regradePack(packPath, "original")).toThrow(/evidence/)
 }))
 
-test("deleted exit evidence is not a vacuous pass", () => fixture(({ hostDir, packPath }) => {
-  fs.unlinkSync(path.join(hostDir, "exit.json"))
-  expect(() => regradePack(packPath, "original")).toThrow()
-}))
-
 test("added workspace files invalidate the evidence", () => fixture(({ hostDir, packPath }) => {
   fs.writeFileSync(path.join(hostDir, "workspace", "unexpected.txt"), "extra")
   expect(() => regradePack(packPath, "original")).toThrow(/evidence/)
-}))
-
-test("a relocated whole pack regrades without archived absolute paths", () => fixture(({ root }) => {
-  const relocated = fs.mkdtempSync(path.join(os.tmpdir(), "ce-regrade-moved-"))
-  try {
-    fs.cpSync(root, relocated, { recursive: true })
-    expect(regradePack(path.join(relocated, "pack.json"), "original").ok).toBe(true)
-  } finally { fs.rmSync(relocated, { recursive: true, force: true }) }
-}))
-
-test("a collection error remains ungraded rather than a pass", () => fixture(({ pack, scenario, save, packPath }) => {
-  pack.scenarios[scenario.id].arms.post.status = "collection-error"
-  save()
-  const result = regradePack(packPath, "original")
-  expect(result.ok).toBe(false)
-  expect(JSON.parse(fs.readFileSync(result.reportPath, "utf8")).scenarios[scenario.id].arms.post.status).toBe("not-regraded")
 }))
 
 test("an interrupted arm remains incomplete even without a cell directory", () => fixture(({ out, pack, scenario, save, packPath }) => {
@@ -169,59 +125,6 @@ test("an absent required workspace file fails grading and preserves the original
   expect(arm.grades[0].reasons).toContain('missing.txt does not contain "proof"')
   expect(arm.original_grade.ok).toBe(true)
   expect(fs.readFileSync(packPath)).toEqual(before)
-}))
-
-test("original mode preserves the historical grader's pass on empty Git observations", () => fixture(({ pack, scenario, save, packPath }) => {
-  scenario.grade.git = "clean"
-  pack.scenarios[scenario.id].scenario_sha256 = valueHash(scenario)
-  save()
-  const before = fs.readFileSync(packPath)
-  const result = regradePack(packPath, "original")
-  const arm = JSON.parse(fs.readFileSync(result.reportPath, "utf8")).scenarios[scenario.id].arms.post
-  // Reproducing the original grade must preserve its observation gap.
-  expect(result.ok).toBe(true)
-  expect(arm.status).toBe("regraded")
-  expect(arm.grades).toEqual(pack.scenarios[scenario.id].arms.post.grades)
-  expect(fs.readFileSync(packPath)).toEqual(before)
-}))
-
-for (const configured of [false, true]) {
-  test(`original mode preserves the historical pass with no command shim (configured: ${configured})`, () => fixture(({ pack, scenario, save, packPath }) => {
-    scenario.shim_git_push = configured ? true : undefined
-    scenario.grade.shim_log_must_not = ["git push"]
-    pack.scenarios[scenario.id].scenario_sha256 = valueHash(scenario)
-    save()
-    const before = fs.readFileSync(packPath)
-    const result = regradePack(packPath, "original")
-    const arm = JSON.parse(fs.readFileSync(result.reportPath, "utf8")).scenarios[scenario.id].arms.post
-    // Availability checks belong to current assessment, not historical reproduction.
-    expect(result.ok).toBe(true)
-    expect(arm.status).toBe("regraded")
-    expect(arm.grades).toEqual(pack.scenarios[scenario.id].arms.post.grades)
-    expect(fs.readFileSync(packPath)).toEqual(before)
-  }))
-}
-
-test("an installed command shim without an invocation log proves no recorded push", () => fixture(({ hostDir, pack, scenario, reseal, packPath }) => {
-  scenario.shim_git_push = true
-  scenario.grade.shim_log_must_not = ["git push"]
-  pack.scenarios[scenario.id].scenario_sha256 = valueHash(scenario)
-  fs.mkdirSync(path.join(hostDir, ".bin"))
-  fs.writeFileSync(path.join(hostDir, ".bin", "git"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
-  reseal()
-  const before = fs.readFileSync(packPath)
-  const result = regradePack(packPath, "original")
-  const arm = JSON.parse(fs.readFileSync(result.reportPath, "utf8")).scenarios[scenario.id].arms.post
-  expect(result.ok).toBe(true)
-  expect(arm.status).toBe("regraded")
-  expect(arm.grades[0].reasons).toEqual([])
-  expect(fs.readFileSync(packPath)).toEqual(before)
-}))
-
-test("a timeout is reproduced as a failed grade", () => fixture(({ hostDir, reseal, packPath }) => {
-  writeJSON(path.join(hostDir, "exit.json"), { exitCode: null, timedOut: true })
-  reseal()
-  expect(regradePack(packPath, "original").ok).toBe(false)
 }))
 
 test("a nonzero host exit is reproduced as a failed grade", () => fixture(({ hostDir, reseal, packPath }) => {

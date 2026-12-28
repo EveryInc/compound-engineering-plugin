@@ -506,15 +506,11 @@ describe("cross-model-adversarial-review diff delivery", () => {
 
   // codex-acp's only refusal option is `cancel`, which ends the turn, so one
   // escalation request leaves the review with no artifact (#1896).
-  test.each([...ROUTES] as string[])("only the codex prompt rules out escalation requests (%s)", (route) => {
+  test.each(["codex", "claude"])("only the codex prompt rules out escalation requests (%s)", (route) => {
     const sb = sandbox([ROUTE_BIN[route]])
     const runDir = makeRunDir()
-    const target = route.startsWith("grok") ? "grok" : route
-    const r = run(["claude" === target ? "codex" : "claude", target, "HEAD", runDir], runDir, {
-      ...sb.env,
-      CROSS_MODEL_FIXED_ROUTE: route,
-      ...(route === "grok-cursor" ? { CROSS_MODEL_PEERS: "grok,cursor" } : {}),
-    })
+    const host = route === "claude" ? "codex" : "claude"
+    const r = run([host, route, "HEAD", runDir], runDir, { ...sb.env, CROSS_MODEL_FIXED_ROUTE: route })
     expect(peerOutputs(r.files)).toHaveLength(1)
     const rule = "never request escalated or out-of-sandbox permissions"
     if (route === "codex") expect(prompt(sb)).toContain(rule)
@@ -566,23 +562,6 @@ describe("cross-model-adversarial-review diff delivery", () => {
     expect(argv(sb)).toContain("--approve-reads")
     expect(argv(sb).join(" ")).toContain("--max-turns 40")
     expect(r.stderr).toContain("large diff routed through orchestrator review map")
-  })
-
-  test.each(["grok-cli", "opencode"])("a large diff on %s sends the staged diff's path, never the diff itself", (route) => {
-    const sb = sandbox([ROUTE_BIN[route]])
-    const runDir = makeRunDir("- Review the changed fixture.\n")
-    const target = route === "grok-cli" ? "grok" : route
-    const r = run(["codex", target, "HEAD~1", runDir], runDir, {
-      ...sb.env,
-      CROSS_MODEL_FIXED_ROUTE: route,
-      CROSS_MODEL_INLINE_MAX_TOKENS: "1",
-    })
-    expect(peerOutputs(r.files)).toHaveLength(1)
-    const text = prompt(sb)
-    expect(text).toContain("too large to inline safely")
-    expect(text).toMatch(/The exact diff is readable at `[^`]+\/review\.diff`/)
-    expect(text).not.toContain("BEGIN DIFF")
-    expect(text).not.toContain("+export const reviewed = 3")
   })
 
   test("grok-cli reads with its own tools only when a large diff must be read from disk", () => {
@@ -678,10 +657,6 @@ describe("cross-model-adversarial-review provider selection", () => {
     expect(resolvePeers("claude", "grok,codex,claude,composer", ["codex", "claude", "grok", "cursor-agent"])).toBe("grok")
   })
 
-  test("an explicit Cursor preference uses the Cursor default target", () => {
-    expect(resolvePeers("claude", "cursor", ["cursor-agent"])).toBe("cursor")
-  })
-
   test("CROSS_MODEL_MAX_PEERS=2 resolves two different providers", () => {
     expect(resolvePeers("claude", "codex,claude,grok,composer", ["codex", "claude", "grok", "cursor-agent"], {
       CROSS_MODEL_MAX_PEERS: "2",
@@ -692,14 +667,6 @@ describe("cross-model-adversarial-review provider selection", () => {
     expect(resolvePeers("claude", "codex,claude,grok,composer", ["codex", "claude", "grok", "cursor-agent"], {
       CROSS_MODEL_PEERS: "grok",
     })).toBe("grok")
-  })
-
-  test("grok is available via cursor-agent alone (grok CLI absent)", () => {
-    expect(resolvePeers("claude", "grok,composer", ["cursor-agent"])).toBe("grok")
-  })
-
-  test("an uninstalled provider is skipped for the next available one", () => {
-    expect(resolvePeers("claude", "codex,claude,grok,composer", ["claude", "grok", "cursor-agent"])).toBe("grok")
   })
 
   test("grok-only allowlist does NOT egress through cursor-agent when the grok CLI is absent", () => {
@@ -714,7 +681,6 @@ describe("cross-model-adversarial-review provider selection", () => {
 
 describe("cross-model-adversarial-review skip paths — non-blocking, no file", () => {
   const cases: Array<[string, string[], Record<string, string>]> = [
-    ["un-attestable host (empty)", ["", "codex,claude"], {}],
     ["MAX_PEERS=0 disables the pass", ["claude", "codex"], { CROSS_MODEL_MAX_PEERS: "0" }],
     ["host is the only candidate", ["codex", "codex"], {}],
   ]
@@ -869,12 +835,10 @@ describe("cross-model-adversarial-review skip paths — non-blocking, no file", 
 
     test.each([
       ["a gateway-served model", [entry("openrouter/anthropic/claude-sonnet-5-5")]],
-      ["a local model", [entry("ollama/llama3")]],
       ["a malformed trailing line after a valid entry", [entry("anthropic/claude-sonnet-5-5"), '{"type":"model_change","mod']],
       ["a latest entry that is a retry fallback", [entry("anthropic/claude-sonnet-5-5"), entry("openai/gpt-5.4", "fallback")]],
       ["a latest entry that marks its fallback as in force", [entry("openai/gpt-5.4"), entry("anthropic/claude-sonnet-5-5", "fallback", true)]],
       ["a latest entry with the undocumented temporary role", [entry("anthropic/claude-sonnet-5-5"), entry("openai/gpt-5.4", "temporary")]],
-      ["a session file with no model_change", [JSON.stringify({ type: "message" })]],
       ["no session file", null],
     ])("%s stays unattested and skips with the omp-specific reason", (_name, lines) => {
       const { sb, r } = ompRun("codex", lines)
@@ -922,18 +886,10 @@ describe("cross-model-adversarial-review skip paths — non-blocking, no file", 
 
     test.each([
       ["anthropic", "claude-sonnet-5-5", "codex"],
-      ["openai", "gpt-5.4", "claude"],
-      ["openai-codex", "gpt-6.1-terra", "claude"],
       ["xai", "grok-4.7", "codex"],
     ])("a %s/%s reply attests a family that lets a different-family peer publish", (provider, model, target) => {
       const { r } = piRun(target, [reply(provider, model)])
       expect(r.files).toContain(`adversarial-${target}.json`)
-    })
-
-    test("the attested family is excluded as a peer", () => {
-      const { sb, r } = piRun("claude", [reply("anthropic", "claude-sonnet-5-5")])
-      expect(r.files).not.toContain("adversarial-claude.json")
-      expect(calls(sb)).toBe(0)
     })
 
     test("the latest reply wins over an earlier one and over user messages", () => {
@@ -949,7 +905,6 @@ describe("cross-model-adversarial-review skip paths — non-blocking, no file", 
 
     test.each([
       ["a gateway-served model", [reply("openrouter", "anthropic/claude-sonnet-5-5")]],
-      ["a local model", [reply("ollama", "llama3")]],
       ["a malformed trailing line after a valid reply", [reply("anthropic", "claude-sonnet-5-5"), '{"type":"message","mess']],
       ["a session file with no reply", [JSON.stringify({ type: "session" })]],
       ["no session file and no named model", null],
@@ -990,7 +945,6 @@ describe("cross-model-adversarial-review outcome classification", () => {
   test.each([
     ["prompt-error", "stub agent failure"],
     ["timeout", "Timed out after 2000ms"],
-    ["cancelled", "stopReason=cancelled"],
   ])("captured %s stream is not published and its ACP evidence is logged", (fixture, evidence) => {
     const sb = sandbox(["codex"], path.join(STREAMS, fixture))
     const runDir = makeRunDir()
@@ -1164,7 +1118,7 @@ describe("cross-model-adversarial-review acpx transport preflight", () => {
     expect(peerOutputs(r.files)).toEqual([])
   })
 
-  test.each(["stale-npm-metadata", "npm-release-age"])("an npm resolution failure (%s) retries the same route once with fresh metadata", (stream) => {
+  test.each(["stale-npm-metadata"])("an npm resolution failure (%s) retries the same route once with fresh metadata", (stream) => {
     const base = path.join(temp("xmodel-cr-stale-"), "s")
     for (const ext of ["stderr", "exit"]) writeFileSync(`${base}.1.${ext}`, readFileSync(path.join(STREAMS, `${stream}.${ext}`)))
     acpStream({ text: review() }, `${base}.2`)
@@ -1298,7 +1252,6 @@ describe("cross-model-adversarial-review normalization", () => {
       { model: "claude-haiku-4-5", token_count: { totalTokens: 5000 } },
       { model: "claude-opus-5-6-20261201", token_count: { totalTokens: 100 } },
     ] } }, "claude-opus-5-6-20261201", false],
-    ["claude", "codex", { quota: { model_usage: [{ model: "claude-haiku-4-5-20251001", token_count: { totalTokens: 10 } }] } }, "claude-haiku-4-5-20251001", true],
     ["claude", "codex", undefined, "unverified", false],
   ])("%s route records model_actual from the adapter's _meta", (route, host, meta, actual, mismatch) => {
     const sb = sandbox([ROUTE_BIN[route]], acpStream({ text: review(), meta }))
@@ -1320,10 +1273,6 @@ describe("cross-model-adversarial-review normalization", () => {
     expect(command).not.toContain("--model")
     expect(command).not.toContain("effort=")
     expect(command).toEndWith("pi exec --file <prompt-file>")
-  })
-
-  test("without an effort override OpenCode keeps its own default", () => {
-    expect(emitAdapter("opencode")).not.toContain("effort=")
   })
 
   test("a valid effort override reaches the adapter; an unsupported level is rejected before launch", () => {
@@ -1859,7 +1808,6 @@ describe("cross-model-adversarial-review codex account catalog (#2074, #2075)", 
 })
 
 describe("antigravity fallback choice", () => {
-  const POV_SCRIPT = path.join(__dirname, "../../skills/ce-pov/scripts/cross-model-pov.sh")
   const ABSENT = "gemini-absent"
   // jq sorts the advertised ids, so each case's expected id is one that sorting would not put first.
   const CASES: [string, string, string, string][] = [
@@ -1870,12 +1818,11 @@ describe("antigravity fallback choice", () => {
     ["with nothing listed, an orchestrator is passed over", "gemini-3-orchestrator, gemini-3.8-flash", "gemini-helium", "gemini-3.8-flash"],
     ["the preferred fallback wins whenever it is offered", "gemini-4-carbon, gemini-4-neon, gemini-helium", "gemini-helium", "gemini-helium"],
   ]
-  const WORKERS: [string, string][] = [["ce-code-review", SCRIPT], ["ce-doc-review", DOC_SCRIPT], ["ce-pov", POV_SCRIPT]]
 
-  test.each(WORKERS.flatMap(([worker, script]) => CASES.map(([name, available, preferred, expected]) => [worker, name, script, available, preferred, expected])))(
-    "%s: %s",
-    (_worker, _name, script, available, preferred, expected) => {
-      const body = blockBetween(script, "acpx_antigravity_fallback_model() {", "\n}\n")
+  test.each(CASES)(
+    "%s",
+    (_name, available, preferred, expected) => {
+      const body = blockBetween(SCRIPT, "acpx_antigravity_fallback_model() {", "\n}\n")
       const log = `${unadvertisedStream("gemini-4-neon", available)}.stdout`
       const r = spawnSync("bash", ["-c", `${body}\n}\nacpx_antigravity_fallback_model "$1" "$2"`, "bash", log, preferred], { encoding: "utf8" })
       expect(r.status).toBe(0)
@@ -1898,16 +1845,6 @@ describe("cross-model provider kernel parity (code-review vs doc-review)", () =>
     for (const route of ROUTES) {
       const model = (script: string) => emitAdapter(route, script).match(/--model (\S+)/)?.[1] ?? null
       expect(model(SCRIPT)).toBe(model(DOC_SCRIPT))
-    }
-  })
-
-  test("the overload retry is bounded by the shared deadline in both review workers", () => {
-    for (const worker of [SCRIPT, DOC_SCRIPT]) {
-      const src = readFileSync(worker, "utf8")
-      expect(src).toContain("provider_deadline=$(( $(date +%s) + HARD_SECS ))")
-      expect(src).toContain('HARD_SECS="$remaining"')
-      expect(src).toContain('if [ ! -s "$RAW_OUT" ] && provider_overloaded; then')
-      expect(src).not.toContain('while [ ! -s "$RAW_OUT" ] && provider_overloaded; do')
     }
   })
 

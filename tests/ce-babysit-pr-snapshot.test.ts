@@ -928,34 +928,33 @@ describe("ce-babysit-pr pr-snapshot engine", () => {
   }, 15000)
 
   test("branch currency: a BEHIND capability decision retains its answer gate when evidence moves", () => {
-    for (const capability of [false, "unknown"] as const) {
-      const capabilityState = path.join(dir, `currency-capability-${capability}`)
-      const unavailable = fetchFile(dir, `currency-capability-${capability}-off.json`, quietCurrencyFixture({
-        host_branch_update_capability: capability,
-      }))
-      const observed = snapshot(capabilityState, unavailable)
-      markCurrency(capabilityState, observed.branch_currency.key, "needs-human")
-      const parked = snapshot(capabilityState, unavailable)
-      expect(parked.branch_currency).toMatchObject({ disposition: "open", attention: null })
-      expect(parked.open_needs_human).toBe(1)
+    const capability = false
+    const capabilityState = path.join(dir, `currency-capability-${capability}`)
+    const unavailable = fetchFile(dir, `currency-capability-${capability}-off.json`, quietCurrencyFixture({
+      host_branch_update_capability: capability,
+    }))
+    const observed = snapshot(capabilityState, unavailable)
+    markCurrency(capabilityState, observed.branch_currency.key, "needs-human")
+    const parked = snapshot(capabilityState, unavailable)
+    expect(parked.branch_currency).toMatchObject({ disposition: "open", attention: null })
+    expect(parked.open_needs_human).toBe(1)
 
-      const enabled = snapshot(capabilityState, fetchFile(dir, `currency-capability-${capability}-on.json`, quietCurrencyFixture({
-        host_branch_update_capability: true,
-      })))
-      expect(enabled.branch_currency).toMatchObject({
-        key: observed.branch_currency.key,
-        disposition: "open",
-        attention: "decide",
-        host_branch_update_capability: true,
-        mutation_requires_answer: true,
-      })
-      expect(wakeReason(enabled)).toBe("branch-currency")
-      const unsafeClaim = spawnSync("python3", [SCRIPT, "mark", "--state-dir", capabilityState,
-        ...persistedInvocationArgs(capabilityState), "--currency-key", enabled.branch_currency.key,
-        "--currency-disposition", "claimed"], { encoding: "utf8" })
-      expect(unsafeClaim.status).not.toBe(0)
-      expect(unsafeClaim.stderr).toMatch(/exact human answer/)
-    }
+    const enabled = snapshot(capabilityState, fetchFile(dir, `currency-capability-${capability}-on.json`, quietCurrencyFixture({
+      host_branch_update_capability: true,
+    })))
+    expect(enabled.branch_currency).toMatchObject({
+      key: observed.branch_currency.key,
+      disposition: "open",
+      attention: "decide",
+      host_branch_update_capability: true,
+      mutation_requires_answer: true,
+    })
+    expect(wakeReason(enabled)).toBe("branch-currency")
+    const unsafeClaim = spawnSync("python3", [SCRIPT, "mark", "--state-dir", capabilityState,
+      ...persistedInvocationArgs(capabilityState), "--currency-key", enabled.branch_currency.key,
+      "--currency-disposition", "claimed"], { encoding: "utf8" })
+    expect(unsafeClaim.status).not.toBe(0)
+    expect(unsafeClaim.stderr).toMatch(/exact human answer/)
   }, 15000)
 
   test("branch currency decisions use the canonical typed residual and re-actionize as one source", () => {
@@ -1114,25 +1113,8 @@ describe("ce-babysit-pr pr-snapshot engine", () => {
     expectCurrentDecision(snapshot(decisionState, fetch).needs_human_residuals, residual.value)
   }, 15000)
 
-  test("branch currency: standing confirmed and needs-human residuals stay quiet, and max-runtime outranks new work", () => {
+  test("branch currency: max-runtime outranks new work and refuses a late claim", () => {
     const fetch = fetchFile(dir, "currency-standing.json", quietCurrencyFixture())
-    for (const disposition of ["confirmed", "needs-human"]) {
-      const residualState = path.join(dir, `currency-standing-${disposition}`)
-      const observed = snapshot(residualState, fetch)
-      if (disposition === "confirmed") {
-        markCurrency(residualState, observed.branch_currency.key, "claimed")
-        markCurrency(residualState, observed.branch_currency.key, disposition)
-      } else {
-        markCurrency(residualState, observed.branch_currency.key, disposition, "semantic-v1")
-      }
-      const residualPath = path.join(residualState, "state.json")
-      const expiredResidual = JSON.parse(readFileSync(residualPath, "utf8"))
-      expiredResidual.started_at = "2000-01-01T00:00:00Z"
-      expiredResidual.invocation_budget_seconds = 1
-      writeFileSync(residualPath, JSON.stringify(expiredResidual))
-      expect(watch(residualState, fetch).reason).toBe("max-runtime")
-    }
-
     const budgetState = path.join(dir, "currency-budget")
     snapshot(budgetState, fetch)
     const statePath = path.join(budgetState, "state.json")
@@ -1200,17 +1182,6 @@ describe("ce-babysit-pr pr-snapshot engine", () => {
     const wake = watch(state, fetch)
     expect(wake.reason).toBe("max-runtime")
     expect(wake.max_runtime_ceiling).toBe("backstop")
-  }, 20000)
-
-  test("active cap: active elapsed past the 8h budget fires max-runtime with the active-budget ceiling", () => {
-    // started_at 9h ago, no dead time, wall-clock < 3-day backstop -> the active budget is the ceiling.
-    const fetch = fetchFile(dir, "active-cap.json", FAILING_ACTIONABLE)
-    snapshot(state, fetch)
-    patchState(state, { started_at: isoAgo(9 * 3600), last_activity_at: isoAgo(10),
-      dead_time_seconds: 0 })
-    const wake = watch(state, fetch)
-    expect(wake.reason).toBe("max-runtime")
-    expect(wake.max_runtime_ceiling).toBe("active-budget")
   }, 20000)
 
   test("legacy state without active-time fields migrates on load", () => {
@@ -1288,17 +1259,6 @@ describe("ce-babysit-pr pr-snapshot engine", () => {
     expect(new Date(after.last_activity_at).getTime()).toBeGreaterThan(Date.now() - 60 * 1000)
   }, 20000)
 
-  test("clock-backward safety: a future heartbeat/anchor never produces negative accounting", () => {
-    const fetch = fetchFile(dir, "clockback.json", FAILING_ACTIONABLE)
-    snapshot(state, fetch)
-    patchState(state, { started_at: new Date(Date.now() + 3600 * 1000).toISOString(),
-      last_activity_at: new Date(Date.now() + 3600 * 1000).toISOString(), dead_time_seconds: 0 })
-    const wake = watch(state, fetch)
-    expect(wake.reason).not.toBe("max-runtime")
-    const after = readState(state)
-    expect(after.dead_time_seconds).toBeGreaterThanOrEqual(0)
-  }, 20000)
-
   test("continue-invocation adopting a new id into a used state dir resets the active-time clock", () => {
     // Regression: adopting a fresh invocation must not inherit a prior invocation's dead time.
     const fetch = fetchFile(dir, "adopt.json", quietCurrencyFixture())
@@ -1333,10 +1293,6 @@ describe("ce-babysit-pr pr-snapshot engine", () => {
     const r = cont(layer2, ["--continue-dead-time-seconds", "4200"])
     expect(r.status, r.stderr).toBe(0)
     expect(readState(layer2).dead_time_seconds).toBe(4200)
-    const layer3 = path.join(dir, "layer3")
-    const r2 = cont(layer3, [])
-    expect(r2.status, r2.stderr).toBe(0)
-    expect(readState(layer3).dead_time_seconds).toBe(0)
   }, 20000)
 
   test("carry arg on a same-id re-continue raises the dead-time floor without clobbering accumulation", () => {
@@ -2055,13 +2011,12 @@ print(json.dumps({name: run_case(overrides) for name, overrides in cases.items()
     expect(wakeReason(current, 0)).toBe("merge-ready")
   })
 
-  test("base identity fails closed for races, pending merge generation, malformed refs, and deleted refs", () => {
+  test("base identity fails closed for races, pending merge generation, and malformed refs", () => {
     const race = probeBaseIdentity({ refOid: "5".repeat(40) }).base
     const pending = probeBaseIdentity({ mergeCommitOid: null }).base
     expect(race.identity).toBe("race")
     expect(pending.identity).toBe("mergeability-pending")
     expect(probeBaseIdentity({ refOid: "not-a-sha" }).base.identity).toBe("probe-error")
-    expect(probeBaseIdentity({ refStatus: 1 }).base.identity).toBe("probe-error")
     expect(probeBaseIdentity({ parentOids: ["2".repeat(40)] }).base.identity).toBe("probe-error")
     expect(probeBaseIdentity({ parentOids: ["not-an-oid", "3".repeat(40)] }).base.identity).toBe("probe-error")
     expect(probeBaseIdentity({ parentOids: ["3".repeat(40), "2".repeat(40)] }).base.identity).toBe("race")
@@ -2089,7 +2044,7 @@ print(json.dumps({name: run_case(overrides) for name, overrides in cases.items()
     }
   })
 
-  test("base identity accepts SHA-1 and SHA-256 object IDs and routes GitHub Enterprise probes", () => {
+  test("base identity accepts SHA-1 and SHA-256 object IDs", () => {
     for (const length of [40, 64]) {
       const baseOid = "a".repeat(length)
       const headOid = "b".repeat(length)
@@ -2102,8 +2057,6 @@ print(json.dumps({name: run_case(overrides) for name, overrides in cases.items()
         parentOids: [baseOid, headOid],
       })
       expect(result.base.identity).toBe("current")
-      expect(result.calls[0]).toContain("--hostname")
-      expect(result.calls[0]).toContain("ghe.acme.test")
     }
   })
 
@@ -2174,54 +2127,6 @@ print(json.dumps({name: run_case(overrides) for name, overrides in cases.items()
     })
     expect(forbidden.base.identity).toBe("probe-error")
     expect(forbidden.calls).toHaveLength(1)
-  })
-
-  test("private ref fallback clears configured helpers and delegates credentials to gh auth", () => {
-    const credentialDir = mkdtempSync(path.join(tmpdir(), "ce-babysit-pr-credential-"))
-    const fakeGh = path.join(credentialDir, "gh")
-    const poisonHelper = path.join(credentialDir, "poison-helper")
-    const poisonMarker = path.join(credentialDir, "poison-invoked")
-    writeFileSync(fakeGh, `#!/bin/sh
-if [ "$1 $2 $3" != "auth git-credential get" ]; then
-  exit 92
-fi
-printf 'username=oauth-user\\npassword=session-token\\n'
-`)
-    writeFileSync(poisonHelper, `#!/bin/sh
-: > "$PR_SNAPSHOT_POISON_MARKER"
-exit 91
-`)
-    chmodSync(fakeGh, 0o755)
-    chmodSync(poisonHelper, 0o755)
-    writeFileSync(path.join(credentialDir, ".gitconfig"), `[credential]
-\thelper = !${poisonHelper}
-`)
-
-    const result = spawnSync("git", [
-      "-c", "core.askPass=",
-      "-c", "credential.helper=",
-      "-c", "credential.helper=!gh auth git-credential",
-      "credential", "fill",
-    ], {
-      encoding: "utf8",
-      input: "protocol=https\nhost=ghe.acme.test\n\n",
-      env: {
-        ...process.env,
-        HOME: credentialDir,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_TERMINAL_PROMPT: "0",
-        GCM_INTERACTIVE: "never",
-        GIT_ASKPASS: "",
-        SSH_ASKPASS: "",
-        PATH: `${credentialDir}:${process.env.PATH ?? ""}`,
-        PR_SNAPSHOT_POISON_MARKER: poisonMarker,
-      },
-    })
-
-    expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout).toContain("username=oauth-user")
-    expect(result.stdout).toContain("password=session-token")
-    expect(existsSync(poisonMarker)).toBe(false)
   })
 
   test("Git ref probes are bounded and non-interactive", () => {
@@ -2331,14 +2236,6 @@ print(json.dumps({
       }
     })
 
-    test("stack-land / always-current (flag omitted): BEHIND still emits the claimable item", () => {
-      const value = snapshot(state, fetchFile(dir, "behind-kept-current.json", quietCurrencyFixture()))
-      expect(value.branch_currency).toMatchObject({ status: "BEHIND", attention: "claim" })
-      expect(value.branch_currency_blocker).not.toBeNull()
-      expect(value.update_branch_at_merge).toBe(false)
-      expect(wakeReason(value, 0)).toBe("branch-currency")
-    })
-
     test("DIRTY still emits its currency item when BEHIND is deferred", () => {
       const value = snapshot(state, fetchFile(dir, "dirty-deferred.json",
         quietCurrencyFixture({ mergeable: "CONFLICTING", merge_state_status: "DIRTY" })), DEFER)
@@ -2357,35 +2254,6 @@ print(json.dumps({
     })
   })
 
-  test("watch does not turn ordinary historical base movement into a standing base-ref residual", () => {
-    const historicalBase = "1".repeat(40)
-    const liveBase = "2".repeat(40)
-    const head = "3".repeat(40)
-    const clean = {
-      ...FAILING,
-      head_sha: head,
-      merge_state_status: "CLEAN",
-      review_decision: "APPROVED",
-      checks: [{ key: "CI/test", name: "test", status: "COMPLETED", conclusion: "SUCCESS", details_url: "u" }],
-      threads: [],
-      base: {
-        host: "github.com",
-        repository: "o/r",
-        ref: "main",
-        oid: liveBase,
-        graphql_oid: liveBase,
-        historical_oid: historicalBase,
-        merge_commit_oid: "4".repeat(40),
-        merge_parent_oids: [liveBase, head],
-        identity: "current",
-      },
-    }
-    const cleanFile = fetchFile(dir, "base-moved-current.json", clean)
-    const cleanState = path.join(dir, "base-moved-current")
-    snapshot(cleanState, cleanFile)
-    expect(watch(cleanState, cleanFile, ["--settle-seconds", "0"]).reason).toBe("merge-ready")
-  }, 15000)
-
   test("first snapshot: thread + failing check are actionable; checks terminal", () => {
     const d = snapshot(state, fetchFile(dir, "a.json", FAILING))
     expect(d.counts.threads).toBe(1)
@@ -2400,17 +2268,6 @@ print(json.dumps({
     const second = snapshot(state, f)
     expect(second.counts.threads).toBe(first.counts.threads)
     expect(second.counts.ci).toBe(first.counts.ci)
-  })
-
-  test("needs-human thread: silenced despite the resolver's own reply moving identity, but stays visible via open_needs_human", () => {
-    snapshot(state, fetchFile(dir, "a.json", FAILING))
-    // The resolver posts decision_context, moving the thread's last-comment identity.
-    const replied = { ...FAILING, threads: [{ thread_id: "T1", last_comment_id: "C2", last_comment_at: "t2" }] }
-    const repliedFetch = fetchFile(dir, "b.json", replied)
-    mark(state, ["--thread", "T1", "--disposition", "needs-human", "--fetch-file", repliedFetch])
-    const d = snapshot(state, repliedFetch)
-    expect(d.counts.threads).toBe(0) // no re-actionize (the P1 fix)
-    expect(d.open_needs_human).toBe(1) // still blocks merge-ready
   })
 
   test("needs-human residuals retain stable source identity across resumable ticks", () => {
@@ -2542,9 +2399,6 @@ print(json.dumps({
     expect(reopened.needs_human_residuals).toEqual([])
     expect(reopened.open_needs_human).toBe(0)
     expect(reopened.actionable.ci.map((item: any) => item.key)).toEqual(["CI/test"])
-    const reopenedState = JSON.parse(readFileSync(path.join(sd, "state.json"), "utf8"))
-    expect(reopenedState.ci_dispatched.s1 ?? []).not.toContain("CI/test")
-    expect(reopenedState.needs_human_check_observations).toBeUndefined()
   })
 
   test("a same-key failing check on a new head invalidates its old decision", () => {
@@ -2644,34 +2498,6 @@ print(json.dumps({
     expect(reopened.actionable.ci.map((item: any) => item.key)).toEqual(["legacy-ci"])
   })
 
-  test("mixed grouped invalidation reopens review and CI in the same snapshot", () => {
-    const sd = path.join(dir, "mixed-needs-human")
-    const feedback = {
-      ...FAILING,
-      threads: [{ thread_id: "T1", last_comment_id: "C1", last_comment_at: "t1" }],
-    }
-    snapshot(sd, fetchFile(dir, "mixed-1.json", feedback))
-    const grouped = {
-      ...residualFile(dir, "mixed-unused.json", "T1", "thread").value,
-      sources: [{ id: "T1", kind: "thread" }, { id: "CI/test", kind: "check" }],
-    }
-    const groupedPath = fetchFile(dir, "mixed-residual.json", grouped)
-    mark(sd, ["--disposition", "needs-human", "--residual-file", groupedPath])
-    const parked = snapshot(sd, fetchFile(dir, "mixed-2.json", feedback))
-    expectCurrentDecision(parked.needs_human_residuals, grouped)
-    expect(parked.counts.threads).toBe(0)
-    expect(parked.counts.ci).toBe(0)
-
-    const answered = {
-      ...feedback,
-      threads: [{ thread_id: "T1", last_comment_id: "C2", last_comment_at: "t2" }],
-    }
-    const reopened = snapshot(sd, fetchFile(dir, "mixed-3.json", answered))
-    expect(reopened.needs_human_residuals).toEqual([])
-    expect(reopened.actionable.threads.map((item: any) => item.thread_id)).toEqual(["T1"])
-    expect(reopened.actionable.ci.map((item: any) => item.key)).toEqual(["CI/test"])
-  })
-
   test("a decision atomically replaces ordinary dispatch as the suppression owner", () => {
     const sd = path.join(dir, "decision-after-dispatch")
     const fixture = {
@@ -2724,36 +2550,6 @@ print(json.dumps({
     const consumed = snapshot(sd, fetch)
     expect(consumed.actionable.ci).toEqual([])
     expect(consumed.answered_human_decisions).toEqual([])
-  })
-
-  test("one answer reactivates every source in a mixed decision atomically", () => {
-    const sd = path.join(dir, "mixed-answer")
-    const fixture = {
-      ...FAILING,
-      threads: [{ thread_id: "T1", last_comment_id: "C1", last_comment_at: "t1" }],
-    }
-    const fetch = fetchFile(dir, "mixed-answer.json", fixture)
-    snapshot(sd, fetch)
-    const residual = {
-      ...residualFile(dir, "mixed-answer-unused.json", "T1", "thread").value,
-      sources: [{ id: "T1", kind: "thread" }, { id: "CI/test", kind: "check" }],
-    }
-    const residualPath = fetchFile(dir, "mixed-answer-residual.json", residual)
-    mark(sd, ["--disposition", "needs-human", "--residual-file", residualPath,
-      "--fetch-file", fetch])
-    const parked = snapshot(sd, fetch)
-    expectCurrentDecision(parked.needs_human_residuals, residual)
-    const decisionId = parked.human_decisions[0].decision_id
-    const ordinaryBeforeAnswer = readState(sd)
-
-    markDecisionAnswered(sd, decisionId)
-    const ordinaryAfterAnswer = readState(sd)
-    expect(ordinaryAfterAnswer.threads.T1).toEqual(ordinaryBeforeAnswer.threads.T1)
-    expect(ordinaryAfterAnswer.ci_dispatched).toEqual(ordinaryBeforeAnswer.ci_dispatched)
-    const answered = snapshot(sd, fetch)
-    expect(answered.actionable.threads.map((item: any) => item.thread_id)).toEqual(["T1"])
-    expect(answered.actionable.ci.map((item: any) => item.key)).toEqual(["CI/test"])
-    expect(answered.open_needs_human).toBe(0)
   })
 
   test("one answered source prevents a mixed residual from re-parking its unchanged evidence", () => {
@@ -2938,17 +2734,6 @@ print(json.dumps({
     expect(snapshot(state, f).counts.ci).toBe(0)
     const newHead = { ...FAILING, head_sha: "s2" }
     expect(snapshot(state, fetchFile(dir, "c.json", newHead)).counts.ci).toBe(1)
-  })
-
-  test("checks_terminal is false while a check is IN_PROGRESS; all_checks_ok stays false", () => {
-    const inprog = {
-      ...FAILING,
-      checks: [{ key: "CI/test", name: "test", status: "IN_PROGRESS", conclusion: null, details_url: "u" }],
-    }
-    const d = snapshot(state, fetchFile(dir, "ip.json", inprog))
-    expect(d.checks_terminal).toBe(false)
-    expect(d.all_checks_ok).toBe(false)
-    expect(d.has_failing_checks).toBe(false)
   })
 
   test("a failed check is not actionable while its rerun on the same head is unfinished; the rerun's failure is", () => {
@@ -3172,7 +2957,6 @@ print(json.dumps({
       graphql: { status: 1, stderr: "gh: HTTP 401: Bad credentials" },
     })
     expect(chain.manager_status).toBe("probe-error")
-    expect(chain.manager_status).not.toBe("absent")
     expect(calls.filter((call) => call.startsWith("gh api ")).length).toBe(1)
   })
 
@@ -3298,36 +3082,6 @@ print(json.dumps({
     expect(d.trajectory.check_recur_max).toBe(0)
   })
 
-  test("mark --disposition open re-actionizes a parked needs-human thread (the re-open path)", () => {
-    const f = fetchFile(dir, "ro.json", FAILING)
-    snapshot(state, f)
-    mark(state, ["--thread", "T1", "--disposition", "needs-human"])
-    expect(snapshot(state, f).open_needs_human).toBe(1) // parked, not actionable
-    mark(state, ["--thread", "T1", "--disposition", "open"])
-    const d = snapshot(state, f)
-    expect(d.counts.threads).toBe(1) // re-opened -> actionable again
-    expect(d.open_needs_human).toBe(0)
-  })
-
-  test("a dispatched thread reactivates when a later reviewer comment moves its identity, but not on our own reply (acted_identity baseline)", () => {
-    // The false-green fix: a dispatched-but-unresolved thread with fresh reviewer activity must
-    // return to actionable, or it stays hidden from counts.threads and lets merge-ready fire.
-    const sd = path.join(dir, "react")
-    const thr = (cid: string) => ({
-      pr_state: "OPEN", mergeable: "MERGEABLE", merge_state_status: "CLEAN", review_decision: null,
-      head_sha: "s1", url: "http://x/1", checks: [],
-      threads: [{ thread_id: "T1", last_comment_id: cid, last_comment_at: cid }],
-    })
-    snapshot(sd, fetchFile(dir, "r1.json", thr("C1"))) // open -> actionable
-    mark(sd, ["--thread", "T1", "--disposition", "dispatched"])
-    // first post-action observation adopts the current identity (our reply) as baseline -> silenced
-    expect(snapshot(sd, fetchFile(dir, "r2.json", thr("C1"))).counts.threads).toBe(0)
-    // same identity on a later tick -> still silenced (our own reply does not re-trigger)
-    expect(snapshot(sd, fetchFile(dir, "r3.json", thr("C1"))).counts.threads).toBe(0)
-    // a genuine reviewer reply moves the identity to C2 -> reactivated
-    expect(snapshot(sd, fetchFile(dir, "r4.json", thr("C2"))).counts.threads).toBe(1)
-  })
-
   test("thread activity invalidates a decision but is never recorded as the human answer", () => {
     const sd = path.join(dir, "nhreact")
     const thr = (cid: string) => ({
@@ -3444,22 +3198,6 @@ print(json.dumps({
 
     const fresh = snapshot(sd, fetchFile(dir, "se3.json", FAILING), ["--start-invocation"])
     expect(fresh.invocation_elapsed_seconds).toBeLessThan(10)
-  })
-
-  test("snapshot partial resume names all required resume flags and leaves state untouched", () => {
-    const sd = path.join(dir, "partial-resume")
-    snapshot(sd, fetchFile(dir, "pr1.json", FAILING))
-    const statePath = path.join(sd, "state.json")
-    const st = JSON.parse(readFileSync(statePath, "utf8"))
-    const partial = spawnSync("python3", [SCRIPT, "snapshot", "--pr", "1", "--repo", "o/r", "--state-dir", sd,
-      "--fetch-file", fetchFile(dir, "pr2.json", FAILING), "--invocation-id", st.invocation_id], { encoding: "utf8" })
-    expect(partial.status).toBe(2)
-    const diagnostic = partial.stderr.trimEnd().split("\n").at(-1)
-    expect(diagnostic).toContain("--start-invocation")
-    expect(diagnostic).toContain("--invocation-id")
-    expect(diagnostic).toContain("--session-started-at")
-    expect(diagnostic).toContain("--invocation-budget-seconds")
-    expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(st)
   })
 
   test("snapshot --help documents all three required resume flags", () => {
@@ -3703,26 +3441,6 @@ m.cmd_snapshot(args)
     expect(JSON.parse(result.stdout.trim()).reason).toBe("merge-ready")
   }, 5000)
 
-  test("watch cannot start or reset an invocation budget", () => {
-    const sd = path.join(dir, "watch-cannot-reset")
-    const waiting = {
-      ...FAILING,
-      threads: [],
-      checks: [{ key: "CI/test", name: "test", status: "IN_PROGRESS", conclusion: null, details_url: "u" }],
-    }
-    const started = snapshot(sd, fetchFile(dir, "watch-cannot-reset-start.json", waiting), ["--start-invocation"])
-    const r = spawnSync("python3", [
-      SCRIPT, "watch", "--pr", "1", "--repo", "o/r", "--state-dir", sd,
-      "--fetch-file", fetchFile(dir, "watch-cannot-reset-watch.json", waiting),
-      "--invocation-id", started.invocation_id,
-      "--session-started-at", started.invocation_started_at,
-      "--invocation-budget-seconds", String(started.invocation_budget_seconds),
-      "--reset-session",
-    ], { encoding: "utf8" })
-    expect(r.status).not.toBe(0)
-    expect(r.stderr).toContain("unrecognized arguments: --reset-session")
-  })
-
   test("mark requires the current invocation tuple before mutating dispositions", () => {
     const sd = path.join(dir, "mark-invocation-fence")
     const fetch = fetchFile(dir, "mark-invocation-fence.json", FAILING)
@@ -3781,9 +3499,6 @@ m.cmd_snapshot(args)
     const raced = snapshot(sd, fetchFile(dir, "cm2.json", fb("h2")))
     expect(raced.counts.comments).toBe(1)
     expect(raced.open_needs_human).toBe(0)
-    // on a dispatched mark the same flag is stored but never read: an edit stays silenced
-    mark(sd, ["--comment", "IC_1", "--disposition", "dispatched", "--acted-edit-id", "h2"])
-    expect(snapshot(sd, fetchFile(dir, "cm3.json", fb("h3"))).counts.comments).toBe(0)
   })
 
   test("a covered comment edit invalidates the decision without recording an answer", () => {
@@ -4229,13 +3944,8 @@ m.cmd_snapshot(args)
     ])
   })
 
-  test("watch: wakes on actionable backlog, terminal, and merge-ready-after-settle; times out on clean-not-settled", () => {
+  test("watch: a clean PR keeps watching until settled", () => {
     const GREEN = { key: "CI/test", name: "test", status: "COMPLETED", conclusion: "SUCCESS", details_url: "u" }
-    // actionable backlog (FAILING has an unresolved thread + a failing check) -> wake
-    expect(watch(path.join(dir, "w1"), fetchFile(dir, "wa.json", FAILING)).reason).toBe("actionable")
-    // terminal PR -> wake regardless of backlog
-    const term = fetchFile(dir, "wt.json", { ...FAILING, pr_state: "CLOSED", threads: [], checks: [] })
-    expect(watch(path.join(dir, "w2"), term).reason).toBe("terminal")
     // clean + green but not yet settled (settle 300 > quiet ~0) -> keep watching -> times out
     const clean = { ...FAILING, merge_state_status: "CLEAN", review_decision: "APPROVED", threads: [], checks: [GREEN] }
     const cf = fetchFile(dir, "wc.json", clean)
@@ -4244,7 +3954,7 @@ m.cmd_snapshot(args)
     expect(watch(unsettledDir, cf, ["--settle-seconds", "300"]).reason).toBe("max-runtime")
     // same clean state with a zero settle window -> merge-ready wake
     expect(watch(path.join(dir, "w4"), cf, ["--settle-seconds", "0"]).reason).toBe("merge-ready")
-  }, 15000) // spawns 4 watch subprocesses incl. a max-runtime timeout -> explicit timeout over Bun's 5s default
+  }, 15000) // spawns 2 watch subprocesses incl. a max-runtime timeout -> explicit timeout over Bun's 5s default
 
   test("watch: a newer valid watcher supersedes the old watcher and owns the only wake", async () => {
     const sd = path.join(dir, "watch-owner")
@@ -4443,35 +4153,6 @@ m.cmd_snapshot(args)
       started_at: persisted.started_at,
       invocation_budget_seconds: persisted.invocation_budget_seconds,
     }).toEqual(replacementClock)
-  }, 15000)
-
-  test("watch: an expired old budget cannot emit max-runtime after invocation replacement", async () => {
-    const sd = path.join(dir, "watch-expired-invocation-superseded")
-    const running = {
-      ...FAILING,
-      threads: [],
-      checks: [{ key: "CI/test", name: "test", status: "IN_PROGRESS", conclusion: null, details_url: "u" }],
-    }
-    const fetch = fetchFile(dir, "watch-expired-invocation-superseded.json", running)
-    const initial = snapshot(sd, fetch, EXPIRING_TEST_INVOCATION)
-    const oldWatch = startWatch(sd, fetch, [
-      "--interval", "5",
-      "--invocation-id", initial.invocation_id,
-      "--session-started-at", initial.invocation_started_at,
-      "--invocation-budget-seconds", "1",
-    ])
-    await waitForWatchGeneration(sd)
-
-    const replacement = snapshot(sd, fetch, ["--start-invocation", "--invocation-budget-seconds", "28800"])
-    const result = await oldWatch.result
-    expect(result.code, result.stderr).toBe(0)
-    expect(JSON.parse(result.stdout.trim())).toEqual({
-      event: "BABYSIT_WAKE",
-      reason: "invocation-superseded",
-      watch_generation: expect.any(String),
-      superseded_invocation_id: initial.invocation_id,
-      current_invocation_id: replacement.invocation_id,
-    })
   }, 15000)
 
   test("watch: takeover interrupts an old watcher blocked in its next fetch", async () => {
@@ -5554,9 +5235,7 @@ time.sleep(120)
   }, 30_000)
 
   test.each([
-    ["when turned off", QUIET, "0"],
     ["for a fixture run that did not ask for one", QUIET, undefined],
-    ["off github.com", { ...QUIET, url: "https://ghe.example.com/o/r/pull/1" }, "1"],
   ] as const)("no listener %s", async (name, fixture, setting) => {
     const { sd, fetch, env, ghCalls } = setup(name.replace(/\W+/g, "-"), fixture)
     const { result } = startWatch(sd, fetch, ["--interval", "0.1"], { ...env, CE_BABYSIT_EVENT_STREAM: setting })

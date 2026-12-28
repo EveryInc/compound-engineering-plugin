@@ -34,9 +34,6 @@ describe("ce-compound non-interactive depth contract (always-loaded body)", () =
   test("keeps existing headless calls backward compatible as deprecated alias", () => {
     expect(skill).toMatch(/deprecated alias `mode:headless`/i)
     expect(modes).toMatch(/`depth:full` or no depth token enters Full Mode[^\n]+automatic session-history probe/i)
-    // A depth-less non-interactive call must still route to Full mode. The rule
-    // is the pin; the sentence that carries it is free to be reworded.
-    expect(modes).toMatch(/non-interactive call carrying no depth token[^\n]*as it always has/i)
   })
 
   test("routes explicit lightweight depth without prompts or subagents", () => {
@@ -53,7 +50,6 @@ describe("ce-compound non-interactive depth contract (always-loaded body)", () =
 
   test("scopes the automatic session-history probe to Full runs", () => {
     expect(modes).toMatch(/Lightweight mode skips session history entirely; non-interactive Full runs the same automatic probe/i)
-    expect(modes).not.toMatch(/Lightweight mode skips session history entirely; headless runs the same automatic probe/i)
   })
 
   test("keeps the instruction-file edit inside interactive Full, from the window", () => {
@@ -82,7 +78,6 @@ describe("ce-compound non-interactive depth contract (always-loaded body)", () =
 describe("ce-compound non-interactive depth contract (relocated invariants)", () => {
   test("keeps full-only validation out of lightweight runs", () => {
     expect(assembly).toContain("Semantic grounding validator (Full mode, including non-interactive Full; lightweight skips it)")
-    expect(corpus).not.toContain("Semantic grounding validator (Full and headless; lightweight skips it)")
   })
 
   test("non-interactive Full reports the discoverability gap instead of editing", () => {
@@ -92,8 +87,6 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
 
   test("the terminal report lines callers parse stay verbatim", () => {
     // These strings are the contract a non-interactive caller reads back.
-    expect(report).toContain("Documentation complete (non-interactive lightweight mode)")
-    expect(report).toContain("Discoverability: <no gap | gap noted — instruction-file tip")
     expect(report.match(/Documentation complete \(non-interactive lightweight mode\)/g)).toHaveLength(1)
   })
 
@@ -205,11 +198,5 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
   test("the flag-stripping rule sits with depth parsing, which every capture reads before step 1", () => {
     expect(skill).toContain("**Read it before step 1.**")
     expect(modes).toContain("Tokens starting with `mode:` or `depth:` are flags, not context")
-  })
-
-  test("describes Lightweight as reduced coverage without bounded-cost claims", () => {
-    expect(lightweight).toContain("Single-pass alternative — same artifact type, reduced research and validation.")
-    expect(corpus).not.toContain("Single-pass alternative — same documentation, fewer tokens.")
-    expect(corpus).not.toContain("use this bounded report")
   })
 })

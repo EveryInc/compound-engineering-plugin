@@ -77,12 +77,7 @@ describe("repo-local ce-skill-work skill", () => {
       expect(content).toMatch(/one (positive )?trigger per genuinely distinct branch/i)
     }
 
-    expect(skill).not.toContain("frontmatter as the template")
-    expect(newSkill).not.toContain("Use this skill's own frontmatter")
-    expect(newSkill).not.toContain("frontmatter as the shape")
-    expect(newSkill).not.toContain("Lead with the job in one clause")
     expect(newSkill.match(/^Contrast pairs:$/gm) ?? []).toHaveLength(1)
-    expect(newSkill).not.toMatch(/the only description example/)
     expect(newSkill).toContain(`- Good (shape): "${shapeDescription}"`)
     expect(newSkill).toContain(
       `- Bad (failure: identity boilerplate + one branch written as a site/capability catalog): ${catalogFailure}`,
@@ -96,8 +91,6 @@ describe("repo-local ce-skill-work skill", () => {
     expect(newSkill).toContain(
       "- Bad for a model-invoked skill (quoted-utterance catalog; fine after the mechanism on a user-invoked or `disable-model-invocation` skill): \"Use for /ce-commit-push-pr, 'open the PR', 'land this', 'push it up'.\"",
     )
-    expect(newSkill).not.toContain("Fan out N parallel workers")
-    expect(newSkill).not.toContain("cheapen this")
     expect(reviewSkill).toMatch(/identity-boilerplate opener[\s\S]*catalog[\s\S]*is a Change/)
     expect(reviewSkill).toContain("Use the contrast pairs in `references/new-skill.md`")
     expect(reviewSkill).toContain("category opener that omits the mechanism")

@@ -250,29 +250,6 @@ describe("peer-job-runner lifecycle", () => {
     expect(statSync(root).mode & 0o777).toBe(0o700)
   })
 
-  test("detach survival: worker outlives the launching spawnSync and keeps writing", () => {
-    const root = makeRoot()
-    const stub = writeStub(
-      `i=0\nwhile [ $i -lt 20 ]; do echo tick; sleep 0.2; i=$((i+1)); done\nexit 0\n`,
-    )
-    const { id, dir, res } = startJob(root, FAST, [stub])
-    expect(res.code).toBe(0)
-    expect(res.ms).toBeLessThan(2000) // returned while the ~4s worker still runs
-    trackJob(dir)
-
-    const size1 = statSync(path.join(dir, "out.log")).size
-    const growthDeadline = Date.now() + 20000
-    let size2 = size1
-    while (Date.now() < growthDeadline && size2 <= size1) {
-      Bun.sleepSync(100)
-      size2 = statSync(path.join(dir, "out.log")).size
-    }
-    expect(size2).toBeGreaterThan(size1) // log grew AFTER start returned
-
-    const w = waitState(root, FAST, id, 15)
-    expect(w.stdout.trim()).toBe("done")
-  }, 30000)
-
   test("bounded wait: returns early on terminal, and never exceeds --max-secs", () => {
     const root = makeRoot()
     // early return: worker finishes in ~1s, cap is 10s

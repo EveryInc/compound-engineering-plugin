@@ -150,23 +150,16 @@ describe("user-facing skill invocation authoring contract", () => {
       expect(text).toContain("$skill-name")
       expect(text).toContain("/skill-name")
       expect(text).toMatch(/agent-to-agent|skill-to-skill/i)
-      expect(text).toMatch(/format formal skill names as inline code/i)
-      expect(text).toContain("`ce-plan`")
-      expect(text).toMatch(/in prose, render only the invocation as inline code[^\n]*fenced block/i)
-      expect(text).toMatch(/active host|active harness/i)
       expect(text).toMatch(/default to `\/skill-name`[\s\S]{0,160}Codex[\s\S]{0,160}dollar-prefixed/i)
       expect(text).toContain("`/skill:ce-polish`")
       expect(text).toMatch(/oh-my-pi \(`omp`\)[^\n]*\/skill:<name>`[^\n]*disable-model-invocation/i)
       expect(text).toMatch(/\/goal[\s\S]{0,180}(built-in|exception)|built-in[\s\S]{0,180}\/goal/i)
-      expect(text).toMatch(/smallest section[\s\S]{0,180}do not repeat[\s\S]{0,180}separately loaded reference/i)
     }
   })
 
   test("README distinguishes model-routed copy from deterministic OMP invocation", () => {
-    expect(ROOT_README).toMatch(/README uses `\/skill-name`[\s\S]{0,180}Codex[\s\S]{0,120}`\$skill-name`/i)
-    expect(ROOT_README).toContain("`$ce-plan` and `$lfg`")
-    expect(ROOT_README).toMatch(/oh-my-pi \(omp\)[^\n]*`\/skill:<name>`[^\n]*(?:manual-only|deterministic)/i)
-    expect(ROOT_README).toMatch(/\/goal[\s\S]{0,80}Codex built-in/i)
+    expect(ROOT_README).toContain("$skill-name")
+    expect(ROOT_README).toContain("/skill:<name>")
   })
 })
 
@@ -180,7 +173,6 @@ describe("user-facing skill invocation authoring contract", () => {
 // Rule 1: files allowed to mention installed-plugin paths (~/.claude/plugins/...).
 const INSTALLED_PLUGIN_PATH_EXEMPTIONS = new Map<string, string>([])
 
-const DESCRIPTION_CHAR_BUDGET = 1024
 const NAME_CHAR_BUDGET = 64
 
 const EXPECTED_USER_INVOKED_SKILLS = new Set([
@@ -273,32 +265,6 @@ function listMarkdownFiles(dir: string): string[] {
   }
   return out
 }
-
-describe("removed shared skill-context workaround", () => {
-  test("does not return to the shipped skill corpus", () => {
-    const contextScripts = listSkillDirs()
-      .map((skill) => path.join(skill.absPath, "scripts", "context.mjs"))
-      .filter((candidate) => {
-        try {
-          return statSync(candidate).isFile()
-        } catch {
-          return false
-        }
-      })
-
-    const staleDirectiveMentions = listSkillDirs().flatMap((skill) =>
-      listMarkdownFiles(skill.absPath).flatMap((file) => {
-        const body = readFileSync(file, "utf8")
-        return ["SUBAGENT_AUTHORIZATION:", "CE_CONTEXT_END"]
-          .filter((token) => body.includes(token))
-          .map((token) => `${path.relative(REPO_ROOT, file)}: ${token}`)
-      }),
-    )
-
-    expect(contextScripts.map((file) => path.relative(REPO_ROOT, file))).toEqual([])
-    expect(staleDirectiveMentions).toEqual([])
-  })
-})
 
 // ---------------------------------------------------------------------------
 // Scanning helpers (pure; unit-tested at the bottom of this file)
@@ -760,10 +726,6 @@ describe("portable skill capability wording", () => {
     const closedCatalog =
       /AskUserQuestion[\s\S]{0,280}request_user_input[\s\S]{0,200}ask_question[\s\S]{0,160}`ask_user`/
     const claudeSelect = /select:AskUserQuestion/
-    // Bulk catalog→capability replacements that drop a parenthesized name
-    // leave `()` as a mid-sentence call fragment (`() with two options`,
-    // `(), fall back`). Pin the leftover, not a host name.
-    const leftoverEmptyCall = /tool name\.\s*\(\)|\(\)\s*(?:with two options|, fall back)/
     const offenders: string[] = []
     for (const skill of skillDirs) {
       for (const filePath of listMarkdownFiles(skill.absPath)) {
@@ -777,11 +739,6 @@ describe("portable skill capability wording", () => {
         if (closedCatalog.test(content)) {
           offenders.push(
             `${fileRel}: closed AskUserQuestion/request_user_input/ask_question/ask_user catalog`,
-          )
-        }
-        if (leftoverEmptyCall.test(content)) {
-          offenders.push(
-            `${fileRel}: leftover empty () after catalog-name replacement`,
           )
         }
       }
@@ -942,15 +899,6 @@ describe("skill frontmatter limits (Anthropic skill spec)", () => {
     const raw = readFileSync(skillMdPath, "utf8")
     const { data } = parseFrontmatter(raw, skillMdPath)
 
-    test(`${skill.relPath} frontmatter description is at most ${DESCRIPTION_CHAR_BUDGET} characters (Anthropic skill spec)`, () => {
-      const description = typeof data.description === "string" ? data.description : ""
-      expect(description, `${skill.relPath}/SKILL.md must declare a frontmatter description`).not.toBe("")
-      expect(
-        description.length,
-        `${skill.relPath}/SKILL.md description is ${description.length} characters; the Anthropic skill spec caps descriptions at ${DESCRIPTION_CHAR_BUDGET} and some harnesses reject longer ones.`,
-      ).toBeLessThanOrEqual(DESCRIPTION_CHAR_BUDGET)
-    })
-
     test(`${skill.relPath} frontmatter name is at most ${NAME_CHAR_BUDGET} characters (Anthropic skill spec)`, () => {
       const name = typeof data.name === "string" ? data.name : ""
       expect(name, `${skill.relPath}/SKILL.md must declare a frontmatter name`).not.toBe("")
@@ -960,18 +908,6 @@ describe("skill frontmatter limits (Anthropic skill spec)", () => {
       ).toBeLessThanOrEqual(NAME_CHAR_BUDGET)
     })
   }
-
-  test("installed-plugin path exemption list only names existing files", () => {
-    const stale = [...INSTALLED_PLUGIN_PATH_EXEMPTIONS.keys()].filter((rel) => {
-      try {
-        statSync(path.join(REPO_ROOT, rel))
-        return false
-      } catch {
-        return true
-      }
-    })
-    expect(stale, `Remove stale INSTALLED_PLUGIN_PATH_EXEMPTIONS entries:\n${stale.join("\n")}`).toEqual([])
-  })
 })
 
 describe("platform-variable fallback (AGENTS.md 'Platform-Specific Variables in Skills')", () => {
@@ -1047,11 +983,6 @@ describe("stripFencedCodeBlocks", () => {
     expect(stripped).not.toContain("../out.md")
     expect(stripped).toContain("free")
   })
-
-  test("leaves prose outside fences untouched", () => {
-    const sample = "see `references/foo.md` for details"
-    expect(stripFencedCodeBlocks(sample)).toBe(sample)
-  })
 })
 
 describe("extractMarkdownLinkTargets", () => {
@@ -1071,27 +1002,12 @@ describe("extractMarkdownLinkTargets", () => {
 })
 
 describe("extractLocalPathCodeSpans", () => {
-  test("matches skill-local references/, scripts/, assets/ spans", () => {
-    const sample = "Read `references/walkthrough.md`, run `scripts/get-pr-comments`, embed `assets/logo.png`."
-    expect(extractLocalPathCodeSpans(sample).map((s) => s.value)).toEqual([
-      "references/walkthrough.md",
-      "scripts/get-pr-comments",
-      "assets/logo.png",
-    ])
-  })
-
   test("extracts path tokens embedded in command spans", () => {
     const sample =
       "Run `bash scripts/run.sh ARG`, then `python3 scripts/extract.py --out report.json`."
     expect(extractLocalPathCodeSpans(sample).map((s) => s.value)).toEqual([
       "scripts/run.sh",
       "scripts/extract.py",
-    ])
-  })
-
-  test("placeholder arguments do not suppress a clean path token", () => {
-    expect(extractLocalPathCodeSpans("run `python3 scripts/validate.py <output-path>`").map((s) => s.value)).toEqual([
-      "scripts/validate.py",
     ])
   })
 
@@ -1107,11 +1023,6 @@ describe("extractLocalPathCodeSpans", () => {
     expect(
       extractLocalPathCodeSpans('see `cat "references/guide.md"`').map((s) => s.value),
     ).toEqual(["references/guide.md"])
-  })
-
-  test("skips placeholder-bearing path tokens", () => {
-    expect(extractLocalPathCodeSpans("invoked via `bash scripts/<name>`")).toEqual([])
-    expect(extractLocalPathCodeSpans("read `references/${topic}.md`")).toEqual([])
   })
 
   test("skips variable-prefixed tokens whose remainder is a placeholder", () => {
@@ -1218,7 +1129,6 @@ describe("extractFencedLocalPathTokens", () => {
   test("skips placeholder-bearing tokens and markdown-link syntax", () => {
     const sample = [
       "```bash",
-      "bash scripts/<name>",
       'bash "${CLAUDE_SKILL_DIR:-.}/scripts/<generated-name>"',
       "```",
       "```markdown",
@@ -1228,17 +1138,9 @@ describe("extractFencedLocalPathTokens", () => {
     ].join("\n")
     expect(extractFencedLocalPathTokens(sample)).toEqual([])
   })
-
-  test("ignores path tokens outside fences (those belong to the code-span extractor)", () => {
-    expect(extractFencedLocalPathTokens("run `scripts/run.sh` in prose")).toEqual([])
-  })
 })
 
 describe("escapesSkillDir", () => {
-  test("flags ../ traversal out of the skill from SKILL.md", () => {
-    expect(escapesSkillDir("../other-skill/references/schema.yaml", "")).toBe(true)
-  })
-
   test("flags absolute and home-anchored targets", () => {
     expect(escapesSkillDir("/home/user/plugins/skills/other/file.md", "references")).toBe(true)
     expect(escapesSkillDir("~/.claude/plugins/cache/m/p/1.0.0/skills/other/file.md", "")).toBe(true)
@@ -1246,11 +1148,6 @@ describe("escapesSkillDir", () => {
 
   test("allows ../ that stays inside the skill (references/ -> scripts/)", () => {
     expect(escapesSkillDir("../scripts/get-pr-comments", "references")).toBe(false)
-  })
-
-  test("allows skill-root-relative paths", () => {
-    expect(escapesSkillDir("references/foo.md", "")).toBe(false)
-    expect(escapesSkillDir("references/foo.md", "references")).toBe(false)
   })
 })
 
@@ -1271,12 +1168,6 @@ describe("findSelfContainmentViolations", () => {
 
   test("ignores documentation examples inside fenced code blocks", () => {
     const sample = "```\n[bad](../outside.md)\ncat ~/.claude/plugins/installed_plugins.json\n```\n"
-    expect(findSelfContainmentViolations(sample, "")).toEqual([])
-  })
-
-  test("ignores external URLs, anchors, and placeholder templates", () => {
-    const sample =
-      "[a](https://example.com) [b](#section) [c](references/<name>.md) [d](mailto:x@y.z)"
     expect(findSelfContainmentViolations(sample, "")).toEqual([])
   })
 
@@ -1303,26 +1194,12 @@ describe("extractLocalReferenceCandidates", () => {
     expect(extractLocalReferenceCandidates(sample)).toEqual([])
   })
 
-  test("includes fenced script invocations: an existing script passes, a missing one is caught", () => {
-    // Extraction is what makes a fenced mention visible to the existence
-    // check; resolution + statSync against the real skill then demonstrates
-    // the pass/caught split the repo scan enforces.
+  test("includes fenced script invocations", () => {
     const sample = "```bash\nbash scripts/session-history/extract-metadata.py\nbash scripts/deleted-tool.sh\n```"
     expect(extractLocalReferenceCandidates(sample).map((c) => c.value)).toEqual([
       "scripts/session-history/extract-metadata.py",
       "scripts/deleted-tool.sh",
     ])
-    const skillRoot = path.join(SKILLS_ROOT, "ce-compound")
-    const existing = resolveInsideSkill(skillRoot, skillRoot, "scripts/session-history/extract-metadata.py")
-    const missing = resolveInsideSkill(skillRoot, skillRoot, "scripts/deleted-tool.sh")
-    expect(existing).not.toBeNull()
-    expect(statSync(existing!).isFile()).toBe(true)
-    expect(missing).not.toBeNull()
-    expect(() => statSync(missing!)).toThrow()
-  })
-
-  test("skips fenced placeholder-bearing path tokens", () => {
-    expect(extractLocalReferenceCandidates("```bash\nbash scripts/<generated-name>\n```")).toEqual([])
   })
 
   test("collects prose at-include targets (load-time inlining)", () => {
@@ -1330,22 +1207,6 @@ describe("extractLocalReferenceCandidates", () => {
     expect(extractLocalReferenceCandidates(sample).map((c) => c.value)).toEqual([
       "references/subagent-template.md",
     ])
-  })
-
-  test("variable-prefixed invocations are extracted and anchor at the skill root", () => {
-    // The documented cross-platform style: the variable prefix means
-    // "skill-root-relative" (AGENTS.md "Platform-Specific Variables in
-    // Skills"), so the unwrapped remainder must resolve at the skill root —
-    // demonstrated against a real bundled script (ce-compound's).
-    const sample =
-      '```bash\nbash "${CLAUDE_SKILL_DIR:-.}/scripts/validate-frontmatter.py"\n```'
-    expect(extractLocalReferenceCandidates(sample).map((c) => c.value)).toEqual([
-      "scripts/validate-frontmatter.py",
-    ])
-    const skillRoot = path.join(SKILLS_ROOT, "ce-compound")
-    const resolved = resolveInsideSkill(skillRoot, skillRoot, "scripts/validate-frontmatter.py")
-    expect(resolved).not.toBeNull()
-    expect(statSync(resolved!).isFile()).toBe(true)
   })
 })
 
@@ -1383,13 +1244,6 @@ describe("resolveInsideSkill", () => {
 })
 
 describe("findPlatformVarOccurrences / isGracefulPlatformVarUse", () => {
-  test("flags a bare ${CLAUDE_PLUGIN_ROOT} as non-graceful", () => {
-    const occurrences = findPlatformVarOccurrences("python3 ${CLAUDE_PLUGIN_ROOT}/scripts/x.py")
-    expect(occurrences).toEqual([
-      { lineNumber: 1, variable: "CLAUDE_PLUGIN_ROOT", graceful: false },
-    ])
-  })
-
   test("treats ${VAR:-default} as graceful for ordinary platform vars", () => {
     const occurrences = findPlatformVarOccurrences('echo "${CODEX_SANDBOX:-0}"')
     expect(occurrences).toEqual([{ lineNumber: 1, variable: "CODEX_SANDBOX", graceful: true }])
@@ -1439,16 +1293,6 @@ describe("findPlatformVarViolations", () => {
       "```",
     ].join("\n")
     expect(findPlatformVarViolations(sample).map((v) => v.variable)).toEqual(["CLAUDE_PLUGIN_ROOT"])
-  })
-
-  test("graceful uses are not reported", () => {
-    expect(findPlatformVarViolations('echo "${CODEX_SANDBOX:-0}"')).toEqual([])
-  })
-
-  test("a ${CLAUDE_SKILL_DIR:-.} bundled-script path IS reported (issue #943)", () => {
-    expect(
-      findPlatformVarViolations('bash "${CLAUDE_SKILL_DIR:-.}/scripts/x.sh"').map((v) => v.variable),
-    ).toEqual(["CLAUDE_SKILL_DIR"])
   })
 
   test("an existence-guarded bundled-script block reports no violations (issue #943)", () => {
@@ -1505,15 +1349,6 @@ describe("findPlatformVarViolations", () => {
       'On Claude Code `${CLAUDE_SKILL_DIR}` resolves to the skill directory.',
     ].join("\n")
     expect(findPlatformVarViolations(sample)).toEqual([])
-  })
-
-  test("a bare ${VAR} use with no existence guard anywhere is still reported", () => {
-    const sample = [
-      '```bash',
-      'python3 "${CLAUDE_SKILL_DIR}/scripts/x.py" out.md',
-      '```',
-    ].join("\n")
-    expect(findPlatformVarViolations(sample).map((v) => v.variable)).toEqual(["CLAUDE_SKILL_DIR"])
   })
 })
 

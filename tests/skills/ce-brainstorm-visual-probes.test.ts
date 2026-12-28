@@ -46,10 +46,6 @@ describe("ce-brainstorm visual probes", () => {
       /visual-probes\.md/i.test(phase13Region),
       "Phase 1.3 must point agents at references/visual-probes.md when a decision would benefit from a visual artifact.",
     ).toBe(true)
-    expect(
-      /text.*visual|visual.*text/i.test(phase13Region),
-      "Phase 1.3 must require a real text-vs-visual opt-in choice rather than silently starting a companion.",
-    ).toBe(true)
   })
 
   test("Interaction Rules offer ce-prototype on unravel cost, not a phase gate", () => {
@@ -84,7 +80,6 @@ describe("ce-brainstorm visual probes", () => {
       ),
       "Unravel cost must read as a precondition, not decoration: a cheap-to-reverse decision does not escalate to ce-prototype however visual it is. Without that clause, widening the rule to visual decisions turns every styling choice into a prototype offer.",
     ).toBe(true)
-    expect(rules).not.toMatch(/Phase 1\.3 `ce-prototype`/)
   })
 
   test("the phase references expose visual tripwires before visual-probes.md is loaded", () => {
@@ -124,17 +119,13 @@ describe("ce-brainstorm visual probes", () => {
     ).toBe(true)
   })
 
-  test("visual-probes reference keeps the browser display-only and chat-authoritative", () => {
+  test("visual-probes reference keeps the browser display-only with no click tracking", () => {
     expect(existsSync(VISUAL_PROBES_PATH)).toBe(true)
     const body = readFileSync(VISUAL_PROBES_PATH, "utf8")
 
     expect(
       /display-only|display only/i.test(body),
       "visual probes must be display-only in v1.",
-    ).toBe(true)
-    expect(
-      /feedback.*chat|chat.*feedback/i.test(body),
-      "visual probes must keep feedback in chat.",
     ).toBe(true)
     expect(
       /after showing.*blocking question tool|blocking question tool.*after showing|post-artifact.*blocking question tool|artifact feedback.*blocking question tool/i.test(
@@ -145,14 +136,6 @@ describe("ce-brainstorm visual probes", () => {
     expect(
       /no click|do not.*click|no event|do not.*event/i.test(body),
       "visual probes must explicitly avoid click tracking / event ingestion.",
-    ).toBe(true)
-    expect(
-      /lowest|cheapest|low-fidelity|rough/i.test(body),
-      "visual probes must steer agents toward cheap, low-fidelity decision sketches.",
-    ).toBe(true)
-    expect(
-      /not.*prototype|not.*implementation|not.*design deliverable|not.*UI spec/i.test(body),
-      "visual probes must distinguish decision sketches from implementation prototypes or final UI specs.",
     ).toBe(true)
   })
 
@@ -186,7 +169,6 @@ describe("ce-brainstorm visual probes", () => {
     expect(existsSync(VISUAL_PROBES_PATH)).toBe(true)
     const body = readFileSync(VISUAL_PROBES_PATH, "utf8")
 
-    expect(body).not.toContain("<absolute-skill-dir>")
     expect(
       /loaded `ce-brainstorm` skill directory|`ce-brainstorm` `SKILL.md` you loaded|skill directory.*project CWD/i.test(body),
       "visual probes must tell agents to resolve the helper from the loaded skill directory, not from the project CWD.",

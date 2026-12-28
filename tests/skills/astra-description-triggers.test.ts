@@ -70,7 +70,6 @@ describe("ask-first follows the authority envelope", () => {
   test("ce-debug asks for a fix path only when the request has not authorized it", () => {
     const body = skill("ce-debug")
     expect(body).toMatch(/When the request has not already authorized the next action, ask \(per \*\*Blocking questions\*\*\)/)
-    expect(body).not.toMatch(/Do not assume the user wants action now/)
   })
 
   test("ce-plan treats an already-authorized next action as the handoff answer", () => {

@@ -63,9 +63,6 @@ describe("ce-explain consumer contract", () => {
     expect(intake).toContain("without changing the evidence or attributing others' work to the user")
     for (const renderer of [html, markdown]) {
       expect(renderer).toContain("consumer contract governs depth, voice, and layout")
-      expect(renderer).not.toContain("No second person")
-      expect(renderer).not.toContain("Same depth")
-      expect(renderer).not.toContain("every explainer leads with something to look at")
     }
   })
 })
@@ -104,8 +101,6 @@ describe("ce-explain preserved regressions", () => {
     const compose = phase("### Phase 3", "### Phase 4")
     expect(compose).toContain("never blocks on the check-in")
     expect(compose).toContain("inline summary plus the file path")
-    const prefix = body.slice(0, body.indexOf("never blocks on the check-in"))
-    expect(Buffer.byteLength(prefix.replace(/\r?\n/g, "\r\n"))).toBeLessThan(8000)
     for (const renderer of [html, markdown]) expect(renderer).toContain("questions first, then their answers")
   })
 

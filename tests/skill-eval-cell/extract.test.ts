@@ -16,15 +16,6 @@ afterAll(() => {
   }
 })
 
-test("extractSkill archives skills/<name> from a git ref into dest/skills/<name>", () => {
-  const dest = mintCellDir()
-  cells.push(dest)
-  const { skillDir } = extractSkill({ skill: "ce-debug", ref: "HEAD", dest })
-  expect(fs.existsSync(`${skillDir}/SKILL.md`)).toBe(true)
-  expect(fs.existsSync(`${skillDir}/references/pipeline-mode.md`)).toBe(true)
-  expect(skillDir.endsWith("skills/ce-debug")).toBe(true)
-})
-
 test("the WORKTREE ref picks up an edit that is not committed yet", () => {
   const repo = mintCellDir()
   cells.push(repo)

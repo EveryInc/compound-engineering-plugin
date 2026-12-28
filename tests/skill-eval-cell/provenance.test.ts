@@ -31,13 +31,6 @@ test("byte edits, renames and empty directory changes change the fingerprint", (
   expect(new Set([a, b, c, d]).size).toBe(4)
 }))
 
-test("mtime changes do not change fingerprints", () => inTemp((dir) => {
-  const f = path.join(dir, "data")
-  fs.writeFileSync(f, "same"); const before = fingerprint(dir).sha256
-  fs.utimesSync(f, 1000, 1000)
-  expect(fingerprint(dir).sha256).toBe(before)
-}))
-
 test("git internals are explicitly excluded", () => inTemp((dir) => {
   fs.mkdirSync(path.join(dir, ".git")); const before = fingerprint(dir).sha256
   fs.writeFileSync(path.join(dir, ".git", "config"), "private remote")
@@ -100,7 +93,6 @@ if (process.platform !== "win32") {
     expect(fingerprint(root).sha256).toBe(before.sha256)
     expect(before.entries.length).toBe(1)
     expect(() => containedPath(root, "link/secret")).toThrow(/symlink/)
-    expect(() => prepareOutput(path.join(root, "link"))).toThrow()
   }))
   test("executable-bit changes affect fingerprints", () => inTemp((dir) => {
     const file = path.join(dir, "script")

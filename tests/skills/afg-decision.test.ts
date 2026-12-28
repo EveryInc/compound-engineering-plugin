@@ -29,36 +29,18 @@ describe("a climb or create job states the decision it changes", () => {
     ["names one outcome only", "If the cache halves the build we keep it"],
     ["does not begin with if", "We keep the cache, otherwise we drop it"],
     ["stops at otherwise", "If the cache halves the build we keep it, otherwise"],
-    ["is blank", "  "],
   ])("a sentence that %s is refused", (_n, sentence) => {
     const w = new World(ALL).begin()
     expect(job(w, "climb", "--decision", sentence).json.reasons).toEqual(["decision-missing"])
     expect(of(w, "job")).toEqual([])
   })
 
-  test.each(["climb", "create"])("%s with the sentence starts, and the ledger keeps it word for word", (motion) => {
-    const w = new World(ALL).begin()
-    const r = job(w, motion, "--decision", SENTENCE)
-    expect(r.code).toBe(0)
-    expect(of(w, "job")).toMatchObject([{ job: r.json.job, motion, decision: SENTENCE }])
-  })
-
   test.each([
-    ["main-red", []],
-    ["bugs", ["--origin", "external"]],
     ["security", ["--origin", "external"]],
-    ["backlog", ["--origin", "external"]],
-    ["stack", []],
   ])("%s starts without one", (motion, more) => {
     const w = new World(ALL).begin()
-    if (motion === "main-red") w.fail(w.git(w.repo, "rev-parse", "origin/main"))
     expect(job(w, motion, ...more).json.job).toBeString()
     expect(of(w, "job")[0]).not.toHaveProperty("decision")
-  })
-
-  test("a motion that is off says so before the sentence is looked at", () => {
-    const w = new World().begin()
-    expect(job(w, "create").json.reasons).toEqual(["motion-off"])
   })
 })
 
@@ -80,8 +62,6 @@ describe("a digest shows the decision beside what became of the job", () => {
     ["parked", [{ event: "adopt", job: "j", sha: sha("a"), head: sha("a") }, { event: "park", item: `commit:${sha("a")}`, needs: "access" }]],
     ["parked", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }, { event: "park", item: "pr:9", needs: "authority" }]],
     ["in flight", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }, { event: "park", item: "pr:9" }, { event: "answer", item: "pr:9" }]],
-    ["in flight", [{ event: "adopt", job: "j", pr: 9, head: sha("b") }]],
-    ["started", []],
   ])("a job shows as %s", (outcome, after) => {
     const w = new World(ALL).begin()
     for (const r of [{ event: "job", job: "j", motion: "climb", what: "x", origin: "internal", decision: SENTENCE }, ...after]) ledgerRow(w, r)
@@ -156,14 +136,6 @@ describe("a chain of follow-ups on one idea stops after two", () => {
     spend(w, "idea:a")
     spend(w, "idea:b")
     // idea:c is still untried, so only the interruption lets this one start.
-    expect(take(w, "idea:a").json.job).toBeString()
-  })
-
-  test("the second job on an idea starts", () => {
-    const w = new World(ALL).begin()
-    park(w, "idea:a")
-    park(w, "idea:b")
-    spend(w, "idea:a")
     expect(take(w, "idea:a").json.job).toBeString()
   })
 

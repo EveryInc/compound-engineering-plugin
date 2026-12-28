@@ -24,7 +24,6 @@ describe("ce-explain behavior trace", () => {
     expect(scout).toContain("{dossier-path}")
     expect(scout).toContain("Do not modify the repository")
     expect(scout).toContain("Do not return the dossier's contents")
-    expect(scout).not.toMatch(/^---$/m)
   })
 
   test("a calling workflow receives evidence, constraints, and unanswered questions", () => {

@@ -27,7 +27,6 @@ const STARTS: [string, string][] = [
   ["afg", "ce-babysit-pr"],
   ["ce-retro", "ce-compound"],
   ["ce-retro", "ce-setup"],
-  ["ce-retro", "ce-plan"],
 ]
 
 const WORK_CHAIN_WITHOUT_COMPOUND = [

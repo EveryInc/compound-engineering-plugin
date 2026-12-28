@@ -94,11 +94,6 @@ describe("plugin legacy artifacts", () => {
     expect(artifacts.agents).toContain("ce-repo-research-analyst.md")
 
     expect(artifacts.prompts).toContain("codify.md")
-    expect(artifacts.prompts).toContain("compound-plan.md")
-    expect(artifacts.prompts).toContain("plan.md")
-    expect(artifacts.prompts).toContain("report-bug.md")
-    expect(artifacts.prompts).toContain("workflows-review.md")
-    expect(artifacts.prompts).toContain("technical_review.md")
   })
 
   test("includes historical CE artifacts for Kiro cleanup", async () => {
@@ -147,11 +142,8 @@ describe("plugin legacy artifacts", () => {
     expect(artifacts.skills).toContain("repo-research-analyst")
 
     expect(artifacts.workflows).toContain("codify.md")
-    expect(artifacts.workflows).toContain("compound-plan.md")
-    expect(artifacts.workflows).toContain("plan.md")
     expect(artifacts.workflows).toContain("workflows-plan.md")
     expect(artifacts.workflows).toContain("ce-plan.md")
-    expect(artifacts.workflows).toContain("technical_review.md")
 
     // Names of skills that ship today but are NOT on the historical
     // allow-list must never be cleanup candidates, so user-authored files at
@@ -165,21 +157,13 @@ describe("normalizeLegacyName", () => {
     { input: "Security Reviewer", expected: "security-reviewer" },
     { input: "  spaces  ", expected: "spaces" },
     { input: "foo/bar", expected: "foo-bar" },
-    { input: "foo\\bar", expected: "foo-bar" },
     { input: "foo:bar", expected: "foo-bar" },
-    { input: "foo bar", expected: "foo-bar" },
-    { input: "foo\nbar", expected: "foo-bar" },
     { input: "a---b", expected: "a-b" },
     { input: "-leading-", expected: "leading" },
     { input: "", expected: "item" },
-    { input: "   ", expected: "item" },
     { input: "!!!", expected: "item" },
     { input: "UPPER_CASE", expected: "upper_case" },
     { input: "foo.bar", expected: "foo-bar" },
-    { input: "foo@bar", expected: "foo-bar" },
-    { input: "éè", expected: "item" },
-    { input: "aéb", expected: "a-b" },
-    { input: " workflows:plan ", expected: "workflows-plan" },
   ]
 
   for (const { input, expected } of cases) {

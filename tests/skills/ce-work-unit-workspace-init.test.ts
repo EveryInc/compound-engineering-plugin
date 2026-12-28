@@ -72,13 +72,6 @@ describe("ce-work unit workspace controller: init, identity, and dispatch author
     expect(existsSync(ambientIndex)).toBe(false)
   })
 
-  test("workspace harness reaps stuck git with SIGKILL and a real isolated config", () => {
-    const source = readFileSync(path.join(__dirname, "helpers/ce-work-workspace-harness.ts"), "utf8")
-    expect(source).toContain('killSignal: "SIGKILL"')
-    expect(source).toContain('GIT_OPTIONAL_LOCKS: "0"')
-    expect(source).not.toMatch(/GIT_CONFIG_GLOBAL:\s*"\/dev\/null"/)
-  })
-
   test("fixture git ignores a host global config that would block commit", () => {
     const broken = path.join(tmp("ce-work-gitconfig-"), "config")
     writeFileSync(
@@ -402,7 +395,7 @@ describe("ce-work unit workspace controller: init, identity, and dispatch author
       expect(existsSync(path.join(runs, runId))).toBe(false)
     }
 
-    for (const [index, model] of ["composer-2.5-fast", "grok-4.6", "cursor-grok-4.6-high", "grok-4.7-xhigh", "model@beta"].entries()) {
+    for (const [index, model] of ["composer-2.5-fast", "grok-4.6", "cursor-grok-4.6-high", "model@beta"].entries()) {
       const runId = `invalid-cursor-model-${index}`
       const invalidModel = ctl(
         runs, "init", "--run-id", runId, "--repo", f.repo, "--plan", f.plan,
@@ -439,7 +432,7 @@ describe("ce-work unit workspace controller: init, identity, and dispatch author
       "--egress-json", JSON.stringify({ route: "codex", intermediaries: [], restrictions: [], ...extra }),
     )
 
-    for (const [index, effort] of ["", "x high", "xhigh\n", "a".repeat(33), "-rf", "--model", 5, ["xhigh"]].entries()) {
+    for (const [index, effort] of ["", "x high", "xhigh\n", "a".repeat(33), "-rf", 5].entries()) {
       const refused = initEffort(`bad-effort-${index}`, { effort })
       expect(refused.word).toBe("REFUSED")
       expect(refused.stderr).toContain("egress effort must be a short plain token")

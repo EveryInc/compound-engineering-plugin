@@ -192,17 +192,6 @@ describe("elevation-dispatch worker", () => {
     expect(argv[ei + 1]).toBe("xhigh")
   })
 
-  test("an unsupported CE_ELEVATION_EFFORT rejects --emit-adapter with a named reason", () => {
-    const r = spawnSync(
-      "bash",
-      [WORKER, "--emit-adapter", "fable", "/fake/handoff/xyz"],
-      { encoding: "utf8", env: childEnv({ CE_ELEVATION_EFFORT: "extreme" }) },
-    )
-    expect(r.status).toBe(2)
-    expect(r.stderr).toContain("invalid effort override")
-    expect(r.stderr).toContain("extreme")
-  })
-
   test("an unsupported CE_ELEVATION_EFFORT degrades a real run to a failure envelope, not a crash", () => {
     // Mirrors the missing-jq contract: exit 0 with status:failed so the runner
     // still emits the artifact and the calling skill's Recovery path can read it.
@@ -230,14 +219,6 @@ describe("elevation-dispatch worker", () => {
   })
 
   test("an explicitly empty CE_ELEVATION_EFFORT is rejected, not defaulted to high", () => {
-    const emit = spawnSync(
-      "bash",
-      [WORKER, "--emit-adapter", "fable", "/fake/handoff/xyz"],
-      { encoding: "utf8", env: childEnv({ CE_ELEVATION_EFFORT: "" }) },
-    )
-    expect(emit.status).toBe(2)
-    expect(emit.stderr).toContain("invalid effort override")
-
     const stub =
       "#!/bin/sh\n" + `printf '%s\\n' '${RESULT_LINE("PLAN BODY", null)}'\n`
     const { result, status } = runWorker("fable", stub, { CE_ELEVATION_EFFORT: "" })

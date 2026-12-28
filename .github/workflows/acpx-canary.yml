@@ -70,7 +70,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: acpx contract suite against acpx ${{ needs.resolve.outputs.latest }}
         shell: bash
@@ -101,7 +101,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       # The registry is read as text by the bump script; nothing from the package runs.
       - name: Fetch the acpx package without running it

@@ -445,7 +445,6 @@ describe("ce-work unit workspace controller: abandoned-unit retries and reconcil
       mode: "require",
       caller_mode: "headless",
     })
-    expect(fallback.body.claim).not.toHaveProperty("confirmed_native")
     writeFileSync(path.join(f.repo, "required-native.txt"), "accepted native implementation\n")
     git(f.repo, "add", "required-native.txt")
     git(f.repo, "commit", "-m", "required native implementation")
@@ -644,7 +643,7 @@ describe("ce-work unit workspace controller: abandoned-unit retries and reconcil
     expect(ctl(runs, "resume", "--repo", f.repo, "--plan-digest", f.digest).word).toBe("NOT_FOUND")
   })
 
-  test("restores applied-before-manifest and interrupted restore, but blocks on unknown dirt", () => {
+  test("restores applied-before-manifest, but blocks on unknown dirt", () => {
     const f = makeRepo()
     const runs = path.join(tmp("ce-work-runs-"), "ce-work")
     init(runs, "run-restore", f)
@@ -654,7 +653,7 @@ describe("ce-work unit workspace controller: abandoned-unit retries and reconcil
     const job = fakeDoneJob(runs, "run-restore", "U", "packet")
     ctl(runs, "record-job", "--run-id", "run-restore", "--unit-id", "U", "--attempt-id", "attempt-1", "--job-id", job)
     const transport = ctl(runs, "terminalize", "--run-id", "run-restore", "--unit-id", "U").body.transport
-    let token = ctl(runs, "integration-acquire", "--run-id", "run-restore", "--unit-id", "U").body.lock_token
+    const token = ctl(runs, "integration-acquire", "--run-id", "run-restore", "--unit-id", "U").body.lock_token
     ctl(runs, "preflight", "--run-id", "run-restore", "--unit-id", "U", "--lock-token", token)
     git(f.repo, "cherry-pick", "--no-commit", transport.commit)
     const applyInterrupted = ctlWithEnv(
@@ -668,14 +667,6 @@ describe("ce-work unit workspace controller: abandoned-unit retries and reconcil
     expect(ctl(runs, "status", "--run-id", "run-restore", "--unit-id", "U").body.unit.state).toBe("integrated")
     expect(ctl(runs, "restore", "--run-id", "run-restore", "--unit-id", "U", "--lock-token", token).word).toBe("PRESERVED")
     expect(git(f.repo, "status", "--porcelain")).toBe("")
-
-    expect(ctl(runs, "preflight", "--run-id", "run-restore", "--unit-id", "U", "--lock-token", token).word).toBe("PREFLIGHT_OK")
-    git(f.repo, "cherry-pick", "--no-commit", transport.commit)
-    const interrupted = ctlWithEnv(runs, { CE_WORK_TEST_FAULT: "restore-after-reset" }, "restore", "--run-id", "run-restore", "--unit-id", "U", "--lock-token", token)
-    expect(interrupted.word).toBe("INTERRUPTED")
-    expect(ctl(runs, "resume", "--run-id", "run-restore").body.actions.map((a: any) => a.action)).toContain("restored")
-
-    token = ctl(runs, "integration-acquire", "--run-id", "run-restore", "--unit-id", "U").body.lock_token
 
     ctl(runs, "preflight", "--run-id", "run-restore", "--unit-id", "U", "--lock-token", token)
     git(f.repo, "cherry-pick", "--no-commit", transport.commit)

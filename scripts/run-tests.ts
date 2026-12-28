@@ -102,13 +102,16 @@ export function rerunCandidates(cases: JunitCase[]): string[] {
   return failed.length > 0 && timeoutOnly ? failed.map(([file]) => file).sort() : []
 }
 
-/** Caller argv minus test-file paths and reporter/parallel flags this wrapper owns. */
+/**
+ * Caller argv minus test-file paths and the reporter/parallel flags this wrapper owns. A re-run names
+ * its files, so `--shard` goes too: sharding that short list again would skip files that failed.
+ */
 export function passthroughArgs(argv: string[]): string[] {
-  const skipValue = new Set(["--reporter", "--reporter-outfile"])
+  const skipValue = new Set(["--reporter", "--reporter-outfile", "--shard"])
   const out: string[] = []
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if (arg === "--parallel" || arg.startsWith("--reporter-outfile=") || arg === "--reporter=junit") continue
+    if (arg === "--parallel" || arg === "--reporter=junit" || /^--(reporter-outfile|shard)=/.test(arg)) continue
     if (skipValue.has(arg)) {
       if (argv[i + 1] && !argv[i + 1].startsWith("-")) i++
       continue
@@ -314,8 +317,8 @@ async function main(argv: string[]): Promise<number> {
   const selectionFlags = argv.filter((arg) => arg.startsWith("--changed-since="))
   if (selectionFlags.length) {
     argv = argv.filter((arg) => !arg.startsWith("--changed-since="))
-    if (selectionFlags.length !== 1 || argv.some((arg) => arg !== "--update-timings" && !arg.startsWith("--timings="))) {
-      console.error("--changed-since cannot be combined with other filters or options; only --timings=<path> and --update-timings are supported.")
+    if (selectionFlags.length !== 1 || argv.some((arg) => arg !== "--update-timings" && !/^--(timings|shard)=/.test(arg))) {
+      console.error("--changed-since cannot be combined with other filters or options; only --timings=<path>, --update-timings, and --shard=<x/y> are supported.")
       return 1
     }
     const { changedFilesForBase } = await import("./ci-scope")

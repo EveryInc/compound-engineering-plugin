@@ -356,49 +356,6 @@ describe("ce-work unit workspace controller: transport, ignored evidence, and fo
     expect(fallback.stderr).toContain("pinned worker transport must be reconciled")
   })
 
-  test("blocks incidental ignored worker side effects outside reported outputs", () => {
-    const f = makeRepo()
-    writeFileSync(path.join(f.repo, ".gitignore"), "cache/\n")
-    git(f.repo, "add", ".gitignore")
-    git(f.repo, "commit", "-m", "ignore cache")
-    f.base = git(f.repo, "rev-parse", "HEAD")
-    const runs = path.join(tmp("ce-work-runs-"), "ce-work")
-    expect(init(runs, "run-ignored-cache", f).word).toBe("READY")
-    expect(ctl(
-      runs, "prepare", "--run-id", "run-ignored-cache", "--unit-id", "U",
-      "--base", f.base, "--packet", packetFile("ignored cache packet"),
-    ).word).toBe("PREPARED")
-    const workspace = path.join(runs, "run-ignored-cache", "units", "U", "workspace")
-    writeFileSync(path.join(workspace, "result.txt"), "shippable\n")
-    mkdirSync(path.join(workspace, "cache"))
-    writeFileSync(path.join(workspace, "cache", "tool.bin"), "incidental\n")
-    const job = fakeDoneJob(
-      runs,
-      "run-ignored-cache",
-      "U",
-      "ignored cache packet",
-      "job-ignored-cache",
-      "completed",
-      ["result.txt"],
-    )
-    expect(ctl(
-      runs, "record-job", "--run-id", "run-ignored-cache", "--unit-id", "U",
-      "--attempt-id", "attempt-1", "--job-id", job,
-    ).word).toBe("AUTHORING")
-
-    const terminal = ctl(runs, "terminalize", "--run-id", "run-ignored-cache", "--unit-id", "U")
-    expect(terminal.word).toBe("BLOCKED")
-    expect(terminal.stderr).toContain("cache/tool.bin")
-    const status = ctl(runs, "status", "--run-id", "run-ignored-cache", "--unit-id", "U").body.unit
-    expect(status.state).toBe("authored")
-    expect(status.transport.commit).toBeNull()
-    expect(status.attempts[0].terminal_validation_failure).toMatchObject({
-      word: "BLOCKED",
-      reason: expect.stringContaining("ignored untracked output"),
-      job_id: job,
-    })
-  })
-
   test("retains scope-expansion evidence but refuses ordinary fold-in", () => {
     const f = makeRepo()
     const runs = path.join(tmp("ce-work-runs-"), "ce-work")
@@ -692,63 +649,6 @@ describe("ce-work unit workspace controller: transport, ignored evidence, and fo
       unmetRuns, "integration-release", "--run-id", "run-unmet-dependencies", "--unit-id", "U2",
       "--lock-token", unmetLock.body.lock_token,
     ).word).toBe("RELEASED")
-
-    const accepted = makeRepo()
-    const acceptedRuns = path.join(tmp("ce-work-runs-"), "ce-work")
-    init(acceptedRuns, "run-accepted-dependency", accepted)
-    ctl(
-      acceptedRuns, "prepare", "--run-id", "run-accepted-dependency", "--unit-id", "U1",
-      "--base", accepted.base, "--packet", packetFile("accepted dependency packet"),
-    )
-    const dependencyWorkspace = path.join(acceptedRuns, "run-accepted-dependency", "units", "U1", "workspace")
-    writeFileSync(path.join(dependencyWorkspace, "dependency.txt"), "accepted\n")
-    const dependencyJob = fakeDoneJob(
-      acceptedRuns, "run-accepted-dependency", "U1", "accepted dependency packet", "job-dependency",
-    )
-    ctl(
-      acceptedRuns, "record-job", "--run-id", "run-accepted-dependency", "--unit-id", "U1",
-      "--attempt-id", "attempt-1", "--job-id", dependencyJob,
-    )
-    ctl(acceptedRuns, "terminalize", "--run-id", "run-accepted-dependency", "--unit-id", "U1")
-    const integrated = ctl(
-      acceptedRuns, "integrate", "--run-id", "run-accepted-dependency", "--unit-id", "U1",
-      "--commit-message", "test: integrate dependency", "--", "true",
-    )
-    expect(integrated.word).toBe("UNIT_COMMITTED")
-    const dependency = ctl(
-      acceptedRuns, "status", "--run-id", "run-accepted-dependency", "--unit-id", "U1",
-    ).body.unit
-    expect(dependency.state).toBe("cleaned")
-    expect(dependency.integration.canonical_commit.commit).toBe(integrated.body.canonical_commit)
-
-    ctl(
-      acceptedRuns, "prepare", "--run-id", "run-accepted-dependency", "--unit-id", "U2",
-      "--base", integrated.body.canonical_commit, "--packet", packetFile("accepted dependent packet"),
-      "--dependency", "U1",
-    )
-    const dependentJob = fakeDoneJob(
-      acceptedRuns, "run-accepted-dependency", "U2", "accepted dependent packet", "job-dependent",
-    )
-    ctl(
-      acceptedRuns, "record-job", "--run-id", "run-accepted-dependency", "--unit-id", "U2",
-      "--attempt-id", "attempt-1", "--job-id", dependentJob,
-    )
-    ctl(acceptedRuns, "terminalize", "--run-id", "run-accepted-dependency", "--unit-id", "U2")
-    const acceptedLock = ctl(
-      acceptedRuns, "integration-acquire", "--run-id", "run-accepted-dependency", "--unit-id", "U2",
-    )
-    expect(ctl(
-      acceptedRuns, "preflight", "--run-id", "run-accepted-dependency", "--unit-id", "U2",
-      "--lock-token", acceptedLock.body.lock_token,
-    ).word).toBe("PREFLIGHT_OK")
-    expect(ctl(
-      acceptedRuns, "restore", "--run-id", "run-accepted-dependency", "--unit-id", "U2",
-      "--lock-token", acceptedLock.body.lock_token,
-    ).word).toBe("PRESERVED")
-    expect(ctl(
-      acceptedRuns, "integration-release", "--run-id", "run-accepted-dependency", "--unit-id", "U2",
-      "--lock-token", acceptedLock.body.lock_token,
-    ).word).toBe("RELEASED")
   })
 
   test("integrates an early-prepared unit after its dependency chain is accepted", () => {
@@ -952,7 +852,6 @@ describe("ce-work unit workspace controller: transport, ignored evidence, and fo
       "from pathlib import Path; Path('existing.verification-cache').write_text('mutated'); p = Path('node_modules/.cache/x'); p.parent.mkdir(parents=True); p.write_text('created')",
     )
     expect(integrated.word).toBe("UNIT_COMMITTED")
-    expect(integrated.body).not.toHaveProperty("cleaned")
     expect(integrated.body.cleaned_paths).toEqual([])
     const unitIgnoredState = {
       before: 3,

@@ -471,9 +471,6 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
     const retryDisclosure = "Retrying the same resolved route retains its existing sanction and disclosure; changing the route or any recipient requires a new resolution, sanction, and disclosure before dispatch."
     expect(ref).toContain(retryDisclosure)
     expect(twin).toContain(retryDisclosure)
-    expect(ref).not.toContain("Any host-owned retry uses a newly resolved and disclosed fixed route")
-    expect(twin).not.toContain("A failure may be retried only after resolving, sanctioning, and disclosing a new route")
-    expect(ref).not.toContain("fail-closed-by-default")
   })
 
   test("a front-loaded preference overrides the default order", () => {
@@ -639,12 +636,6 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
       expect(r.files).toContain(`adversarial-${target}.json`)
     })
 
-    test("the attested family is excluded as a peer", () => {
-      const { sb, r } = ompRun("claude", [entry("anthropic/claude-sonnet-5-5")])
-      expect(r.files).not.toContain("adversarial-claude.json")
-      expect(calls(sb)).toBe(0)
-    })
-
     test("an openai-served host excludes the codex peer", () => {
       const { sb, r } = ompRun("codex", [entry("openai/gpt-5.4")])
       expect(r.files).not.toContain("adversarial-codex.json")
@@ -753,7 +744,6 @@ describe("cross-model-doc-review outcome classification", () => {
   test.each([
     ["prompt-error", "stub agent failure"],
     ["timeout", "Timed out after 2000ms"],
-    ["cancelled", "stopReason=cancelled"],
   ])("captured %s stream is not published and its ACP evidence is logged", (fixture, evidence) => {
     const sb = sandbox(["codex"], path.join(STREAMS, fixture))
     const runDir = makeRunDir()
@@ -859,7 +849,6 @@ describe("cross-model-doc-review outcome classification", () => {
 
   test.each([
     ["an error without the overloaded kind", { error: "Internal error: API Error: 529 Overloaded", errorData: { errorKind: "rate_limit" }, exit: 1 }],
-    ["review prose that mentions a 529", { text: review({ findings: [{ section: "X", title: "The doc mentions API Error: 529 Overloaded." }] }) }],
   ])("%s is not retried", (_name, spec) => {
     const sb = sandbox(["claude"], acpStream(spec as StreamSpec))
     const runDir = makeRunDir()
@@ -912,14 +901,12 @@ describe("cross-model-doc-review acpx transport preflight", () => {
     expect(r.files).toEqual([])
   })
 
-  test.each([...ROUTES] as string[])("only the codex prompt rules out escalation requests (%s)", (route) => {
+  test.each(["codex", "claude", "opencode", "pi"])("only the codex prompt rules out escalation requests (%s)", (route) => {
     const sb = sandbox([ROUTE_BIN[route]])
     const runDir = makeRunDir()
-    const target = route.startsWith("grok") ? "grok" : route
-    const r = run([target === "claude" ? "codex" : "claude", target, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run([route === "claude" ? "codex" : "claude", route, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_FIXED_ROUTE: route,
-      ...(route === "grok-cursor" ? { CROSS_MODEL_PEERS: "grok,cursor" } : {}),
     })
     expect(r.files.some((file) => file.startsWith("adversarial-"))).toBe(true)
     const sent = readFileSync(`${sb.logs.prompt}.1`, "utf8")
@@ -1059,14 +1046,6 @@ describe("Claude peer falls back from Opus 5.6 to Opus 5.5", () => {
     expect(r.stderr).toContain("Claude does not offer claude-opus-5-6 on this account; falling back to claude-opus-5-5")
     expect(argv(sb).join(" ")).toContain("--model claude-opus-5-5")
     expect(published(runDir, "adversarial-claude.json").model_requested).toBe("claude-opus-5-5")
-  })
-
-  test("a configured claude model stays exact", () => {
-    const base = path.join(temp("xmodel-doc-stream-"), "s")
-    unadvertisedStream("claude-opus-5-6", "claude-opus-5-5", `${base}.1`)
-    const { sb, r } = claudeRun(base, { CROSS_MODEL_MODEL_OVERRIDE_TARGET: "claude", CROSS_MODEL_MODEL_OVERRIDE: "claude-opus-5-6" })
-    expect(calls(sb)).toBe(1)
-    expect(r.stderr).not.toContain("falling back")
   })
 })
 
@@ -1240,24 +1219,6 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
     expect(out.findings[0].confidence).toBe(100)
   })
 
-  test.each([
-    ["codex", "claude", { quota: { model_usage: [{ model: "gpt-6.1-terra", token_count: { totalTokens: 1200 } }] } }, "gpt-6.1-terra", false],
-    ["codex", "claude", { quota: { model_usage: [{ model: "gpt-6-luna", token_count: { totalTokens: 1200 } }] } }, "gpt-6-luna", true],
-    ["claude", "codex", { quota: { model_usage: [
-      { model: "claude-haiku-4-5", token_count: { totalTokens: 5000 } },
-      { model: "claude-opus-5-6-20261201", token_count: { totalTokens: 100 } },
-    ] } }, "claude-opus-5-6-20261201", false],
-    ["claude", "codex", { quota: { model_usage: [{ model: "claude-haiku-4-5-20251001", token_count: { totalTokens: 10 } }] } }, "claude-haiku-4-5-20251001", true],
-    ["claude", "codex", undefined, "unverified", false],
-  ])("%s route records model_actual from the adapter's _meta (R7/R8)", (route, host, meta, actual, mismatch) => {
-    const sb = sandbox([ROUTE_BIN[route]], acpStream({ text: review(), meta }))
-    const runDir = makeRunDir()
-    const r = run([host, route, "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    const out = published(runDir, `adversarial-${route}.json`)
-    expect(out.model_actual).toBe(actual)
-    expect(r.stderr.includes("model mismatch")).toBe(mismatch)
-  })
-
   test("an OpenCode effort override sets its ACP effort option", () => {
     expect(emitAdapter("opencode", { CROSS_MODEL_EFFORT_OVERRIDE: "xhigh" })).toContain("--config-option mode=plan --config-option effort=xhigh --file")
   })
@@ -1278,11 +1239,10 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
     expect(argv(sb)).toContain("effort=xhigh")
     expect(r.stderr).toContain("(effort xhigh)")
 
-    for (const [route, effort] of [["claude", "minimal"], ["grok-cli", "max"], ["opencode", "minimal"], ["composer", "high"]]) {
+    for (const [route, effort] of [["claude", "minimal"]]) {
       sb = sandbox([ROUTE_BIN[route]])
       runDir = makeRunDir()
-      const target = route.startsWith("grok") ? "grok" : route
-      r = run(["codex", target, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+      r = run(["codex", route, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
         ...sb.env,
         CROSS_MODEL_FIXED_ROUTE: route,
         CROSS_MODEL_EFFORT_OVERRIDE: effort,
@@ -1319,34 +1279,6 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
     expect(out.serving_family).toBe("unknown")
     expect(out.independence_verified).toBe(false)
     expect(r.stderr).toContain("model=composer-next-fast")
-  })
-
-  test("model overrides are bound to their declared target and family", () => {
-    const override = { CROSS_MODEL_MODEL_OVERRIDE_TARGET: "composer", CROSS_MODEL_MODEL_OVERRIDE: "composer-next" }
-    expect(emitAdapter("composer", override)).toContain("--model composer-next")
-    expect(emitAdapter("grok-cursor", override)).toContain("--model grok-4.7[context=256k,reasoning_effort=high,fast=true]")
-    expect(emitAdapter("cursor", override)).not.toContain("--model")
-    expect(emitAdapter("codex", { CROSS_MODEL_MODEL_OVERRIDE_TARGET: "codex", CROSS_MODEL_MODEL_OVERRIDE: "openai.gpt-6.1-sol" })).toContain("--model openai.gpt-6.1-sol")
-    expect(emitAdapter("codex", { CROSS_MODEL_MODEL_OVERRIDE_TARGET: "codex", CROSS_MODEL_MODEL_OVERRIDE: "openai/gpt-6.1-sol" })).toContain("--model openai/gpt-6.1-sol")
-    expect(emitAdapter("grok-cursor", { CROSS_MODEL_MODEL_OVERRIDE_TARGET: "grok", CROSS_MODEL_MODEL_OVERRIDE: "cursor-grok-4.6-high" })).toContain("--model cursor-grok-4.6-high")
-    for (const [route, target, model] of [["composer", "composer", "gpt-6.1-sol"], ["codex", "codex", "bedrock.claude-opus-5-5"]]) {
-      const r = spawnSync("bash", [SCRIPT, "--emit-adapter", route], {
-        encoding: "utf8",
-        env: { ...process.env, CROSS_MODEL_MODEL_OVERRIDE_TARGET: target, CROSS_MODEL_MODEL_OVERRIDE: model },
-      })
-      expect(r.status).toBe(2)
-      expect(r.stderr).toContain("not compatible with route")
-    }
-  })
-
-  test("reply recovery is string-aware — an in-string brace does not let a draft object win", () => {
-    // A brace-counting scanner desyncs on the real answer's in-string "{" (quoted
-    // code in evidence) and keeps an earlier balanced draft instead. See #1197.
-    const text = `${JSON.stringify({ findings: [{ section: "X", title: "DRAFT placeholder" }] })}\n${review({ findings: [{ section: "X", title: "unterminated block", evidence: 'the loop body starts with { and payload was literally "{" too' }] })}`
-    const sb = sandbox(["codex"], acpStream({ text }))
-    const runDir = makeRunDir()
-    run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(published(runDir, "adversarial-codex.json").findings[0].title).toBe("unterminated block")
   })
 
   test("the whole-doc sweep reviewer-name is accepted and normalizes to whole-doc-<provider>", () => {

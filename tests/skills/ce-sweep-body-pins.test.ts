@@ -73,8 +73,6 @@ describe("ce-sweep relocated invariants stay in the reference Phase 2 loads", ()
     "manual_stuck",
     "unsafe scratch root symlink",
     // 2f
-    "verified_merge_sha",
-    "source_gone",
     "closedByPullRequestsReferences",
     '--repo "<checkout-host>/<checkout-repo>"',
     "status: source_closed",

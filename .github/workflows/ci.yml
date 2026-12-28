@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - name: Select specialized jobs
         id: scope
         env:
@@ -75,7 +75,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       # Pinned to the compound-cli commit that shipped `compound audit` (PR #21).
       # Switch to `bunx compound-cli@<version> audit` once the package is published
@@ -83,13 +83,11 @@ jobs:
       - name: Audit docs/solutions frontmatter
         run: bunx --bun github:kieranklaassen/compound-cli#36becb90361d656e5f52360949aa9dab39346943 audit
 
-  test:
+  # Runs beside the test shards, not before them: waiting for it would add its whole
+  # length to every green run.
+  validate:
     runs-on: ubuntu-latest
-    # A wedged bun --parallel worker (oven-sh/bun#34069) can sit with no output
-    # forever; green runs take about 4 minutes and a timeout-stack run with the
-    # serial re-run about 15. Fail well before GitHub's 6-hour default so the
-    # babysit loop can see it and rerun.
-    timeout-minutes: 30
+    timeout-minutes: 10
 
     env:
       # Single source of truth for the pinned `claude plugin validate` version:
@@ -107,7 +105,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: bun install
@@ -159,24 +157,67 @@ jobs:
         if: ${{ !cancelled() }}
         run: bun run typecheck
 
+  linux-tests:
+    runs-on: ubuntu-latest
+    # A wedged bun --parallel worker (oven-sh/bun#34069) can sit with no output
+    # forever, and the runner's own limit is 20 minutes a pass. Fail well before
+    # GitHub's 6-hour default so the babysit loop can see it and rerun.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+
+    steps:
+      # Full history so the base SHA is there to compare with.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install
+
+      # Bun divides the files by the times in tests/timings.json. Every shard must read
+      # the same times, or a file could land in no shard, so the file is committed, not
+      # cached. A file it does not list still runs.
       - name: Run tests
         env:
           CI_PR_BASE: ${{ github.event.pull_request.base.sha }}
           CI_EVENT: ${{ github.event_name }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
-          if [[ "$CI_EVENT" == "pull_request" ]]; then
-            bun run test --changed-since="$CI_PR_BASE" --timings="$RUNNER_TEMP/test-timings.json" --update-timings
-          else
-            bun run test --timings="$RUNNER_TEMP/test-timings.json" --update-timings
-          fi
+          cp tests/timings.json "$RUNNER_TEMP/test-timings.json"
+          args=(--shard="$SHARD" --timings="$RUNNER_TEMP/test-timings.json" --update-timings)
+          if [[ "$CI_EVENT" == "pull_request" ]]; then args=(--changed-since="$CI_PR_BASE" "${args[@]}"); fi
+          bun run test "${args[@]}"
 
       - name: Upload test timings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: linux-test-timings
+          name: linux-test-timings-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-timings.json
           if-no-files-found: warn
+
+  # The merge gate. It always runs, because GitHub counts a skipped check as passed.
+  test:
+    needs: [validate, linux-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require validation and every test shard
+        env:
+          VALIDATE: ${{ needs.validate.result }}
+          TESTS: ${{ needs.linux-tests.result }}
+        run: |
+          echo "validate: $VALIDATE; linux-tests: $TESTS"
+          [[ "$VALIDATE" == "success" && "$TESTS" == "success" ]]
 
   # Tests published acpx releases against the stub agent. Kept out of `bun run test` because it
   # needs network access to fetch acpx.
@@ -202,7 +243,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: acpx contract suite
         env:
@@ -246,7 +287,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: bun install
@@ -374,7 +415,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: bun install

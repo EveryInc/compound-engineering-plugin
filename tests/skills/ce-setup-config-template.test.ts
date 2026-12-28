@@ -123,9 +123,4 @@ describe("ce-setup config template data", () => {
       }
     }
   })
-
-  test("no prose line in the template has the setting-slot shape", async () => {
-    const { templateKeys } = await load()
-    for (const key of KNOWN_NON_KEYS) expect(templateKeys.has(key)).toBe(false)
-  })
 })

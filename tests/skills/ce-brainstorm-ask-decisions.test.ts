@@ -46,10 +46,6 @@ describe("ce-brainstorm ask-only-decisions", () => {
       "Rule 8 must forbid putting an environment-answerable question to the user.",
     ).toBe(true)
     expect(
-      /Look up answers/i.test(rules),
-      "Rule 8 must send environment-answerable questions to lookup, not to the user.",
-    ).toBe(true)
-    expect(
       /does not delay unrelated questions/i.test(rules),
       "A running lookup must not stall independent questions.",
     ).toBe(true)

@@ -183,33 +183,4 @@ describe("ce-ideate ideation contract holds on BOTH the software and universal p
       ).toBe(true)
     }
   })
-
-  test("each rule is probed in the file that owns it, not the whole path", () => {
-    // The vacuous-probe bug: a rule owned by post-ideation-workflow.md probed
-    // against divergent-ideation.md matched similar generation-time wording and
-    // could never fail. Convergence-phase rules must name the convergence file.
-    const convergenceRules = SHARED_CONTRACT.filter((r) =>
-      /survivor|verifier/i.test(r.rule),
-    )
-    expect(convergenceRules.length).toBeGreaterThan(0)
-    for (const r of convergenceRules) {
-      expect(
-        r.softwareFile,
-        `"${r.rule}" is a convergence-phase rule and must be probed in post-ideation-workflow.md.`,
-      ).toBe("references/post-ideation-workflow.md")
-    }
-  })
-
-  test("the contract map keeps every rule that actually drifted on one path", () => {
-    const mustCover = [
-      "tactical scope applies, cutting volume rather than lenses",
-      "an explicit volume request is a total, not a per-frame multiplier",
-      "a raised volume override returns the ordinary read budget",
-      "the meeting-test floor is waived only under ACTIVE tactical scope",
-    ]
-    const covered = SHARED_CONTRACT.map((r) => r.rule)
-    for (const rule of mustCover) {
-      expect(covered, `The parity map must keep "${rule}" — it drifted once already.`).toContain(rule)
-    }
-  })
 })

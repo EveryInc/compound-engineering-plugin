@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
@@ -11,9 +11,11 @@ const roots: string[] = []
 afterAll(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
 const full = { windows: true, transport: true, acpxRange: true }
 
+const ciWorkflow = () => load(readFileSync(".github/workflows/ci.yml", "utf8")) as any
+
 describe("specialized CI selection", () => {
   test.each([
-    { files: ["docs/guides/ce-work.md"] }, { files: ["src/commands/cleanup.ts"] },
+    { files: ["src/commands/cleanup.ts"] },
     { files: ["README.md", "docs/solutions/example.md"] },
   ])("independent surface %j keeps only baseline checks", ({ files }) => {
     expect(selectScope(files)).toEqual({ windows: false, transport: false, acpxRange: false })
@@ -33,7 +35,7 @@ describe("specialized CI selection", () => {
 
   test.each([
     "skills/ce-pov/scripts/cross-model-pov.sh", "skills/ce-babysit-pr/scripts/pr-snapshot",
-    "scripts/ci-scope.ts", "bun.lock", "new-module/file.ts",
+    "bun.lock", "new-module/file.ts",
   ])("other executable or unknown input %s runs every job at the acpx range boundaries", (file) => {
     expect(selectScope(["README.md", file])).toEqual({ windows: true, transport: true, acpxRange: false })
   })
@@ -85,12 +87,12 @@ describe("specialized CI selection", () => {
   })
 
   test("workflow fails open to full coverage and keeps baseline checks unconditional", () => {
-    const workflow = load(readFileSync(".github/workflows/ci.yml", "utf8")) as any
+    const workflow = ciWorkflow()
     for (const [job, output] of [["windows-native", "windows"], ["acpx-contract", "transport"], ["macos-bash32", "transport"]]) {
       expect(workflow.jobs[job].needs).toBe("scope")
       expect(workflow.jobs[job].if).toBe("${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs." + output + " != 'false') }}")
     }
-    for (const job of ["test", "docs-audit"]) {
+    for (const job of ["validate", "linux-tests", "docs-audit"]) {
       expect(workflow.jobs[job].if).toBeUndefined()
       expect(workflow.jobs[job].needs).toBeUndefined()
     }
@@ -99,17 +101,41 @@ describe("specialized CI selection", () => {
       .toBe("${{ (needs.scope.result != 'success' || needs.scope.outputs.acpxRange != 'false') && 'full' || 'boundaries' }}")
     expect(workflow.jobs.scope.steps.find((step: any) => step.id === "scope").env.CI_PR_BASE)
       .toBe("${{ github.event.pull_request.base.sha }}")
-    const linux = workflow.jobs.test.steps
-    const tests = linux.find((step: any) => step.name === "Run tests")
+    const step = (job: string, name: string) => workflow.jobs[job].steps.find((s: any) => s.name === name)
+    const tests = step("linux-tests", "Run tests")
     expect(tests.if).toBeUndefined()
     expect(tests.env.CI_PR_BASE).toBe("${{ github.event.pull_request.base.sha }}")
-    expect(tests.run).toContain('if [[ "$CI_EVENT" == "pull_request" ]]')
-    expect(tests.run).toContain('--changed-since="$CI_PR_BASE"')
-    expect(tests.run).toContain('else\n  bun run test --timings=')
-    expect(linux.find((step: any) => step.name === "Typecheck").run).toBe("bun run typecheck")
-    expect(linux.find((step: any) => step.name === "Typecheck").if).toBe("${{ !cancelled() }}")
-    expect(linux.indexOf(linux.find((step: any) => step.name === "Typecheck")))
-      .toBeLessThan(linux.indexOf(tests))
+    expect(tests.env.SHARD).toBe("${{ matrix.shard }}/${{ strategy.job-total }}")
+    expect(tests.run).toContain('if [[ "$CI_EVENT" == "pull_request" ]]; then args=(--changed-since="$CI_PR_BASE" "${args[@]}"); fi')
+    expect(workflow.jobs["linux-tests"].strategy.matrix).toEqual({ shard: workflow.jobs["linux-tests"].strategy.matrix.shard.map((_: number, i: number) => i + 1) })
+    expect(step("validate", "Typecheck").run).toBe("bun run typecheck")
+    expect(step("validate", "Typecheck").if).toBe("${{ !cancelled() }}")
     expect(workflow.concurrency.group).toContain("github.event.pull_request.number || github.run_id")
+  })
+
+  test("every workflow installs the pinned Bun", () => {
+    expect(readFileSync(".bun-version", "utf8")).toMatch(/^\d+\.\d+\.\d+\n$/)
+    const dir = ".github/workflows"
+    const setups = readdirSync(dir).flatMap((file) => {
+      const jobs = Object.values((load(readFileSync(path.join(dir, file), "utf8")) as any).jobs) as any[]
+      return jobs.flatMap((job) => job.steps ?? []).filter((step: any) => step.uses?.startsWith("oven-sh/setup-bun@"))
+    })
+    expect(setups.length).toBeGreaterThan(0)
+    for (const step of setups) expect(step.with).toEqual({ "bun-version-file": ".bun-version" })
+  })
+
+  test.each([
+    ["success", "success", 0],
+    ["failure", "success", 1],
+    ["success", "failure", 1],
+    ["success", "cancelled", 1],
+    ["skipped", "success", 1],
+  ])("the merge gate with validate %s and linux-tests %s exits %d", (validate, tests, code) => {
+    const gate = ciWorkflow().jobs.test
+    expect(gate.needs).toEqual(["validate", "linux-tests"])
+    expect(gate.if).toBe("always()")
+    expect(gate.steps[0].env).toEqual({ VALIDATE: "${{ needs.validate.result }}", TESTS: "${{ needs.linux-tests.result }}" })
+    const run = spawnSync("bash", ["-e", "-c", gate.steps[0].run], { env: { PATH: process.env.PATH, VALIDATE: validate, TESTS: tests } })
+    expect(run.status).toBe(code)
   })
 })

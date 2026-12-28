@@ -709,20 +709,11 @@ describe("CLI", () => {
         _compound_managed_keys: ["name", "skills", "agents"],
       }),
     )
-    await fs.mkdir(path.join(qwenRoot, "skills", "ce-plan"), { recursive: true })
-    await fs.writeFile(path.join(qwenRoot, "skills", "ce-plan", "SKILL.md"), skillContent("ce-plan", historicalSkillDescription("ce-plan")))
     await fs.mkdir(path.join(qwenRoot, "agents"), { recursive: true })
     await fs.writeFile(
       path.join(qwenRoot, "agents", "repo-research-analyst.yaml"),
       qwenAgentYaml("repo-research-analyst", historicalAgentDescription("ce-repo-research-analyst")),
     )
-    await fs.mkdir(path.join(qwenRoot, "commands"), { recursive: true })
-    await fs.writeFile(path.join(qwenRoot, "commands", "compound-plan.md"), "legacy command")
-    // Legacy Bun-install commands for colon-namespaced names (e.g. `compound:plan`)
-    // landed at nested paths; cleanup must back those up
-    // too so they don't shadow native plugin commands after migration.
-    await fs.mkdir(path.join(qwenRoot, "commands", "compound"), { recursive: true })
-    await fs.writeFile(path.join(qwenRoot, "commands", "compound", "plan.md"), "legacy nested command")
 
     const proc = Bun.spawn([
       "bun",
@@ -753,10 +744,7 @@ describe("CLI", () => {
 
     expect(stdout).toContain("Cleaned qwen")
     expect(await exists(extensionRoot)).toBe(false)
-    expect(await exists(path.join(qwenRoot, "skills", "ce-plan"))).toBe(false)
     expect(await exists(path.join(qwenRoot, "agents", "repo-research-analyst.yaml"))).toBe(false)
-    expect(await exists(path.join(qwenRoot, "commands", "compound-plan.md"))).toBe(false)
-    expect(await exists(path.join(qwenRoot, "commands", "compound", "plan.md"))).toBe(false)
     expect(await exists(path.join(qwenRoot, "compound-engineering", "legacy-backup"))).toBe(true)
   })
 

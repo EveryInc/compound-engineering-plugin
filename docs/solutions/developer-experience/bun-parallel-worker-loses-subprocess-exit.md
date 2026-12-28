@@ -16,7 +16,7 @@ symptoms:
 root_cause: dependency_bug
 resolution_type: tooling_addition
 severity: medium
-retire_when: "oven-sh/bun#34069 and oven-sh/bun#41024 are closed as fixed in a released bun, which CI installs through bun-version: latest; check both issues and bun's release notes"
+retire_when: "oven-sh/bun#34069 and oven-sh/bun#41024 are closed as fixed in a released bun, and .bun-version is at or past that release; check both issues and bun's release notes"
 tags:
   - bun
   - bun-test-parallel

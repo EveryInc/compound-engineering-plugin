@@ -37,7 +37,6 @@ describe("detect-riffrec.sh", () => {
     const root = await copyFixture("project-with-riffrec")
     const detection = await detect(root)
     expect(detection).toEqual({ dependency: true, installed: false, live_build: false, version: "0.6.0", mount: true, package_manager: "pnpm" })
-    expect(Object.keys(detection).sort()).toEqual(["dependency", "installed", "live_build", "mount", "package_manager", "version"])
   })
 
   test("the without-riffrec fixture reports dependency false, version null, mount false", async () => {

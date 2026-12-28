@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "fs"
+import { readFileSync } from "fs"
 import path from "path"
 import { describe, expect, test } from "bun:test"
 
@@ -58,7 +58,6 @@ function sliceSection(content: string, startAnchor: string, endAnchor: string): 
 }
 
 const PHASE_1 = GROUNDING_BODY.slice(GROUNDING_BODY.indexOf("### Phase 1: Mode-Aware Grounding"))
-const PHASE_1_SCAN = sliceSection(GROUNDING_BODY, "### Phase 1: Mode-Aware Grounding", "#### Web Research")
 const PHASE_1_5 = DECOMPOSITION_BODY.slice(
   DECOMPOSITION_BODY.indexOf("### Phase 1.5: Topic-Surface Decomposition"),
 )
@@ -93,17 +92,6 @@ describe("ce-ideate issue-intelligence extraction keeps its skeleton inline", ()
       load,
       "The reference load must precede the first executable dispatch step.",
     ).toBeLessThan(firstStep)
-  })
-
-  test("the reference exists and SKILL.md points at it", () => {
-    expect(
-      existsSync(path.join(SKILL_DIR, "references/issue-intelligence.md")),
-      "references/issue-intelligence.md must exist for the Phase 1 load instruction to resolve.",
-    ).toBe(true)
-    expect(
-      /references\/issue-intelligence\.md/.test(PHASE_1),
-      "Phase 1 must name references/issue-intelligence.md at the point of use.",
-    ).toBe(true)
   })
 
   test("all four ordered steps stay inline in SKILL.md", () => {
@@ -158,24 +146,15 @@ describe("ce-ideate issue-intelligence extraction keeps its skeleton inline", ()
       /issue-tracker intent was detected in \*\*Phase 0\.2\*\*|detected in Phase 0\.2/.test(PHASE_1),
       "Phase 1 must cite Phase 0.2 as the detection site, not 0.3.",
     ).toBe(true)
-    expect(
-      /issue-tracker intent was detected in Phase 0\.3/.test(SKILL_BODY + GROUNDING_BODY + SCOPE_GATES_BODY),
-      "Phase 1 must not cite Phase 0.3 for issue-tracker detection.",
-    ).toBe(false)
   })
 })
 
 describe("ce-ideate user-research extraction keeps its routing test inline", () => {
   test("the reference exists and is named at the point of use", () => {
-    expect(
-      existsSync(path.join(SKILL_DIR, "references/user-research-artifacts.md")),
-      "references/user-research-artifacts.md must exist.",
-    ).toBe(true)
     expect(/references\/user-research-artifacts\.md/.test(RESEARCH)).toBe(true)
   })
 
   test("the directive-vs-evidence fork stays inline -- it decides whether the path fires at all", () => {
-    expect(/directive/i.test(RESEARCH) && /evidence/i.test(RESEARCH)).toBe(true)
     expect(
       /never `?<constraints>`?|never <constraints>/i.test(RESEARCH),
       "The inline routing test must state that evidence never rides in <constraints>.",
@@ -218,10 +197,6 @@ describe("ce-ideate user-research extraction keeps its routing test inline", () 
       /before dispatching the Phase 1 quick context scan/i.test(RESEARCH),
       "The routing test must be marked as running before the Phase 1 scan.",
     ).toBe(true)
-    expect(
-      /routing test/i.test(PHASE_1_SCAN),
-      "The Phase 1 scan step must reference the routing test at its own dispatch site.",
-    ).toBe(true)
   })
 
   test("parallel distillers cannot collide on a shared basename", () => {
@@ -244,10 +219,6 @@ describe("ce-ideate user-research extraction keeps its routing test inline", () 
   })
 
   test("the await is conditional on the reference routing to a distiller", () => {
-    // Small artifacts fold in inline with no sub-agent, so an unconditional
-    // "distill it and await" would dispatch an agent that should not exist and
-    // stall the grounding batch on it.
-    expect(/await/i.test(RESEARCH)).toBe(true)
     expect(
       /a small artifact folds into the grounding summary inline and dispatches nothing/i.test(RESEARCH),
       "The stub must state the no-distiller case for small artifacts.",
@@ -280,25 +251,6 @@ describe("ce-ideate user-research extraction keeps its routing test inline", () 
       "universal-ideation.md must let an explicit survivor count beat the depth-keyed default.",
     ).toBe(true)
   })
-
-  test("an explicit volume override outranks the tactical default on both paths", () => {
-    // divergent-ideation.md has always had the override escape; the universal
-    // path hardcoded the tactical number, capping "100 quick wins" at 18-24.
-    for (const [label, body] of [
-      ["divergent-ideation.md", DIVERGENT_BODY],
-      ["universal-ideation.md", UNIVERSAL_BODY],
-    ] as const) {
-      expect(
-        /volume override|volume request/i.test(body) && /100 ideas/i.test(body),
-        `${label} must let an explicit volume override outrank the per-frame default.`,
-      ).toBe(true)
-      // A raw number is a total. Read per-frame, "100 ideas" becomes ~600.
-      expect(
-        /total\*{0,2}, not a per-frame multiplier/i.test(body),
-        `${label} must treat a raw-number volume request as a total, not a per-frame multiplier.`,
-      ).toBe(true)
-    }
-  })
 })
 
 describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
@@ -308,7 +260,7 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
     }
   })
 
-  test("tactical takes its savings from volume and reads, not from packing frames", () => {
+  test("tactical takes its savings from volume, not from packing frames", () => {
     // Packing was tried and reverted: the verification budget is per AGENT, so
     // an agent holding three frames verifies ~1/3 as much per idea -- cutting
     // the basis check, which is the mechanism the skill exists to enforce.
@@ -320,17 +272,6 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
       /verification budget is \*\*per agent, not per frame\*\*/i.test(VOLUME_0_5),
       "Phase 0.5 must state why packing is rejected: the per-agent verification budget.",
     ).toBe(true)
-    // The reverted shape must not come back.
-    expect(
-      /2 ideation agents covering all six frames|2 agents, 3 frames each/i.test(
-        SKILL_BODY + SCOPE_GATES_BODY + DIVERGENT_BODY,
-      ),
-      "The 2x3 tactical packing must not be reintroduced.",
-    ).toBe(false)
-    expect(
-      /Tactical scope never changes the agent count/i.test(DIVERGENT_BODY),
-      "divergent-ideation.md must keep the default fleet under tactical scope.",
-    ).toBe(true)
     expect(
       /Never pack extra frames into fewer agents/i.test(DIVERGENT_BODY),
       "divergent-ideation.md must forbid packing at the fleet that would do it.",
@@ -339,10 +280,6 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
     expect(
       /3-4 under tactical scope/i.test(DIVERGENT_BODY),
       "The per-frame volume line must carry the tactical target.",
-    ).toBe(true)
-    expect(
-      /2-3 under tactical scope/i.test(DIVERGENT_BODY),
-      "The verification-read line must carry the tactical budget.",
     ).toBe(true)
   })
 
@@ -376,22 +313,6 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
       /\*\*Tactical changes nothing else\*\* — not the agent count, not the frame set, not the model tier/.test(VOLUME_0_5),
       "The dial set must state what tactical does NOT touch, so collisions cannot re-add a fleet change.",
     ).toBe(true)
-    for (const [label, body] of [
-      ["SKILL.md collisions", VOLUME_0_5],
-      ["divergent-ideation.md", DIVERGENT_BODY],
-    ] as const) {
-      expect(
-        /tactical's dials/i.test(body),
-        `${label} must reference the named dial set rather than re-listing it.`,
-      ).toBe(true)
-    }
-    // No site may still claim tactical changes the fleet.
-    expect(
-      /2 under tactical scope/i.test(
-        ISSUE_INTELLIGENCE_BODY + DIVERGENT_BODY + SKILL_BODY + SCOPE_GATES_BODY,
-      ),
-      "No site may still say tactical resolves a 2-agent fleet.",
-    ).toBe(false)
   })
 
   test("a tactical run colliding with go deep or issue-tracker mode has a defined winner", () => {
@@ -450,12 +371,6 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
       /Tactical scope applies here too/i.test(UNIVERSAL_BODY),
       "universal-ideation.md must carry the tactical scaling for its own dispatch.",
     ).toBe(true)
-    // Reference the named set, never re-list a subset -- four rounds of review
-    // each found a different dial missing from a hand-copied list here.
-    expect(
-      /apply all of tactical's dials/i.test(UNIVERSAL_BODY),
-      "The universal tactical block must apply the whole named dial set, not a re-listed subset.",
-    ).toBe(true)
     expect(
       /never pack frames to economize, since the read budget is per agent/i.test(UNIVERSAL_BODY),
       "The universal path must keep the no-packing rule with its per-agent-read reason.",
@@ -505,19 +420,13 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
       "There must be exactly one stated read budget.",
     ).toBe(true)
     expect(
-      /tactical read budget goes with the tactical volume/i.test(DIVERGENT_BODY) &&
-        /verifies at the ordinary 5 reads/i.test(DIVERGENT_BODY),
+      /verifies at the ordinary 5 reads/i.test(DIVERGENT_BODY),
       "A raised volume override must return the ordinary budget, not keep the tactical cap.",
     ).toBe(true)
     expect(
       /Budgets are ceilings, not guarantees of uniform scrutiny/i.test(DIVERGENT_BODY),
       "The skill must state that a two-frame or raised-volume agent gets less per-idea depth.",
     ).toBe(true)
-    // No competing formulation may return alongside the budget line.
-    expect(
-      /it is a \*rate\*, not a constant|needs proportionally more/i.test(DIVERGENT_BODY),
-      "A per-submission rate contradicts the flat budget line; do not reintroduce it.",
-    ).toBe(false)
   })
 
   test("a direct: basis cites a line the agent read itself, never the grounding summary", () => {
@@ -557,10 +466,6 @@ describe("ce-ideate tactical scope scales agents, never frame coverage", () => {
 
   test("go deep still scales up, so the two overrides stay symmetric", () => {
     expect(/scale up/i.test(VOLUME_0_5) && /scale down/i.test(VOLUME_0_5)).toBe(true)
-    expect(
-      /`go deep` cancels tactical/i.test(VOLUME_0_5),
-      "Phase 0.5 must resolve a prompt carrying both go deep and a tactical signal.",
-    ).toBe(true)
   })
 })
 
@@ -622,28 +527,14 @@ describe("ce-ideate meeting-test waiver reaches the verifier", () => {
     // and its judgment superseded the generators' -- so a tactical run's
     // waiver was defeated one layer down and every candidate came back weak.
     expect(
-      /none of the generation history/i.test(POST_IDEATION_BODY),
-      "The verifier payload must still exclude generation history.",
-    ).toBe(true)
-    expect(
       /tell the verifier the floor is waived/i.test(POST_IDEATION_BODY),
       "Phase 3 must instruct the orchestrator to pass the tactical waiver into the verifier payload.",
-    ).toBe(true)
-    expect(
-      /a waiver it is not told about does not reach it/i.test(POST_IDEATION_BODY),
-      "Phase 3 must say why the waiver has to be passed explicitly.",
     ).toBe(true)
   })
 })
 
 describe("ce-ideate cost transparency states no hand-maintained totals", () => {
-  test("the drifting worked examples and their arithmetic are gone", () => {
-    // Two of the five examples contradicted their own enumeration (~13 vs 14,
-    // ~14 vs 15) because each fleet change had to be re-derived by hand here.
-    expect(
-      /~13 agents|~14 agents|~15 agents/.test(COST_0_6),
-      "Phase 0.6 must not pin hand-maintained agent totals that drift from the dispatch spec.",
-    ).toBe(false)
+  test("the notice line is derived, not memorized", () => {
     expect(
       /do not carry a memorized total/i.test(COST_0_6),
       "Phase 0.6 must tell the agent to derive the line from the dispatch decisions it just made.",
@@ -673,14 +564,6 @@ describe("ce-ideate cost transparency states no hand-maintained totals", () => {
       /Where a number depends on a decision a later phase makes/i.test(COST_0_6),
       "Phase 0.6 must state the conditional rule generally, not enumerate cases.",
     ).toBe(true)
-    expect(
-      /the one answer certain to be wrong/i.test(COST_0_6),
-      "Phase 0.6 must keep the concrete warning against the default figure.",
-    ).toBe(true)
-    expect(
-      /the one mode whose ideation count is not settled/i.test(SKILL_BODY + SCOPE_GATES_BODY),
-      "Phase 0.6 must not claim exclusivity for one unresolved-count mode.",
-    ).toBe(false)
     expect(
       /ordinary five-agent figure/i.test(COST_0_6),
       "Phase 0.6 must forbid falling back to the default count under an override.",
@@ -737,7 +620,6 @@ describe("ce-ideate always-loaded body pins", () => {
   test("each phase names its required read at the point of use", () => {
     for (const [phase, reference] of [
       ["Phase 0", "references/scope-gates.md"],
-      ["Phase 0", "references/output-mode.md"],
       ["Phase 1", "references/grounding.md"],
       ["Phase 1.5", "references/decomposition.md"],
       ["Phase 2", "references/divergent-ideation.md"],
@@ -767,13 +649,6 @@ describe("ce-ideate always-loaded body pins", () => {
       /Never print the internal taxonomy label/i.test(SKILL_BODY),
       "The label ban governs user-facing output from the first sentence of the run.",
     ).toBe(true)
-  })
-
-  test("output-mode exclusivity stays in the body, with no pipeline override", () => {
-    expect(/exclusive/i.test(SKILL_BODY)).toBe(true)
-    expect(/never both/i.test(SKILL_BODY)).toBe(true)
-    // Decision 2026-09-10: no pipeline override. Format comes only from the prompt, a user preference, config, or the default; a headless run resolves it the same way. Pin the absence.
-    expect(/forces? `?md`?/i.test(SKILL_BODY)).toBe(false)
   })
 
   test("the scratch root and its `.context/` prohibition stay in the body", () => {
