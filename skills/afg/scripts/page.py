@@ -74,7 +74,7 @@ def build(core, repo, policy, rows, number, sha, shots):
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
             "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
-            else "This changes data or publishes something, so reverting the code does not undo it."}, []
+            else "If this changes data or publishes something, reverting the code does not undo it."}, []
 
 
 def render(p):
