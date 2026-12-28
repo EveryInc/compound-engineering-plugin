@@ -274,9 +274,12 @@ Two docs describing the same problem drift apart. The newer context is fresher, 
 No. Grounding, overlap detection, and cross-referencing assume a single solved problem. Run the skill once per learning, sequentially.
 
 **Will `ce-compound` remember what a subagent tried before the fix?**
-The main agent drafts the learning from its conversation. Full mode can recover details lost to compaction from [session history](#session-history-refresh-and-the-capture-checkpoint), but its default search skips Claude Code's separate subagent transcripts. If the worker reported only the fix, the reason an earlier approach failed may be missing. Lightweight skips the history search entirely.
+Count on it only if the subagent reported it. The main agent drafts the learning from its own conversation, which holds the subagent's final report but not the steps behind it. The [session history](#session-history-refresh-and-the-capture-checkpoint) search may not fill that gap: it skips Claude Code's separate subagent transcripts, and Lightweight skips the search entirely.
 
-Ask the worker to include the failed approach, what ruled it out, and how it verified the fix in its handoff. For example, "Increasing the timeout still produced duplicate charges. Replaying the same request with an idempotency key produced one charge." Run `/ce-compound` while that evidence is fresh, or paste the handoff into the session where you run it.
+[`ce-work`](./ce-work.md) already asks its workers to report whatever did not go as briefed, and dropped approaches normally come back that way. When you brief a subagent yourself, ask it to report the failed approach, what ruled it out, and how it verified the fix. For example, "Increasing the timeout still produced duplicate charges. Replaying the same request with an idempotency key produced one charge."
+
+**What if the conversation was compacted before I ran it?**
+Details that compaction dropped are not recovered. The session history search reads earlier sessions and leaves out the one you are in. Run `/ce-compound` soon after the fix is verified, or paste the missing evidence into the session where you run it.
 
 **Do we need to work through tickets one at a time to share learnings?**
 Independent tickets can run in parallel. If your team tracks `docs/solutions/` in Git, commit the learning with the fix. Once other checkouts pick up that commit, [`ce-plan`](./ce-plan.md) can find it during research. Existing plans won't update automatically.
