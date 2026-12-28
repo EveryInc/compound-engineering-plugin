@@ -273,6 +273,16 @@ Two docs describing the same problem drift apart. The newer context is fresher, 
 **Can I capture several learnings in one run?**
 No. Grounding, overlap detection, and cross-referencing assume a single solved problem. Run the skill once per learning, sequentially.
 
+**Will `ce-compound` remember what a subagent tried before the fix?**
+The main agent drafts the learning from its conversation. Full mode can recover details lost to compaction from [session history](#session-history-refresh-and-the-capture-checkpoint), but its default search skips Claude Code's separate subagent transcripts. If the worker reported only the fix, the reason an earlier approach failed may be missing. Lightweight skips the history search entirely.
+
+Ask the worker to include the failed approach, what ruled it out, and how it verified the fix in its handoff. For example, "Increasing the timeout still produced duplicate charges. Replaying the same request with an idempotency key produced one charge." Run `/ce-compound` while that evidence is fresh, or paste the handoff into the session where you run it.
+
+**Do we need to work through tickets one at a time to share learnings?**
+Independent tickets can run in parallel. If your team tracks `docs/solutions/` in Git, commit the learning with the fix. Once other checkouts pick up that commit, [`ce-plan`](./ce-plan.md) can find it during research. Existing plans won't update automatically.
+
+If another ticket needs the lesson right away, share the handoff or the learning directly with its owner and ask them to check the affected plan step before implementing it.
+
 **Does it work in non-software contexts?**
 Knowledge track generalizes (conventions, decisions, workflow practices), but the skill assumes a code repo, a `docs/solutions/` directory, and YAML-frontmatter conventions. It is primarily a software-team tool.
 
