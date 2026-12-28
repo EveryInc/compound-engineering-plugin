@@ -21,8 +21,8 @@ function write(rel: string, text: string) {
   fs.writeFileSync(path.join(repo, rel), text)
 }
 
-function git(args: string[]) {
-  const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", env: ENV })
+function git(args: string[], cwd = repo) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: ENV })
   if (r.status !== 0) throw new Error(r.stderr)
 }
 
@@ -167,5 +167,44 @@ describe("structure-evidence.py", () => {
     const out = windowsEvidence(scope)
     expect(out.import_edges).toBeGreaterThan(0)
     expect(out).toEqual(evidence(scope))
+  })
+})
+
+const CP1252_LOCALE = [
+  "import pathlib, runpy, subprocess, sys",
+  "run, read = subprocess.run, pathlib.Path.read_text",
+  "subprocess.run = lambda *a, **k: run(*a, **({'encoding': 'cp1252', **k} if k.get('text') else k))",
+  "pathlib.Path.read_text = lambda self, encoding='cp1252', errors=None: read(self, encoding, errors)",
+  "sys.argv = sys.argv[1:]",
+  "runpy.run_path(sys.argv[0], run_name='__main__')",
+].join("\n")
+
+describe("structure-evidence.py with non-ASCII paths", () => {
+  let accented: string
+
+  beforeAll(() => {
+    accented = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ce-évidence-")))
+    fs.mkdirSync(path.join(accented, "src", "café"), { recursive: true })
+    fs.writeFileSync(path.join(accented, "src", "café", "menu.ts"), 'import { PRIX } from "./crème"\n')
+    fs.writeFileSync(path.join(accented, "src", "café", "crème.ts"), "export const PRIX = 1\n")
+    git(["init", "-q", "-b", "main"], accented)
+    git(["add", "-A"], accented)
+    git(["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "seed"], accented)
+  })
+
+  afterAll(() => {
+    fs.rmSync(accented, { recursive: true, force: true })
+  })
+
+  test.each([
+    ["the default locale", [SCRIPT]],
+    ["a cp1252 locale", ["-c", CP1252_LOCALE, SCRIPT]],
+  ])("finds files and imports under %s", (_, args) => {
+    const r = spawnSync("python3", [...args, "src/café"], { cwd: accented, encoding: "utf8", env: ENV })
+    expect(r.stderr).toBe("")
+    expect(r.status).toBe(0)
+    const out = JSON.parse(r.stdout)
+    expect(out.files_in_scope).toBe(2)
+    expect(out.import_edges).toBe(1)
   })
 })
