@@ -499,6 +499,16 @@ describe("the page a person reads", () => {
     expect(w.run(["page", "--pr", "7", "--shot", "before=/etc/passwd"]).json.reasons).toEqual(["shot-invalid"])
   })
 
+  test("a release path warns about possible effects without claiming publication", () => {
+    const w = world(TERMS()).begin()
+    w.pr(7, { "tests/ReleaseNotesTest.rb": "assert true\n" })
+    const page = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(page.html).toContain("release:tests/ReleaseNotesTest.rb")
+    expect(page.why_you).toContain("It touches something only a person may land.")
+    expect(page.undo).toMatch(/^If .*publishes/i)
+    expect(page.undo).not.toContain("git revert")
+  })
+
   test("does not call a data change undoable", () => {
     const w = world(TERMS()).begin()
     w.pr(7, { "db/migrate/1_x.rb": "remove_column :a, :b\n" })
