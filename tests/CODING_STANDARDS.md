@@ -34,7 +34,7 @@ Criteria for `tests/**`, including `tests/skill-eval-cell/`, on top of the root 
 ## Hermetic tests
 
 - Child processes get an environment built from an allowlist, or one with every harness, proxy, and session variable scrubbed (`CODEX_*`, `CLAUDE_*`, `HTTP_PROXY`).
-- Fixture repos set branch name and signing explicitly, and fixtures that walk or snapshot repo trees after commits or local pushes disable Git background auto-maintenance and auto-gc through a fixture gitconfig file reachable by local remotes (not only `GIT_CONFIG_COUNT`, which `git push` strips before spawning `git-receive-pack`, and not `GIT_CONFIG_GLOBAL=/dev/null`, which leaves Git's built-in defaults enabled). Tests that depend on permissions account for running as root.
+- Fixture repos set branch name and signing explicitly. Tests that depend on permissions account for running as root.
 - Tests synchronize on observable state, never a fixed sleep.
 - A test that runs a bundled script that inspects a repository points it at a throwaway repo.
 

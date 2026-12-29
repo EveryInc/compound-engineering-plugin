@@ -6,12 +6,14 @@ module: test-suite
 problem_type: test_failure
 component: testing_framework
 symptoms:
-  - "ENOENT on origin.git/objects/maintenance.lock inside tests/helpers/afg-replay.ts during snapshot traversal right after new World(null)"
-  - "Failure disappears when the CI job is rerun unchanged"
-  - "GIT_TRACE2_EVENT on World commit and push records commit/maintenance and push/receive-pack/maintenance running git maintenance run --auto --quiet --detach"
+  - "ENOENT on origin.git/objects/maintenance.lock inside tests/helpers/afg-replay.ts during snapshot traversal after new World(null)"
+  - "GIT_TRACE2_EVENT on Apple Git 2.54 shows commit and receive-pack spawning detached maintenance under default config"
 root_cause: test_isolation
 resolution_type: test_fix
 severity: medium
+applies_when:
+  - Building throwaway Git test fixtures that walk or snapshot repo trees after commits or local pushes
+  - Debugging flaky ENOENT errors on Git lock files in test fixture remotes
 tags:
   - git
   - git-maintenance
@@ -25,52 +27,26 @@ tags:
 
 ## Problem
 
-AFG tests snapshot fixture directories immediately after setup steps via `replay()` in `tests/helpers/afg-replay.ts`. Even with `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`, Git's built-in defaults keep automatic background maintenance enabled. After a local push into bare `origin.git`, `git-receive-pack` spawns `git maintenance run --auto --quiet --detach`, which detaches before acquiring and unlinking `<root>/origin.git/objects/maintenance.lock`, racing `entries()` (`readdirSync` followed by `lstatSync`) and failing with `ENOENT`.
+`replay()` in `tests/helpers/afg-replay.ts` snapshots `World` fixture trees by walking directories with `readdirSync` followed by `lstatSync`. Immediately after `new World(null)` pushed to its bare local `origin.git` remote, snapshot traversal failed with `ENOENT` on `<root>/origin.git/objects/maintenance.lock`.
 
-## Symptoms
+## Verified Reproduction
 
-- `ENOENT` on `<root>/origin.git/objects/maintenance.lock` at `lstatSync` in `entries()` (`tests/helpers/afg-replay.ts`) while snapshotting `new World(null)` in `tests/skills/afg-policy.test.ts`.
-- Rerunning the job unchanged passes because the race window between `readdirSync` seeing `maintenance.lock` and the detached `git maintenance` process unlinking it is sub-millisecond.
-- Running `World` commit and push with `GIT_TRACE2_EVENT` deterministically shows `git maintenance run --auto --quiet --detach` under both `commit/maintenance` and `push/receive-pack/maintenance`, entering `maintenance/detach` even on a brand-new one-commit repository.
+Measured with `GIT_TRACE2_EVENT` on Apple Git 2.54 during `World` commit and local push:
 
-## What Didn't Work
+- **Default fixture env (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`):** both `commit` and `push` -> `git-receive-pack` spawned detached `git maintenance run --auto --quiet --detach`.
+- **Overrides passed only through `GIT_CONFIG_COUNT`:** `commit` stopped spawning maintenance, but `git-receive-pack` on bare `origin.git` still spawned detached maintenance because `git push` strips `GIT_CONFIG_COUNT` before invoking `git-receive-pack`.
+- **Fixture gitconfig file (`HOME=<root>/home`, `GIT_CONFIG_GLOBAL=<root>/home/.gitconfig`):** neither `commit` nor `git-receive-pack` spawned maintenance.
 
-- **Relying on `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`:** That isolates user and system config, leaving Git's built-in defaults active (`maintenance.auto=true`, `maintenance.autoDetach=true`, `gc.auto=6700`, `gc.autoDetach=true`, `receive.autogc=true`).
-- **Passing overrides only via `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_*` / `GIT_CONFIG_VALUE_*`:** `git push` strips local-repo config env vars (`GIT_CONFIG_COUNT` / `GIT_CONFIG_PARAMETERS`) before spawning `git-receive-pack` on a local bare remote, so `origin.git` still launches `push/receive-pack/maintenance --detach`.
-- **Ignoring `maintenance.lock` or swallowing `ENOENT` in `tests/helpers/afg-replay.ts`:** Weakens every-byte snapshot semantics and can hide real filesystem errors without stopping detached background Git processes from mutating fixture repos during tests.
+## Risk
 
-## Solution
+- Isolating host config with `GIT_CONFIG_GLOBAL=/dev/null` leaves Git's built-in auto-maintenance defaults enabled.
+- Setting overrides only via `GIT_CONFIG_COUNT` leaves local bare remotes (`git-receive-pack`) spawning detached maintenance against the fixture tree.
+- Ignoring `maintenance.lock` or swallowing `ENOENT` in `tests/helpers/afg-replay.ts` would weaken full-tree snapshot integrity and leave detached Git processes mutating fixture repos concurrently with tests.
 
-Point `World`'s isolated fixture environment in `tests/helpers/afg-world.ts` at a real fixture gitconfig file inside `HOME` (`<root>/home/.gitconfig`), written before the first `git init`, that disables auto-maintenance and auto-gc across both working repos and bare remotes:
+## Lesson
 
-```ini
-[maintenance]
-	auto = false
-	autoDetach = false
-[gc]
-	auto = 0
-	autoDetach = false
-[receive]
-	autogc = false
-```
+Fixtures that walk or snapshot Git repositories after commits or local pushes must disable auto-maintenance and auto-gc in a fixture gitconfig file reachable via `GIT_CONFIG_GLOBAL` and `HOME` before the first Git command. In this repo, `tests/helpers/afg-world.ts` writes `<root>/home/.gitconfig` before `git init`, and `tests/skills/afg-policy.test.ts` pins the effective config before the first commit and bare remote push as well as on replayed `World` instances.
 
-`World.fakeEnv()` sets `HOME` to `<root>/home`, `GIT_CONFIG_NOSYSTEM` to `"1"`, and `GIT_CONFIG_GLOBAL` to `<root>/home/.gitconfig`.
+## Related
 
-## Why This Works
-
-- **Reaches `git-receive-pack` and bare clones:** Unlike `GIT_CONFIG_COUNT`, both `HOME` and `GIT_CONFIG_GLOBAL` propagate across local `git push` into `git-receive-pack` on bare `origin.git` and automatically apply to bare clones such as `fork.git` in `tests/helpers/afg-fork.ts`.
-- **Portable across Git versions:**
-  - Git 2.32+: reads `GIT_CONFIG_GLOBAL` directly and ignores user and XDG config.
-  - Git < 2.32: ignores `GIT_CONFIG_GLOBAL` and falls back to `$HOME/.gitconfig` (since `World.fakeEnv()` uses an allowlist with no `XDG_CONFIG_HOME`), still loading the same fixture file.
-  - Git 2.30+: `maintenance.auto = false` and `maintenance.autoDetach = false` stop `git maintenance run --auto` and detaching across `commit`, `fetch`, `merge`, and `receive-pack`.
-  - Older Git (< 2.30) and fallback paths: `gc.auto = 0`, `gc.autoDetach = false`, and `receive.autogc = false` stop `git gc --auto` and `receive-pack` auto-gc; unknown keys are ignored harmlessly by older Git releases.
-- **Preserves `replay()` semantics:** `<root>/home/.gitconfig` contains no absolute paths, is copied verbatim with the snapshot, and `replay()` rewrites `GIT_CONFIG_GLOBAL` and `HOME` in `World.env` to each replayed root.
-
-## Prevention
-
-- Regression tests in `tests/afg-replay.test.ts` trace a real `World` commit and push with `GIT_TRACE2_EVENT` (asserting `commit`, `push`, and `receive-pack` ran with zero `maintenance` or `gc` events) and verify the resolved config across `repo`, bare `origin.git`, replayed `World` instances, and the pre-2.32 `HOME` fallback.
-- Widened the fixture-repo isolation rule in `tests/CODING_STANDARDS.md` ("Hermetic tests") so future throwaway Git fixtures that walk or snapshot repos disable auto-maintenance and auto-gc via a fixture gitconfig file rather than `GIT_CONFIG_GLOBAL=/dev/null` or `GIT_CONFIG_COUNT`.
-
-## Related Issues
-
-- [global-fsmonitor-makes-the-suite-slow-and-flaky.md](global-fsmonitor-makes-the-suite-slow-and-flaky.md) — another Git background daemon hazard in throwaway test repos (`core.fsmonitor=true`), isolated via a real fixture gitconfig file.
+- [global-fsmonitor-makes-the-suite-slow-and-flaky.md](global-fsmonitor-makes-the-suite-slow-and-flaky.md) — another Git background process hazard in throwaway test repos isolated via a fixture gitconfig file.

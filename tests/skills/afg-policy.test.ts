@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
@@ -20,6 +20,67 @@ describe("policy", () => {
     const close = w.run(["close", "--token", "x", "--kind", "issue", "--number", "1", "--as", "fixed", "--evidence", "pr:7", "--comment", "x".repeat(30)])
     expect(close.json.reasons).toEqual(["no-profile"])
     expect(w.writes()).toEqual([])
+  })
+
+  test("World disables background git maintenance before first commit and push, and on replay", () => {
+    const expected = {
+      "maintenance.auto": "false",
+      "maintenance.autodetach": "false",
+      "gc.auto": "0",
+      "gc.autodetach": "false",
+      "receive.autogc": "false",
+    }
+    const readConfig = (run: (cwd: string, ...args: string[]) => string, dir: string) => {
+      const entries: Record<string, { origin: string; value: string }> = {}
+      for (const line of run(dir, "config", "--list", "--show-origin").split("\n")) {
+        const tab = line.indexOf("\t")
+        if (tab < 0) continue
+        const eq = line.indexOf("=", tab + 1)
+        if (eq < 0) continue
+        const key = line.slice(tab + 1, eq)
+        if (key in expected) entries[key] = { origin: line.slice(0, tab), value: line.slice(eq + 1) }
+      }
+      return entries
+    }
+    const expectFixtureConfig = (entries: Record<string, { origin: string; value: string }>, root: string) => {
+      const configPath = path.join(root, "home", ".gitconfig")
+      expect(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v.value]))).toEqual(expected)
+      for (const { origin } of Object.values(entries)) {
+        expect(origin.startsWith("file:")).toBe(true)
+        expect(path.resolve(origin.slice("file:".length))).toBe(configPath)
+      }
+    }
+
+    const seen: { phase: string; repo: ReturnType<typeof readConfig>; origin?: ReturnType<typeof readConfig> }[] = []
+    class ProbedWorld extends World {
+      override git(cwd: string, ...args: string[]) {
+        if (args[0] === "commit") {
+          seen.push({ phase: "commit", repo: readConfig((d, ...a) => super.git(d, ...a), cwd) })
+        } else if (args[0] === "push") {
+          seen.push({
+            phase: "push",
+            repo: readConfig((d, ...a) => super.git(d, ...a), cwd),
+            origin: readConfig((d, ...a) => super.git(d, ...a), path.join(this.root, "origin.git")),
+          })
+        }
+        return super.git(cwd, ...args)
+      }
+    }
+
+    const marker = `# git-maintenance-probe-${randomUUID()}\n`
+    const cold = new ProbedWorld(null, marker)
+    expect(seen.map((s) => s.phase)).toEqual(["commit", "push"])
+    expectFixtureConfig(seen[0]!.repo, cold.root)
+    expectFixtureConfig(seen[1]!.repo, cold.root)
+    expectFixtureConfig(seen[1]!.origin!, cold.root)
+
+    const replayed = new ProbedWorld(null, marker)
+    expect(seen).toHaveLength(2)
+    expect(replayed.root).not.toBe(cold.root)
+    expect(replayed.env.HOME).toBe(path.join(replayed.root, "home"))
+    expect(replayed.env.GIT_CONFIG_GLOBAL).toBe(path.join(replayed.root, "home", ".gitconfig"))
+    expectFixtureConfig(readConfig((d, ...a) => replayed.git(d, ...a), replayed.repo), replayed.root)
+    expectFixtureConfig(readConfig((d, ...a) => replayed.git(d, ...a), path.join(replayed.root, "origin.git")), replayed.root)
   })
 
   test.each([
