@@ -459,12 +459,12 @@ class PopenArgvBranch(unittest.TestCase):
     SYSNATIVE_BASH = r"C:\Windows\Sysnative\bash.exe"
 
     def test_posix_passthrough(self):
-        argv = ["/tmp/cross-model-work.sh", "a", "b"]
+        argv = ["/tmp/cross-model-pov.sh", "a", "b"]
         with mock.patch.object(MOD, "IS_WINDOWS", False):
             self.assertEqual(MOD._popen_argv(argv), argv)
 
     def test_windows_wraps_bare_shell_script(self):
-        argv = [r"C:\skills\ce-work\scripts\cross-model-work.sh", "a", "b"]
+        argv = [r"C:\skills\ce-pov\scripts\cross-model-pov.sh", "a", "b"]
         with windows_platform():
             with mock.patch.object(
                 MOD, "_resolve_windows_posix_shell", return_value=self.GIT_BASH
@@ -488,7 +488,7 @@ class PopenArgvBranch(unittest.TestCase):
                 )
 
     def test_windows_missing_shell_raises(self):
-        argv = [r"C:\skills\ce-work\scripts\cross-model-work.sh"]
+        argv = [r"C:\skills\ce-pov\scripts\cross-model-pov.sh"]
         with windows_platform():
             with mock.patch.object(
                 MOD,

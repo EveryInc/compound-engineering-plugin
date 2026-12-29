@@ -2,7 +2,7 @@
 
 > Execute against the plan's guardrails, figure out the HOW with code in front of you, ship complete features, and hand off to a clean PR.
 
-`ce-work` is the execution skill. Give it a plan, or a bare prompt for smaller work, and it implements against the plan's guardrails, runs tests as it goes, picks an implementation engine and a safe scheduling strategy, runs quality gates, and hands off to a commit + PR flow. Implementation can stay on the current host or route bounded units to another model or harness, but the host always owns verification, canonical commits, and shipping.
+`ce-work` is the execution skill. Give it a plan, or a bare prompt for smaller work, and it implements against the plan's guardrails, runs tests as it goes, picks a safe scheduling strategy, runs quality gates, and hands off to a commit + PR flow. You can ask for another model or harness to write the code. The session you started still checks the result, commits, and ships.
 
 The plan is a decision artifact: authoritative for scope, decisions, units, and tests. `ce-work` figures out the actual implementation itself. This is the HOW phase that `ce-plan` deliberately does not pre-write.
 
@@ -34,13 +34,13 @@ It is the fourth step in the compound-engineering ideation chain:
 | What it produces | Commits and a PR (or just commits on the no-PR path). Knowledge-work plans produce a saved deliverable instead. |
 | Caller-owned mode | For outer orchestrators (for example `lfg`): `mode:return-to-caller <plan path>` implements and locally verifies, then returns a structured envelope and skips the standalone shipping tail (final simplify, review, PR, CI). Mid-implementation "Simplify as You Go" still runs. |
 | What's next | Review the PR; run `/ce-compound` to capture learnings |
-| Distinguishing | Plan-aware idempotency, native or cross-model implementation engines, conservative parallel waves, host-owned verification and commits, operational validation in the PR |
+| Distinguishing | Plan-aware idempotency, conservative parallel waves, host-owned verification and commits, operational validation in the PR |
 
 ---
 
 ## Example invocations
 
-An empty invoke picks the newest eligible implementation-ready code plan in `docs/plans/`, and stops instead of guessing if the newest match is still requirements-only, knowledge-work, or an approach-plan. A requirements-only path is refused until `ce-plan` enriches it. A path argument is the plan to execute. A named engine changes who authors the code, not who verifies or ships.
+An empty invoke picks the newest eligible implementation-ready code plan in `docs/plans/`, and stops instead of guessing if the newest match is still requirements-only, knowledge-work, or an approach-plan. A requirements-only path is refused until `ce-plan` enriches it. A path argument is the plan to execute. Naming a model changes who writes the code, not who verifies or ships.
 
 ```text
 # Execute a specific implementation-ready plan and own the shipping tail
@@ -58,19 +58,13 @@ An empty invoke picks the newest eligible implementation-ready code plan in `doc
 # Execute a knowledge-work plan: read sources, synthesize, skip the code lifecycle
 /ce-work docs/plans/2026-08-12-research-memo-approach.md
 
-# Prefer another harness or model for implementation; the host still verifies and ships
+# Have another harness or model write the code; this session still verifies and ships
 /ce-work use Codex for implementation on docs/plans/2026-07-15-example.md
 /ce-work implement docs/plans/2026-07-15-example.md with Cursor
 /ce-work use Codex to add retry limits to the existing webhook sender
 
-# Require that route (interactive standalone asks before weakening it)
-/ce-work only use Composer for implementation on docs/plans/2026-07-15-example.md
-
 # Outer orchestrator: implement and locally verify, then return a structured envelope
 /ce-work mode:return-to-caller docs/plans/notification-mute.md
-
-# Resume, inspect, or clean up an existing external implementation run
-/ce-work resume run 20260812-1430-ab12
 ```
 
 Start with `ce-plan` when the work is large or the product shape is still open. Bare-prompt mode is for work you can already scope.
@@ -94,7 +88,7 @@ Asking an agent "implement this plan" goes wrong in predictable ways:
 
 - The plan is authoritative for WHAT; the agent figures out HOW with code in front of it
 - An idempotency check before each task: if verification is already satisfied, skip it
-- Scope-appropriate implementation (native inline/subagents by default, or a sanctioned cross-model route) and scheduling (serial or bounded independent waves)
+- Scope-appropriate implementation (inline or through subagents) and scheduling (serial or bounded independent waves)
 - Test discovery and evidence selection before behavior changes, plus integration coverage before any task is marked done
 - Portable self-sizing code review: resolve justified fixes within scope, stop for blockers requiring evidence or a user decision, and record other worthwhile concerns
 - Every PR carries an operational validation plan: what to monitor, what triggers rollback
@@ -107,7 +101,7 @@ Asking an agent "implement this plan" goes wrong in predictable ways:
 
 `ce-work` reads the plan as a decision artifact, not a script. It reads the contents to establish whether implementation can start. A Product Contract without implementation planning goes back to `ce-plan`. Material existing prerequisites must match repository evidence; unresolved blockers stop execution. Planned new files need not exist yet, and old readiness labels do not override the contents. Scope, decisions, U-IDs, files, test scenarios, and verification criteria are authoritative. The plan body stays read-only during execution; progress lives in git commits and the task tracker.
 
-When a plan cites a prototype for the active work, the host and its workers inspect the relevant decisions and selected screens or states when accessible. Both native and external worker packets carry the source citation and its qualifications. The absolute locator can reach the original checkout from another worktree on the same machine; a missing optional prototype does not block execution, and plan requirements govern conflicts.
+When a plan cites a prototype for the active work, the host and its workers inspect the relevant decisions and selected screens or states when accessible. Worker packets carry the source citation and its qualifications. The absolute locator can reach the original checkout from another worktree on the same machine; a missing optional prototype does not block execution, and plan requirements govern conflicts.
 
 Before each task, it checks whether the unit's work already exists and matches the plan's intent. If verification is already satisfied, it marks the task complete and moves on. A unit whose deliverable is out-of-repo state (a console setting, a DNS record) has no git-derived completion signal, so its status is decided from the observed state of the deliverable, never re-applied off a clean tree. This matters most when resuming after context compaction, picking up someone else's branch, or returning to a partly-shipped plan weeks later.
 
@@ -115,9 +109,9 @@ Before each task, it checks whether the unit's work already exists and matches t
 
 When a plan's execution profile splits the work into several PRs, a standalone run builds every group it can and lets only the merges go in order. It skips groups already merged or in an open PR, builds a group on top of the group whose code it uses, and holds a group back only when its `Waits on:` line says it needs an earlier merge or a deployment the user has confirmed. Where the project stacks PRs, the groups open as one stack; otherwise each group publishes on a fresh branch once the group before it merges, after rerunning its checks there. On hosts that can start separate long-lived sessions in their own checkouts (T3, Orca, Codex cloud tasks), each group runs in its own session and the main thread coordinates. Re-running `ce-work` on the same plan continues where the last run stopped. Under `lfg`, which calls `ce-work` in return-to-caller mode, every unit is built on one branch and `lfg` stacks the groups.
 
-### Engine, workspace, and scheduling are separate decisions
+### Workspace and scheduling are separate decisions
 
-Independent units in the same dependency layer run as a parallel wave of fresh, single-use native workers, using whatever isolation the current harness provides. That spends more tokens than working inline, in exchange for finishing sooner. Units that must run in sequence gain no time from a worker, so they run inline in the active checkout unless the context is crowded enough that a fresh window would help. A step that would fill the context with output not needed again, such as a wide search, long logs, or a debugging hunt, goes to a read-only subagent that returns only the answer; small steps, and the code a change needs, stay in the main context. A detached external worker always gets a private linked worktree. The host alone applies, verifies, and commits that result in the canonical checkout.
+Independent units in the same dependency layer run as a parallel wave of fresh, single-use workers, using whatever isolation the current harness provides. That spends more tokens than working inline, in exchange for finishing sooner. Units that must run in sequence gain no time from a worker, so they run inline in the active checkout unless the context is crowded enough that a fresh window would help. A step that would fill the context with output not needed again, such as a wide search, long logs, or a debugging hunt, goes to a read-only subagent that returns only the answer; small steps, and the code a change needs, stay in the main context.
 
 The scheduler may author a bounded wave concurrently only after checking dependencies, actual and expected paths, shared interfaces, generated or config surfaces, migrations, and shared runtime resources. Results then fold in one at a time against the advancing canonical tree. A clean patch is not proof of semantic compatibility; overlap or uncertainty returns the affected work to host resolution, re-dispatch, or serial execution.
 
@@ -143,8 +137,6 @@ Not every invocation has a plan. `ce-work` accepts a bare prompt and triages by 
 
 Invocation origin does not change this. Harnesses do not reliably tell the skill whether the user named it or the model selected it. If the conversation carries one unambiguous active plan (say, the agent just authored it and the user says "proceed"), that plan wins over bare-prompt triage. Otherwise a concrete implementation request is the bare prompt.
 
-When an external route is selected for clear bare-prompt work, `ce-work` does not send the conversation to the worker. It distills the request into a private bounded implementation brief: goal, scope, discovered files and tests, acceptance and verification, constraints, and conservative units. If it cannot fill in the goal, bounded scope, and authoritative verification without guessing, it clarifies or routes to `ce-plan` before anything leaves the host.
-
 ### Session-settled decisions are not yours to improve
 
 A KTD carrying a `session-settled:` label records a decision the user examined and chose for a reason. `ce-work` implements it as specified instead of "improving" it. The restraint is scoped to labeled KTDs. Judgment on everything the plan leaves open is unchanged, and real defects inside a settled approach still surface at full strength. A discovery that a settled decision genuinely cannot work is a blocker return, never a silently-accepted residual.
@@ -155,7 +147,7 @@ A KTD carrying a `session-settled:` label records a decision the user examined a
 
 A plan with four implementation units arrives. `ce-work` reads it, picks up an `Execution note` asking for a failing request-level proof on one unit, and notes a deferred-implementation question. It builds a task list with U-ID prefixes and moves off the default branch onto a feature branch named from the plan, without asking.
 
-Two units share a contract, so they run serially. The other two are independent and can author concurrently. With native execution they use the host's available worker isolation; with a selected external route, each gets a detached sibling worktree. The host inspects every actual change set, folds results into the active checkout one at a time, verifies, and creates separate canonical commits. The idempotency check catches that one unit's verification was already satisfied by a prior session and marks it complete without reimplementation.
+Two units share a contract, so they run serially. The other two are independent and can author concurrently. They use whatever worker isolation the harness provides. The host inspects every actual change set, folds results into the active checkout one at a time, verifies, and creates separate canonical commits. The idempotency check catches that one unit's verification was already satisfied by a prior session and marks it complete without reimplementation.
 
 `ce-code-review` self-sizes the small, low-risk diff. The two suggested findings are addressed afterward. Final validation passes, the operational validation plan is drafted, and `ce-work` invokes `ce-commit-push-pr` with `branding:on` (or the project's own shipping process, when its instructions name one). The plan itself is left untouched. Whether it shipped is derived from git, not recorded in the doc.
 
@@ -237,67 +229,25 @@ When another workflow owns the post-implementation shipping gates (final simplif
 /ce-work mode:return-to-caller <plan path>
 ```
 
-This mode keeps `ce-work` on implementation and local verification. Mid-implementation "Simplify as You Go" still runs during Phase 2. After that, `ce-work` returns a structured envelope with changed files, completed units, verification evidence, the decisions it made where the plan was silent, and blockers, sets `standalone_shipping_skipped: true`, and does not run the standalone shipping tail. When a mid-implementation `ce-simplify-code` pass ran, the envelope also carries `simplified_through: <sha>`, so the caller can simplify only what came after it. The caller remains responsible for every post-implementation gate.
-
-Automatic callers can also pass `implementation_engine:<compact-json>` (one `mode`, `target`, `model`, and `source` binding) and `implementation_run:<safe-id>` (resume that existing run) before the plan path.
+This mode keeps `ce-work` on implementation and local verification. Mid-implementation "Simplify as You Go" still runs during Phase 2. After that, `ce-work` returns a structured envelope with changed files, completed units, verification evidence, the decisions it made where the plan was silent, and blockers, sets `standalone_shipping_skipped: true`, and does not run the standalone shipping tail. When a mid-implementation `ce-simplify-code` pass ran, the envelope also carries `simplified_through: <sha>`, so the caller can simplify only what came after it. The caller remains responsible for every post-implementation gate. When you assigned implementation to a model, `implemented_by` names the one that wrote the code.
 
 ## Choose the Implementation Author
 
-Native execution is the default. You can assign implementation to a target in the current prompt without changing who owns verification, commits, or the shipping tail:
+The session you start writes the code by default. To have another model or harness write it, say so:
 
 ```text
 /ce-work use Codex for implementation on docs/plans/2026-07-15-example.md
 /ce-work implement docs/plans/2026-07-15-example.md with Cursor
-/ce-work use Cursor with Grok for implementation on docs/plans/2026-07-15-example.md
-/ce-work only use Composer for implementation on docs/plans/2026-07-15-example.md
 /ce-work use Codex to add retry limits to the existing webhook sender
 ```
 
-The first three are preferences: `ce-work` attempts the route and, if it is unavailable, continues natively with a prominent requested-versus-actual disclosure. The fourth is a requirement: `ce-work` keeps that external identity fixed while the route is viable and never substitutes another external recipient, but an unavailable route still continues on the current harness and session model after one disclosure. Intent matters, not a particular keyword.
+`ce-work` briefs that model through whatever interface your harness can reach it by, usually its CLI, so the CLI must be installed and signed in. The model runs with whatever access your session gives that CLI; `ce-work` adds no sandbox of its own. Your session checks the changes, sends fixes back, makes the commits, and ships. The final report says who wrote the code.
 
-An explicit current task wins. A still-active session preference remains applicable. An implementation-only caller binding keeps its recorded provenance. Active project or user instructions already in context can supply a default. Per-checkout config is the final preference before native execution. An incidental model mention in feature prose, quoted text, examples, or filenames does nothing.
+If the model cannot run, `ce-work` stops before any code is written and tells you what failed. It does not write the code itself or pick a different model unless you allowed that, for example with "use Codex for implementation, or do it yourself if Codex is unavailable."
 
-The last example is planless. `ce-work` first scopes the request against the repository and tests, then gives Codex only the bounded private brief. The host remains responsible for inspecting the actual change, authoritative verification, canonical commits, and the shipping tail.
+To make this the default for a project, put a line such as "Use Codex for implementation" in the project's agent instructions. Name a model or reasoning effort the same way. A model mentioned in the feature itself, in a quote, or in a filename does not assign anything.
 
-Put an ordered, host-relative preference list in CE config (`config.local.yaml` then `config.yaml`):
-
-```yaml
-work_engine_mode: prefer       # off | prefer | require
-work_engine_preferences:
-  - harness: cursor
-    model: composer
-  - harness: codex
-    model: "gpt-6.1-sol"
-  - harness: claude
-```
-
-The [central configuration reference](./configuration.md#implementation-routing) explains how this checkout-local default interacts with current-task, session, and project instructions.
-
-Each candidate has a `harness` (`codex`, `claude`, `grok`, `cursor`, `opencode`, `antigravity`, or `pi`) and an optional `model`. Omitting `model` means that harness's configured default. A Pi `model` is a `provider/model` id such as `anthropic/claude-opus-5-5`. Antigravity runs only Gemini models: with no `model`, `ce-work` uses `gemini-4-neon` when your account offers it and otherwise `gemini-helium`, checked before anything is sent. Composer is a model family reached through Cursor, so it is written as `harness: cursor` plus `model: composer`. Keep CLI flags and commands out of config.
-
-To choose the reasoning effort the external worker runs at, add a `work_engine_effort` map from harness to one of that harness's own levels:
-
-```yaml
-work_engine_effort:
-  codex: xhigh
-  claude: max
-```
-
-A harness left out keeps its default (Codex, Claude, and Antigravity at high, native Grok at xhigh), OpenCode keeps its own per-model default and on 2.x takes `none` through `max` as the model lists them, and Cursor and Pi routes have no effort setting. Antigravity takes `low`, `medium`, or `high`. A level the harness cannot run makes that entry unavailable, and `ce-work` moves to the next one. Effort is set in config only. The run fixes it at the start and reports it as requested; no harness confirms the effort it served. See the [central configuration reference](./configuration.md#implementation-routing) for levels, timeouts, and layering.
-
-`off`, a commented or missing mode, and an invalid mode preserve the native default. `off` affects only standing config; it does not cancel applicable live intent or a caller binding. Both `prefer` and `require` try ordered candidates, then fall back natively on the current harness and session model with one disclosure. `require` keeps the requested external identity fixed while viable and never substitutes an unrequested external recipient.
-
-A candidate is usable only after its unattended, write-capable, isolated-workspace route has qualified and the necessary CLI or authentication is available.
-
-### What an External Run Does
-
-Before any repository material leaves the host, `ce-work` discloses the instruction or config source, the fixed recipient, what bounded unit material is exposed, and which restrictions are adapter-enforced versus cooperative. The adapter uses the CLI's existing authentication, receives a minimized environment, and cannot switch recipients, widen scope, push, open a PR, or choose fallback.
-
-Every external worker runs through [acpx](https://github.com/openclaw/acpx), which talks to the agent CLI over the Agent Client Protocol. It needs Node 22.13 or newer with `npx`, `jq`, and the route's own CLI. On native Windows, OpenCode and Pi are reported unavailable, because they cannot be launched there yet. Antigravity prefers the `agy` CLI's built-in `agy acp` server using your existing `agy` login, and falls back to the standalone ACP runtime (`agy_acp_server.par` on `PATH` with `localharness_external` beside it) when `agy` is absent; it is not yet supported on native Windows. On long prompts the standalone runtime can hang and return nothing, so install `agy` instead (see the [prerequisite note in `ce-code-review`](./ce-code-review.md#cross-model-adversarial-pass)). Standalone `agy_acp_server.par` has its own Google sign-in, separate from the `agy` CLI's: put `{"auth":{"type":"oauth-personal"}}` in `~/.gemini/antigravity-acp/settings.json`, run `acpx antigravity exec ok` once in a terminal, and finish the browser sign-in (the skip message gives the supported version-range command). Each Antigravity run uses a private settings home, so your own Antigravity or Gemini settings, skills, and API keys are not used. npm selects the newest acpx release from the tested compatibility range that satisfies its `min-release-age`/`before` policy. The range starts at 0.18.0, which fixes unsafe read-approval handling in older releases, and stops at the newest validated release. If none qualifies, the peer is unavailable; npm policy is never relaxed. Downloads are reused from the npm cache. Resolution failures receive one metadata refresh without changing npm policy. If npm still reports a date cutoff, the worker names the `min-release-age`/`before` settings to check. When a prerequisite is missing, the route is reported unavailable and nothing is sent. The worker runs in the unit's workspace with its permission requests approved, so no route confines it to that workspace: each is recorded as cooperative. Codex's shell commands still run in its sandbox, with no network access and no writes outside the workspace and temp directories, but its edit tool can write elsewhere when Codex's own review approves. Claude runs in safe mode, so the checkout's project settings and hooks do not apply to it. Pi asks no permission before using a tool and ignores the checkout's Pi settings and extensions. Served models are recorded from what each adapter reports. Codex, Claude, the native Grok CLI, and native `agy acp` report one; Cursor, OpenCode, standalone Antigravity, and Pi routes stay unverified.
-
-Each external unit starts from a clean recorded SHA in a detached linked worktree under `/tmp/compound-engineering-<effective-uid>/ce-work/<run-id>/` (or `$TMPDIR/compound-engineering-<effective-uid>/ce-work/<run-id>/` when `/tmp` cannot host a writable private root, as in a sandbox that only allowlists `$TMPDIR`). This is same-user concurrency and accidental-mutation containment, **not a security sandbox**. Synchronous native units still use the active checkout; `ce-work` does not create a temporary worktree for every unit. If the selected plan is the only dirty path, `ce-work` discloses and creates a plan-only checkpoint commit first. Any unrelated dirt makes the external route unavailable.
-
-Every CE Work runner start pins a two-hour hard cap independently of the shared runner's shorter default. Workers leave the completed working tree uncommitted. The host snapshots that tree into one complete synthetic transport commit, inspects the actual change set, applies it without committing, runs authoritative tests, and creates one host-owned canonical commit. Failed, timed-out, divergent, or unintegrated runs remain in the private run directory. A unit finished through native fallback has its workspace and transport ref removed once its completion is recorded. Reinvoke with the reported run id to resume exactly once. A live attempt cannot race a native fallback. Explicit reap and ownership-checked cleanup are available for preserved attempts.
+Earlier versions read `work_engine_mode`, `work_engine_preferences`, and `work_engine_effort` from the [config file](./configuration.md). Those settings no longer do anything, and `/ce-setup` offers to remove them.
 
 ---
 
@@ -308,10 +258,8 @@ Every CE Work runner start pins a two-hour hard cap independently of the shared 
 | _(empty)_ | Auto-uses the newest `implementation-ready` code plan (or legacy code plan) in `docs/plans/`. Stops if the newest match is requirements-only, knowledge-work, an approach-plan, or unclassified. |
 | `<plan path>` | Execute that plan. A requirements-only unified plan is refused until `ce-plan` enriches it. |
 | `<bare prompt>` | Triage by complexity (Trivial / Small-Medium / Large) |
-| `use Codex` / `with Cursor` / `only use Composer` | Request or require an external implementation author. The host still verifies, commits, and ships. |
+| `use Codex` / `with Cursor` / `use Composer` | Have that model or harness write the code. This session still verifies, commits, and ships. |
 | `mode:return-to-caller <plan path>` | Outer-orchestrator use: implement and locally verify, then return structured evidence without the standalone shipping tail |
-| `mode:return-to-caller implementation_engine:<compact-json> <plan path>` | Automatic-caller form carrying one implementation-only `mode`, `target`, `model`, and `source` binding |
-| `implementation_run:<safe-id>` or `resume run <id>` | Resume, inspect, or clean up that existing external run. Does not start new work. |
 | Knowledge-work plan (`execution: knowledge-work`) | Produce the planned deliverable; skip branch, test, review, and PR machinery |
 
 Output: commits and (typically) a PR via `ce-commit-push-pr` — or via a project-defined shipping process when the project's instructions name one; user preference > project process > default. The plan is read-only throughout. `ce-work` never mutates it. Whether it shipped is derived from git, not recorded in the doc.
@@ -326,11 +274,8 @@ Because the plan deliberately does not have exact signatures. It has decisions, 
 **What if I don't have a plan?**
 Bare-prompt mode triages by complexity. Trivial goes straight to implementation. Small or medium builds a task list. Large surfaces a recommendation to plan first.
 
-**Does `ce-work` create a detached worktree for every unit?**
-No. Synchronous native implementation stays in the active checkout, and native subagents use the host harness's workspace behavior. Only independently running external units use the controller-owned detached worktrees described above.
-
-**Are those external worktrees a security sandbox?**
-No. They isolate concurrent Git state and contain accidental mutation, but the external CLI runs as the same OS user. `ce-work` limits the packet and authority; stronger OS isolation is outside this feature.
+**Does `ce-work` create a worktree for every unit?**
+No. Inline work stays in the active checkout, and subagents use whatever workspace the harness gives them.
 
 **Why does it check whether work is already done before each task?**
 Resuming after context compaction, picking up someone else's branch, or returning to a partly-shipped plan are all common. Idempotency keeps `ce-work` from silently reimplementing what is already there.

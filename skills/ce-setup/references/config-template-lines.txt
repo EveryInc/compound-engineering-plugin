@@ -348,3 +348,4 @@
 # ce-config-template-version: 12
 # `gemini-helium` for antigravity; a `provider/model` id for opencode and
 # ce-config-template-version: 13
+# ce-config-template-version: 14

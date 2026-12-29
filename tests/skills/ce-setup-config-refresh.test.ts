@@ -105,7 +105,7 @@ describe("config-refresh status", () => {
     ["a block scalar", "plan_model: |\n  fable\n", "block scalars"],
     ["tab indentation", "packs:\n\t- source: a\n", "tabs"],
     ["an alias", "plan_model: *model\n", "anchors and aliases"],
-    ["a multi-line flow collection", "work_engine_effort: {codex: xhigh,\n  claude: max}\n", "flow collections"],
+    ["a multi-line flow collection", "review_subagents: {model: fable,\n  effort: high}\n", "flow collections"],
   ])("%s is refused with its line and the file is untouched", (_label, body, message) => {
     const root = makeRepo({ tracked: body })
     const status = run(root, ["status"]).json.tracked
@@ -117,13 +117,13 @@ describe("config-refresh status", () => {
   })
 
   test("unrecognized keys come with ranked typo candidates", () => {
-    const root = makeRepo({ local: "work_engine_prefs:\n  - harness: codex\ncustom_team_key: 1\n" })
+    const root = makeRepo({ local: "feedback_source:\n  - { type: slack, id: s }\ncustom_team_key: 1\n" })
     const keys = run(root, ["status"]).json.local.keys.unrecognized
     expect(keys).toEqual([
-      { key: "work_engine_prefs", candidates: expect.arrayContaining(["work_engine_preferences"]) },
+      { key: "feedback_source", candidates: expect.arrayContaining(["feedback_sources"]) },
       { key: "custom_team_key", candidates: [] },
     ])
-    expect(keys[0].candidates[0]).toBe("work_engine_preferences")
+    expect(keys[0].candidates[0]).toBe("feedback_sources")
   })
 })
 
@@ -154,16 +154,14 @@ describe("config-refresh rebuild of config.yaml", () => {
   })
 
   test("nested, inline-map, and flow-list blocks land intact in their slots", () => {
-    const prefs = "work_engine_preferences:\n  - harness: cursor\n    # composer first\n    model: composer\n  - harness: codex\n"
-    const effort = "work_engine_effort: {codex: xhigh}\n"
+    const subagents = "review_subagents: {effort: high}\n"
+    const autonomous = "autonomous_checks:\n  - run: bun test\n    # typecheck is separate\n    paths: [src]\n  - run: bun run typecheck\n"
     const sources = 'feedback_sources:\n  - { type: slack, id: s, target: C1, ack_action: eyes, closeout_action: done, sensitive: false, approved: true }\n'
-    const root = makeRepo({ tracked: sources + effort + prefs })
+    const root = makeRepo({ tracked: autonomous + sources + subagents })
     const text = draftText(draft(root, "tracked"))
-    expect(text).toContain(`# work_engine_mode: prefer        # off | prefer | require (default: off)\n${prefs}`)
-    expect(text).toContain(`\n${effort}`)
-    expect(text).toContain(`\n${sources}`)
-    expect(text.indexOf("work_engine_preferences:")).toBeLessThan(text.indexOf("work_engine_effort:"))
-    expect(text.indexOf("work_engine_effort:")).toBeLessThan(text.indexOf("feedback_sources:"))
+    for (const block of [subagents, sources, autonomous]) expect(text).toContain(`\n${block}`)
+    expect(text.indexOf("\nreview_subagents:")).toBeLessThan(text.indexOf("\nfeedback_sources:"))
+    expect(text.indexOf("\nfeedback_sources:")).toBeLessThan(text.indexOf("\nautonomous_checks:"))
   })
 
   test("an indented note under a setting's last item stays with that setting", () => {
@@ -289,7 +287,7 @@ describe("config-refresh verify", () => {
   const original = ["docs_root: specs", TEAM_NOTE, "cross_model_peer: cdex", "plan_use_fable: true", "work_delegate: codex", ""].join("\n")
   const removals = [
     { type: "remove", key: "plan_use_fable", reason: "use plan_model" },
-    { type: "remove", key: "work_delegate", reason: "use work_engine_preferences" },
+    { type: "remove", key: "work_delegate", reason: "say it in the request" },
   ]
 
   function good(): { root: string; text: string } {
@@ -415,12 +413,12 @@ describe("config-refresh verify", () => {
   })
 
   test("a typo rename to a candidate moves the value into the slot unchanged", () => {
-    const root = makeRepo({ tracked: "work_engine_prefs:\n  - harness: codex\n" })
+    const root = makeRepo({ tracked: "feedback_source:\n  - { type: slack, id: s }\n" })
     const result = draft(root, "tracked", [
-      { type: "rename", from: "work_engine_prefs", to: "work_engine_preferences", reason: "typo of work_engine_preferences" },
+      { type: "rename", from: "feedback_source", to: "feedback_sources", reason: "typo of feedback_sources" },
     ])
     expect(result.json.verify).toBe("ok")
-    expect(draftText(result)).toContain("# work_engine_mode: prefer        # off | prefer | require (default: off)\nwork_engine_preferences:\n  - harness: codex\n")
+    expect(draftText(result)).toContain("\nfeedback_sources:\n  - { type: slack, id: s }\n")
   })
 
   test("apply refuses a draft edited after verification and leaves the file untouched", () => {
@@ -524,7 +522,7 @@ describe("config-refresh of config.local.yaml", () => {
     expect(result.json.action).toBe("cut-down")
     expect(result.json.changes_recorded).toEqual([
       expect.objectContaining({ type: "remove", key: "plan_use_fable", reason: expect.stringContaining("plan_model") }),
-      expect.objectContaining({ type: "remove", key: "work_delegate", reason: expect.stringContaining("work_engine_preferences") }),
+      expect.objectContaining({ type: "remove", key: "work_delegate", reason: expect.stringContaining("Say it in the request") }),
     ])
     const text = draftText(result)
     expect(text).toMatch(new RegExp(`^(# [^\\n]*\\n){3}\\n${TEAM_NOTE}\\n${CURRENT_PEER.replace(/[|]/g, "\\|")}\\n$`))
