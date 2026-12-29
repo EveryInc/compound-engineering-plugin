@@ -10,8 +10,7 @@ PRs pass `--changed-since=<base SHA>` to the same test runner. `scripts/test-sco
 
 | Group | Inputs selecting it |
 |---|---|
-| Cross-model routes and integration | Any file under `skills/ce-work/`, `ce-code-review/`, `ce-doc-review/`, or `ce-pov/` |
-| Work workspace | Any file under `skills/ce-work/`, or its test harness |
+| Cross-model routes and integration | Any file under `skills/ce-code-review/`, `ce-doc-review/`, or `ce-pov/` |
 | PR babysitting snapshots | Any file under `skills/ce-babysit-pr/` |
 | Setup health | `skills/ce-setup/`, `skills/ce-polish/`, `docs/guides/`, root `README.md` or `AGENTS.md`, `.compound-engineering/config.example.yaml`, or the config fixtures |
 | Prototype server | Any file under `skills/ce-prototype/` |

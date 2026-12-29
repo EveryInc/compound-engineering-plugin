@@ -1,6 +1,6 @@
 # Work Intake
 
-Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before reading a plan or building the task list. Phase 0 (Input Triage) classifies the input, and `SKILL.md` resolves the engine before the first write; this file supplies what those steps read.
+Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before reading a plan or building the task list. Phase 0 (Input Triage) classifies the input, and `SKILL.md` settles who writes the code before the first write; this file supplies what those steps read.
 
 ## Bare-prompt scan and routing
 
@@ -14,9 +14,9 @@ Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before rea
 
 | Complexity | Signals | Action |
 |-----------|---------|--------|
-| **Trivial** | 1-2 files, no behavioral change (typo, config, rename) | Proceed to Phase 1 step 2 (environment setup) and implement directly under the body's Trivial rule. Apply Test Discovery if the change touches behavior-bearing code |
-| **Small / Medium** | Clear scope, under ~10 files | Build a task list from discovery. Proceed to Phase 1 step 2 |
-| **Large** | Cross-cutting, architectural decisions, 10+ files, touches auth/payments/migrations | Unless `ce-plan` already sized this prompt in this session, inform the user this would benefit from `ce-brainstorm` or `ce-plan` to settle scope and decisions, and honor their choice. When proceeding, build a task list and continue to Phase 1 step 2. When implementation reveals a decision the user would weigh, stop before the write and ask, or return the finding |
+| **Trivial** | 1-2 files, no behavioral change (typo, config, rename) | Continue with Phase 1 and implement under the body's Trivial rule. Apply Test Discovery if the change touches behavior-bearing code |
+| **Small / Medium** | Clear scope, under ~10 files | Build a task list from discovery. Continue with Phase 1 |
+| **Large** | Cross-cutting, architectural decisions, 10+ files, touches auth/payments/migrations | Unless `ce-plan` already sized this prompt in this session, inform the user this would benefit from `ce-brainstorm` or `ce-plan` to settle scope and decisions, and honor their choice. When proceeding, build a task list and continue with Phase 1. When implementation reveals a decision the user would weigh, stop before the write and ask, or return the finding |
 
 ## Read the plan and clarify
 

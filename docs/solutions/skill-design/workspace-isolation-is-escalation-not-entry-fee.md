@@ -33,7 +33,7 @@ Isolation is strictly safer, but its marginal protection over a conditioned cont
 |---|---|
 | Unattributable or unrevertible output | clean committed baseline before the wave |
 | Colliding hidden write surfaces (lockfiles, codegen, snapshots, formatter sweeps, manifests) | exclusive ownership including hidden surfaces -- each excluded from all workers or assigned to exactly one |
-| Shared Git index corruption (a linked worktree's index lives in the common dir; `cross-model-execution.md` states the rule) | no worker Git operations; the orchestrator stages and commits after the batch |
+| Shared Git index corruption (a linked worktree's index lives in the common dir) | no worker Git operations; the orchestrator stages and commits after the batch |
 | Contaminated verification | orchestrator-owned verification on the integrated tree; workers run at most a single focused test touching no shared state |
 | The one residual: silent overwrite of a sibling's file | abort on unowned writes, rolling back only worker-attributable changes (an unaccounted change may be the user's) |
 
@@ -48,11 +48,8 @@ Validation: a cross-model panel (Codex and Grok, independent) both chose the con
 ## When to Apply
 
 - Any skill or orchestration contract that gates concurrency on workspace isolation: ask whether isolation is load-bearing or a proxy, and if a proxy, name the conditions it stands in for. A review arguing a shared wave is unsafe must name which condition is wrong or missing, not reinstate isolation as a case.
-- Do **not** apply to external cross-model workers: they keep their controller-owned detached worktrees.
 - Do **not** read this as relaxing the no-worker-git-ops rule; it holds in every mode.
 
 ## Related
 
 - `skills/ce-work/references/execution-strategy.md` -- the contract and shared-workspace integration flow.
-- `skills/ce-work/references/cross-model-execution.md` -- native worktree-creation prohibition.
-- `tests/skill-eval-cell/packs/ce-work-cross-model.md` -- eval E1.

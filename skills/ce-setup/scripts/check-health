@@ -161,33 +161,22 @@ resolve_docs_root() {
   docs_root_status="configured"
 }
 
-has_flat_config_key() {
-  local config_file="$1"
-  local config_key="$2"
-  awk -v key="$config_key" '
-    $0 ~ "^" key "[[:space:]]*:" { found = 1 }
-    END { exit(found ? 0 : 1) }
-  ' "$config_file"
-}
-
 template_version() {
   sed -n 's/^# ce-config-template-version:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$1" 2>/dev/null | head -n 1
 }
 
 # First non-empty ordinary scalar across local then tracked. Empty/commented
-# local continues to tracked. Sets ordinary_value and ordinary_source.
+# local continues to tracked. Sets ordinary_value.
 resolve_ordinary_scalar() {
   local local_file="$1"
   local tracked_file="$2"
   local config_key="$3"
   local value=""
   ordinary_value=""
-  ordinary_source=""
   if [ -f "$local_file" ]; then
     value=$(read_flat_config_value "$local_file" "$config_key")
     if [ -n "$value" ]; then
       ordinary_value="$value"
-      ordinary_source="config.local.yaml"
       return
     fi
   fi
@@ -195,172 +184,10 @@ resolve_ordinary_scalar() {
     value=$(read_flat_config_value "$tracked_file" "$config_key")
     if [ -n "$value" ]; then
       ordinary_value="$value"
-      ordinary_source="config.yaml"
     fi
   fi
 }
 
-# Present list/map key (including `[]`) wins that layer. Sets
-# structured_file, or empty when neither layer sets the key.
-resolve_structured_layer() {
-  local local_file="$1"
-  local tracked_file="$2"
-  local config_key="$3"
-  structured_file=""
-  if [ -f "$local_file" ] && has_flat_config_key "$local_file" "$config_key"; then
-    structured_file="$local_file"
-    return
-  fi
-  if [ -f "$tracked_file" ] && has_flat_config_key "$tracked_file" "$config_key"; then
-    structured_file="$tracked_file"
-  fi
-}
-
-# Read the narrow YAML sequence used by work_engine_preferences. The local
-# config remains human-authored YAML, but setup health needs only this one
-# deterministic shape rather than a general parser.
-read_work_engine_preferences() {
-  local config_file="$1"
-  awk '
-    function trim(value) {
-      sub(/^[[:space:]]+/, "", value)
-      sub(/[[:space:]]+$/, "", value)
-      return value
-    }
-    function scalar(value) {
-      sub(/[[:space:]]+#.*$/, "", value)
-      value = trim(value)
-      if (value ~ /^".*"$/ || value ~ /^\047.*\047$/) {
-        value = substr(value, 2, length(value) - 2)
-      }
-      return value
-    }
-    function emit_item() {
-      if (!have_item) return
-      if (harness == "" && model != "") {
-        print "ERROR\tmodel \047" model "\047 has no harness in work_engine_preferences"
-      } else if (harness == "") {
-        print "ERROR\tempty item in work_engine_preferences"
-      } else {
-        print "ITEM\t" harness "\t" (model == "" ? "default" : model)
-      }
-      have_item = 0
-      harness = ""
-      model = ""
-    }
-    /^[^[:space:]#-][^:]*[[:space:]]*:/ {
-      if (active) {
-        emit_item()
-        active = 0
-      }
-    }
-    /^work_engine_preferences[[:space:]]*:/ {
-      active = 1
-      next
-    }
-    active {
-      line = $0
-      if (line ~ /^[[:space:]]*($|#)/) next
-      if (line ~ /^[[:space:]]*-[[:space:]]*harness[[:space:]]*:/) {
-        emit_item()
-        sub(/^[[:space:]]*-[[:space:]]*harness[[:space:]]*:[[:space:]]*/, "", line)
-        harness = scalar(line)
-        have_item = 1
-        next
-      }
-      if (line ~ /^[[:space:]]*-[[:space:]]*model[[:space:]]*:/) {
-        emit_item()
-        sub(/^[[:space:]]*-[[:space:]]*model[[:space:]]*:[[:space:]]*/, "", line)
-        model = scalar(line)
-        have_item = 1
-        next
-      }
-      if (line ~ /^[[:space:]]+model[[:space:]]*:/) {
-        sub(/^[[:space:]]+model[[:space:]]*:[[:space:]]*/, "", line)
-        model = scalar(line)
-        if (!have_item) have_item = 1
-        next
-      }
-      if (line ~ /^[[:space:]]+harness[[:space:]]*:/) {
-        sub(/^[[:space:]]+harness[[:space:]]*:[[:space:]]*/, "", line)
-        harness = scalar(line)
-        if (!have_item) have_item = 1
-        next
-      }
-      print "ERROR\tunsupported work_engine_preferences entry: " trim(line)
-    }
-    END {
-      if (active) emit_item()
-    }
-  ' "$config_file"
-}
-
-# Emits KEY<TAB>harness<TAB>effort per map entry, or ERROR when the value is not
-# a map. An entry is exactly `harness: token`, optionally quoted, because an
-# effort must be a plain token; this is the data contract, not a YAML parser.
-# Only Antigravity's levels are checked here: its three thinking levels are
-# fixed, while other harnesses' levels belong to the ce-work adapter.
-read_work_engine_effort_keys() {
-  local config_file="$1"
-  awk '
-    function emit_entry(entry) {
-      sub(/[[:space:]]+#.*$/, "", entry)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", entry)
-      # A key or value is a bare token or one wrapped in a matching quote pair.
-      token = "[A-Za-z0-9][A-Za-z0-9_-]*"
-      quoted = "(" token "|\"" token "\"|\047" token "\047)"
-      if (entry !~ ("^" quoted "[[:space:]]*:[[:space:]]*" quoted "$")) not_a_map()
-      gsub(/["\047]/, "", entry)
-      key = entry
-      sub(/[[:space:]]*:.*$/, "", key)
-      sub(/^[^:]*:[[:space:]]*/, "", entry)
-      print "KEY\t" key "\t" entry
-      entries++
-    }
-    function not_a_map() {
-      print "ERROR"
-      reported = 1
-      exit
-    }
-    # A block that ends with no entries is a null value, not the explicit empty map {}.
-    function close_block() {
-      if (active && !entries) not_a_map()
-      active = 0
-    }
-    /^[^[:space:]#-][^:]*[[:space:]]*:/ { close_block() }
-    /^work_engine_effort[[:space:]]*:/ {
-      active = 1
-      entries = 0
-      line = $0
-      sub(/^work_engine_effort[[:space:]]*:/, "", line)
-      sub(/[[:space:]]+#.*$/, "", line)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-      if (line == "") next
-      if (line !~ /^\{.*\}$/) not_a_map()
-      line = substr(line, 2, length(line) - 2)
-      count = split(line, pairs, ",")
-      for (i = 1; i <= count; i++) {
-        if (pairs[i] ~ /^[[:space:]]*$/) {
-          if (i < count) not_a_map()
-          continue
-        }
-        emit_entry(pairs[i])
-      }
-      active = 0
-      next
-    }
-    active {
-      line = $0
-      if (line ~ /^[[:space:]]*($|#)/) next
-      if (line !~ /^[[:space:]]/) not_a_map()
-      emit_entry(line)
-    }
-    END { if (!reported) close_block() }
-  ' "$config_file"
-}
-
-# Same prerequisite the peer workers check before launching acpx. Sets
-# node_version and, when unmet, node_problem.
 check_node_prerequisite() {
   local major minor
   node_version=""; node_problem=""
@@ -467,10 +294,6 @@ scratch_gitignore="skip"
 local_cfg="skip"
 example_cfg="skip"
 retired_keys=()
-work_engine_cfg="skip"
-work_engine_detail=""
-work_engine_preferences_note=""
-work_engine_preferences_note_level="detail"
 docs_root_status="skip"
 docs_root_value=""
 docs_root_source=""
@@ -511,121 +334,6 @@ if [ "$in_repo" = "yes" ]; then
 
   resolve_ordinary_scalar "$local_config_path" "$tracked_config_path" "cross_model_peer"
   [ "$ordinary_value" = "antigravity" ] && antigravity_configured="yes"
-
-  resolve_ordinary_scalar "$local_config_path" "$tracked_config_path" "work_engine_mode"
-  work_engine_mode="$ordinary_value"
-  case "$work_engine_mode" in
-    ""|off|prefer|require) ;;
-    *)
-      if [ "$ordinary_source" = "config.local.yaml" ]; then
-        if [ -f "$tracked_config_path" ]; then
-          work_engine_mode=$(read_flat_config_value "$tracked_config_path" "work_engine_mode")
-        else
-          work_engine_mode=""
-        fi
-      fi
-      ;;
-  esac
-
-  resolve_structured_layer "$local_config_path" "$tracked_config_path" "work_engine_preferences"
-  work_engine_preferences_count=0
-  work_engine_preferences_detail=""
-  work_engine_preferences_error=""
-  if [ -n "$structured_file" ]; then
-    while IFS=$'\t' read -r preference_kind preference_harness preference_model; do
-      case "$preference_kind" in
-        ITEM)
-          work_engine_preferences_count=$((work_engine_preferences_count + 1))
-          case "$preference_harness" in
-            codex|claude|grok|cursor|opencode|pi) ;;
-            antigravity) antigravity_configured="yes" ;;
-            *)
-              [ -z "$work_engine_preferences_error" ] && work_engine_preferences_error="invalid harness '$preference_harness' in work_engine_preferences"
-              ;;
-          esac
-          if [ "$preference_model" != "default" ]; then
-            case "$preference_model" in
-              [A-Za-z0-9]*)
-                case "$preference_model" in
-                  *[!A-Za-z0-9._:/-]*)
-                    [ -z "$work_engine_preferences_error" ] && work_engine_preferences_error="invalid model '$preference_model' in work_engine_preferences"
-                    ;;
-                esac
-                ;;
-              *)
-                [ -z "$work_engine_preferences_error" ] && work_engine_preferences_error="invalid model '$preference_model' in work_engine_preferences"
-                ;;
-            esac
-          fi
-          preference_display="${preference_harness}@${preference_model}"
-          if [ -n "$work_engine_preferences_detail" ]; then
-            work_engine_preferences_detail="${work_engine_preferences_detail}, ${preference_display}"
-          else
-            work_engine_preferences_detail="$preference_display"
-          fi
-          ;;
-        ERROR)
-          [ -z "$work_engine_preferences_error" ] && work_engine_preferences_error="$preference_harness"
-          ;;
-      esac
-    done < <(read_work_engine_preferences "$structured_file")
-  fi
-
-  work_engine_effort_notes=()
-  resolve_structured_layer "$local_config_path" "$tracked_config_path" "work_engine_effort"
-  if [ -n "$structured_file" ]; then
-    while IFS=$'\t' read -r effort_kind effort_harness effort_value; do
-      case "$effort_kind:$effort_harness" in
-        ERROR:*) effort_problem="is not a map of harness to effort; ce-work ignores the value and keeps each harness default" ;;
-        KEY:cursor) effort_problem="names 'cursor', which takes no effort; ce-work treats Cursor entries as unavailable while it is set" ;;
-        KEY:pi) effort_problem="names 'pi', which takes no effort; ce-work treats Pi entries as unavailable while it is set" ;;
-        KEY:codex|KEY:claude|KEY:grok|KEY:opencode) continue ;;
-        KEY:antigravity)
-          case "$effort_value" in low|medium|high) continue ;; esac
-          effort_problem="sets antigravity to '${effort_value}'; Antigravity takes low, medium, or high, so ce-work treats Antigravity entries as unavailable while it is set" ;;
-        KEY:*) effort_problem="names unknown harness '${effort_harness}'; ce-work ignores that entry" ;;
-        *) continue ;;
-      esac
-      work_engine_effort_notes+=("work_engine_effort in $(basename "$structured_file") ${effort_problem}")
-    done < <(read_work_engine_effort_keys "$structured_file")
-  fi
-
-  case "$work_engine_mode" in
-    ""|off)
-      work_engine_cfg="native"
-      if [ -n "$work_engine_mode" ]; then
-        work_engine_detail="standing preference is off"
-      else
-        work_engine_detail="setting is commented or missing"
-      fi
-      if [ -n "$work_engine_preferences_error" ]; then
-        work_engine_preferences_note="invalid dormant work_engine_preferences: ${work_engine_preferences_error}"
-        work_engine_preferences_note_level="warn"
-        project_issues=$((project_issues + 1))
-      elif [ "$work_engine_preferences_count" -gt 0 ]; then
-        work_engine_preferences_note="ordered preferences ignored while standing mode is off"
-      fi
-      ;;
-    prefer|require)
-      if [ -n "$work_engine_preferences_error" ]; then
-        work_engine_cfg="unavailable"
-        work_engine_detail="$work_engine_preferences_error"
-        project_issues=$((project_issues + 1))
-      elif [ "$work_engine_preferences_count" -eq 0 ]; then
-        work_engine_cfg="unavailable"
-        work_engine_detail="$work_engine_mode requires work_engine_preferences"
-        project_issues=$((project_issues + 1))
-      else
-        work_engine_cfg="$work_engine_mode"
-        work_engine_detail="$work_engine_preferences_detail"
-      fi
-      ;;
-    *)
-      work_engine_cfg="invalid"
-      work_engine_detail="invalid mode '$work_engine_mode' ignored; native is the default"
-      project_issues=$((project_issues + 1))
-      ;;
-  esac
 
   script_dir="$(cd "$(dirname "$0")" && pwd)"
   template="$script_dir/../references/config-template.yaml"
@@ -817,27 +525,6 @@ if [ "$in_repo" = "yes" ]; then
   if [ -n "$docs_root_local_ignored" ]; then
     skip "Local docs_root '${docs_root_local_ignored}' is ignored; set docs_root only in config.yaml"
   fi
-
-  if [ "$work_engine_cfg" = "native" ]; then
-    ok "CE Work implementation engine: native (${work_engine_detail})"
-    if [ -n "$work_engine_preferences_note" ]; then
-      if [ "$work_engine_preferences_note_level" = "warn" ]; then
-        warn "$work_engine_preferences_note"
-      else
-        detail "$work_engine_preferences_note"
-      fi
-    fi
-  elif [ "$work_engine_cfg" = "prefer" ] || [ "$work_engine_cfg" = "require" ]; then
-    ok "CE Work implementation engine: ${work_engine_cfg} -> ${work_engine_detail}"
-  elif [ "$work_engine_cfg" = "unavailable" ]; then
-    warn "CE Work implementation engine unavailable: ${work_engine_detail}"
-  elif [ "$work_engine_cfg" = "invalid" ]; then
-    warn "CE Work implementation engine: ${work_engine_detail}"
-  fi
-  for effort_note in ${work_engine_effort_notes[@]+"${work_engine_effort_notes[@]}"}; do
-    warn "$effort_note"
-    project_issues=$((project_issues + 1))
-  done
 
   if [ "$example_cfg" = "ok" ]; then
     ok "Example config is current"

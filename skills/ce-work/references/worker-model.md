@@ -1,6 +1,6 @@
-# Choosing the model for a native worker
+# Choosing the model for a worker
 
-Read this before dispatching the first native implementation worker. It decides the model each worker runs on. The orchestrator keeps the session model, and so does every unit that runs inline. A cross-model unit takes its model from its route, not from this file.
+Read this before dispatching the first implementation worker. It decides the model each worker runs on. The orchestrator keeps the session model, and so does every unit that runs inline.
 
 **Pick the tier per unit, from the unit itself.** Decide it while you plan the wave and record it with the unit in the task list, so each dispatch passes the tier you chose for that unit.
 

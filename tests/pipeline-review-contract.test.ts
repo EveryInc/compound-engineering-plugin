@@ -228,14 +228,9 @@ describe("verification_evidence seam parity (ce-work <-> lfg)", () => {
   test("lfg retries ce-work exactly once for evidence, then blocks rather than ships", async () => {
     const gate = await readRepoFile("skills/lfg/references/work-return.md")
 
-    // One-shot recovery on the same plan and engine binding, with the returned durable run id.
     expect(gate).toContain("invoke `ce-work` one more time in recovery mode")
-    expect(gate).toContain("same `implementation_engine:<compact-json>` carrier")
-    expect(gate).toContain("implementation_run:<safe-id>")
-    expect(gate).toContain("Do not prompt the user and do not alter the plan path or engine carrier")
-    expect(gate).toContain("When `actual_route` is `native` and `run_id` is `null`")
-    expect(gate).toContain("repeat the original ce-work invocation once without an `implementation_run:` carrier")
-    expect(gate).toContain("A non-native return without a safe run id remains blocked")
+    expect(gate).toContain("Repeat the original invocation unchanged")
+    expect(gate).toContain("Do not prompt the user and do not alter the plan path")
     // Second still-missing return stops blocked instead of continuing to ship.
     expect(gate).toContain("stop as blocked and report the missing fields")
     expect(gate).toContain("instead of continuing to simplify/review/ship")
@@ -277,15 +272,19 @@ describe("missing-owner blocked seam parity (ce-plan/ce-work -> lfg)", () => {
     expect(planBrief).toContain("the path `ce-plan` reported writing this run")
   })
 
-  test("lfg decides a require-route fallback from the return, consistent with ce-work's producer contract", async () => {
-    // 2026-08-21 eval: ce-work (cross-model-execution.md) discloses and continues natively under `require`; the consumer
-    // used to say ce-work "must not fall back", which no return could satisfy. The stop is now keyed on the return fields.
-    const [workReturn, crossModel] = await Promise.all([
+  test("an assigned model that could not run blocks lfg, and an allowed fallback is disclosed", async () => {
+    const [workReturn, returned] = await Promise.all([
       readRepoFile("skills/lfg/references/work-return.md"),
-      readRepoFile("skills/ce-work/references/cross-model-execution.md"),
+      readRepoFile("skills/ce-work/references/return-to-caller.md"),
     ])
-    expect(crossModel).toContain("continue on the current harness and session model")
-    expect(workReturn).toContain("`implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked")
+    const assigned = sliceSection(
+      workReturn,
+      "## When the user assigned implementation to a model",
+      "## What `status: complete` must carry",
+    )
+    expect(assigned).toContain("`ce-work` returns `status: blocked` when the assigned model could not run")
+    expect(assigned).toContain("do not invoke `ce-work` again to write the code another way")
+    for (const text of [assigned, returned]) expect(text).toContain("`implemented_by`")
   })
 
   test("the reduced ce-work blocker matches the authoritative field inventory", async () => {
@@ -301,9 +300,9 @@ describe("missing-owner blocked seam parity (ce-plan/ce-work -> lfg)", () => {
     const lfgSection = sliceSection(
       workReturn,
       "## Missing-owner blocked return",
-      "## What each route outcome means",
+      "## When the user assigned implementation to a model",
     )
-    const required = ["status: blocked", "plan_path", "run_id", "changed_state", "blockers", "recovery_path"]
+    const required = ["status: blocked", "plan_path", "changed_state", "blockers"]
     for (const field of required) {
       expect(ceWorkSection).toContain(field)
       expect(lfgSection).toContain(field)
@@ -313,7 +312,7 @@ describe("missing-owner blocked seam parity (ce-plan/ce-work -> lfg)", () => {
   })
 })
 
-describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
+describe("complete-return field parity (ce-work <-> lfg)", () => {
   const COMPLETE_RETURN_FIELDS = [
     "status",
     "plan_path",
@@ -322,19 +321,9 @@ describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
     "u_ids_completed",
     "verification_results",
     "verification_evidence",
-    "implementation_engine_binding",
-    "requested_route",
-    "actual_route",
-    "requested_model",
-    "actual_model",
-    "fallback_reason",
-    "run_id",
     "source_kind",
-    "source_digest",
-    "unit_receipts",
-    "plan_checkpoint",
+    "implemented_by",
     "blockers",
-    "recovery_path",
     "settled_decision_conflicts",
     "behavior_change",
     "standalone_shipping_skipped",
@@ -395,13 +384,10 @@ describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
     expect(gate).toContain("stops the pipeline")
   })
 
-  test("lfg keeps the binding out of plan and review inputs", async () => {
-    // Carrier grammar and sanitization live in the reference lfg's routing section
-    // names as a required read before step 1.
-    const carrier = await readRepoFile("skills/lfg/references/stage-routing.md")
-    expect(carrier).toContain("Remove every routing directive")
-    expect(carrier).toContain("Never pass")
-    expect(carrier).toContain("`ce-code-review`")
+  test("lfg keeps model assignments out of plan and review inputs", async () => {
+    const routing = await readRepoFile("skills/lfg/references/stage-routing.md")
+    expect(routing).toContain("Remove every assignment from the feature request that enters planning")
+    expect(routing).toContain("no planning or review input carries it")
   })
 })
 

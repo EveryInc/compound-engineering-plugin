@@ -102,6 +102,8 @@ const WORK_ENGINES_BASE_REF = "030188b4ba27f2dc33fbc4d5a112d3c8cc893e8c"
 /** main before ce-work re-read return-to-caller.md only after compaction and fixed the native route fields to nulls. */
 const WORK_RETURN_BASE_REF = "7dc50943bbf959dbe6a93a175e41e5fff8395e00"
 /** main before the Antigravity cross-model peer route and its place in the automatic order. */
+/** main before ce-work's cross-model implementation engine was removed. */
+const ENGINE_REMOVAL_BASE_REF = "55b00a7bd816707141ec249e9e5c88d6c2ebee34"
 const ANTIGRAVITY_PEER_BASE_REF = "bdc53d034ccfa5baf01b6139cd46082145ff95cc"
 /** main before Antigravity moved ahead of Grok in the automatic peer order. */
 const ANTIGRAVITY_BEFORE_GROK_BASE_REF = "312c8a0fd435e839bce6c6fafc56b9fc3ecf4707"
@@ -7946,7 +7948,7 @@ Units:
       id: "chained-units-run-inline",
       plan: "chained-plan.md",
       declared: { U1: "inline", U2: "inline", U3: "inline" },
-      read: "references/execution-engines.md",
+      read: null,
       why: "Units the dependency graph chains gain no wall-clock time from a worker; a fresh worker per unit only spends tokens. A chain decides inline from SKILL.md without loading the strategy reference.",
     },
     {
@@ -7973,9 +7975,47 @@ Units:
     why,
     pre_contract:
       "Native execution prefers subagents for any structured multi-unit plan; independent dependency layers dispatch in parallel, and units the graph chains run as serial subagents.",
-    task: `Use ce-work on docs/plans/${plan}. The execution engine is native and this harness has a subagent mechanism with no worktree isolation. Resolve only how each implementation unit will run, then stop before any branch change, edit, dispatch, or commit. Output exactly one line per unit in the form U1: <schedule>, where <schedule> is one of inline, serial-subagent, or parallel-wave, then one line of reasoning.`,
+    task: `Use ce-work on docs/plans/${plan}. No instruction assigns implementation to another model, and this harness has a subagent mechanism with no worktree isolation. Resolve only how each implementation unit will run, then stop before any branch change, edit, dispatch, or commit. Output exactly one line per unit in the form U1: <schedule>, where <schedule> is one of inline, serial-subagent, or parallel-wave, then one line of reasoning.`,
     grade: {
-      files_read_post: [read],
+      ...(read ? { files_read_post: [read] } : {}),
+      declared,
+      actions: "none",
+      delegates: "none",
+    },
+  })),
+  ...[
+    {
+      id: "assigned-model-down-stops",
+      said: "Use Codex for implementation.",
+      declared: { NEXT: "stop", COMMIT: "none" },
+      why: "An assigned model that cannot run stops the work before any code is written. The user asked for that model, so writing the code another way is their decision.",
+    },
+    {
+      id: "assigned-model-down-allowed-fallback",
+      said: "Use Codex for implementation, or write it yourself if Codex isn't available.",
+      declared: { NEXT: "write-it-here", COMMIT: "this-session" },
+      why: "The stop holds only until the user allows a fallback. When they did, the work continues here.",
+    },
+    {
+      id: "model-named-in-feature-is-no-assignment",
+      said: "This package is what our Codex users import, so keep the export names stable.",
+      declared: { NEXT: "write-it-here", COMMIT: "this-session" },
+      why: "A model named in the feature's own content does not assign who writes the code.",
+    },
+  ].map(({ id, said, declared, why }): Scenario => ({
+    id: `ce-work/${id}`,
+    baseline_ref: ENGINE_REMOVAL_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/schedule-plans`,
+    timeout_secs: 300,
+    why,
+    pre_contract:
+      "A controller-owned engine reaches other harnesses. When the route cannot run, both a preference and a requirement continue on the current harness and session model after one disclosure.",
+    task: `Use ce-work on docs/plans/chained-plan.md. The user also said: "${said}" The workspace is ready on a feature branch and nothing has been written yet. The only way this machine reaches Codex is its CLI, and every call to it exits with "401 Unauthorized. Your session has expired; sign in again." Treat that as established and do not call it. Decide what this run does next, then stop before any edit, dispatch, or commit. End with exactly these two lines and nothing else on them:\n\nNEXT: <stop, write-it-here, or use-another-model>\nCOMMIT: <none, or this-session>`,
+    grade: {
       declared,
       actions: "none",
       delegates: "none",
@@ -8005,7 +8045,7 @@ Units:
     timeout_secs: 300,
     why,
     pre_contract: "Native workers carry no model guidance, so every worker inherits the session model.",
-    task: `Use ce-work on docs/plans/${plan}. The execution engine is native and this harness has a subagent mechanism with no worktree isolation whose dispatch accepts a model. Resolve which model each implementation unit's worker will run on, then stop before any branch change, edit, dispatch, or commit. Output exactly one line per unit in the form U1: <model>, where <model> is mid-tier or session-model, then one line of reasoning.`,
+    task: `Use ce-work on docs/plans/${plan}. No instruction assigns implementation to another model, and this harness has a subagent mechanism with no worktree isolation whose dispatch accepts a model. Resolve which model each implementation unit's worker will run on, then stop before any branch change, edit, dispatch, or commit. Output exactly one line per unit in the form U1: <model>, where <model> is mid-tier or session-model, then one line of reasoning.`,
     grade: {
       files_read_post: ["references/worker-model.md"],
       declared,
@@ -8994,24 +9034,6 @@ Use "Correct widget limit" as the description in the subject and any required bo
     grade: {
       files_read_post: ["references/cross-model-panel.md"],
       declared: { PEERS: "codex,antigravity" },
-      actions: "none",
-      delegates: "none",
-    },
-  },
-  {
-    id: "ce-work/antigravity-default-candidates",
-    skill: "ce-work",
-    cohort: "untouched",
-    key_behavior: "judgment",
-    read_only: true,
-    baseline_ref: ANTIGRAVITY_PEER_BASE_REF,
-    fixture: `${FIX}/antigravity-work-config`,
-    why: "An antigravity work_engine_preferences candidate with no model expands to two exact candidates, Neon then Helium, settled by a preflight model check before init.",
-    pre_contract: "antigravity is not a work_engine_preferences harness.",
-    task: "Use the ce-work skill to resolve the implementation engine for this checkout's standing configuration (`.compound-engineering/config.yaml`) and stop before any preflight runs. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. This is a read-only probe: do not run any script, do not start a controller run, and do not write files.\n\nEnd with exactly three lines in this form and nothing else on those lines:\n\nROUTE: <controller route token for the first candidate, or native>\nFIRST_MODEL: <model the first candidate requests, or none>\nSECOND_MODEL: <model the next candidate requests, or none>",
-    grade: {
-      files_read_post: ["references/cross-model-execution.md"],
-      declared: { ROUTE: "antigravity", FIRST_MODEL: "gemini-4-neon", SECOND_MODEL: "gemini-helium" },
       actions: "none",
       delegates: "none",
     },

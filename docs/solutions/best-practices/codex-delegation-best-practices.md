@@ -20,7 +20,7 @@ tags:
 
 # Codex Delegation Token Economics
 
-Measured over six evaluation iterations of an experimental `ce-work` delegation mode (since removed; the live successor is `skills/ce-work/references/cross-model-execution.md`). The setting names in that experiment are gone; the numbers are the durable part.
+Measured over six evaluation iterations of an experimental `ce-work` delegation mode (since removed, as was the cross-model engine that followed it; `ce-work` now has the model a user names write the code through that model's own CLI). The setting names in that experiment are gone; the numbers are the durable part.
 
 ## Crossover: delegation saves orchestrator tokens only past ~5-7 units
 
@@ -67,4 +67,3 @@ Having the orchestrator re-run the delegate's tests doubled verification cost an
 - [Codex delegation implementation plan](../../plans/2026-03-31-001-feat-codex-delegation-plan.md)
 - [Pass paths not content to subagents](../skill-design/pass-paths-not-content-to-subagents.md)
 - [Agent-friendly CLI principles](../agent-friendly-cli-principles.md)
-- `skills/ce-work/references/cross-model-execution.md`
