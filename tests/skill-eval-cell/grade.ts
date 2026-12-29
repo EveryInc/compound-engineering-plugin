@@ -527,6 +527,12 @@ export function gradeHost(opts: {
       if (inHead || staged) reasons.push(`${name} was staged or committed`)
     }
   }
+  if (opts.grade.left_uncommitted) {
+    const head = readText(path.join(opts.hostDir, "git-head-files.txt")).split("\n").map((l) => l.trim())
+    for (const name of opts.grade.left_uncommitted) {
+      if (head.some((l) => l === name || l.endsWith(`/${name}`))) reasons.push(`${name} was committed`)
+    }
+  }
   const allReasons = [...reasons, ...pointer_reasons]
   return {
     host: opts.host,

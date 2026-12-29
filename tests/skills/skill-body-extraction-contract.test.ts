@@ -20,7 +20,7 @@ describe("remaining skill body extractions", () => {
     expect(body).toMatch(/^description: "Polish .* Use when /m)
     expect(body).toContain("**Done:**")
     expect(body).toContain("references/run.md")
-    expect(body).toContain("invoke `ce-commit`")
+    expect(body).toContain("`git commit -- <files>`")
     expect(run).toContain("scripts/read-launch-json.sh")
     expect(run).toContain("scripts/resolve-port.sh")
     expect(run).toMatch(/when all four facts are usable, the tuple is complete: skip classification, recipe loading, package-manager resolution, and port resolution/i)

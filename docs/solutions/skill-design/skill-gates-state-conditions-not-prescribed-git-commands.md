@@ -35,7 +35,7 @@ related_pr: https://github.com/EveryInc/compound-engineering-plugin/pull/1385
 
 ## Context
 
-`ce-debug` Phase 4 has to decide one thing at the end of a fix: does this verified change go out as a PR, or does it stay as a local commit? The skill does not do the git work itself — it invokes `ce-commit-push-pr` or `ce-commit` and lets that skill handle branch, remote, and PR mechanics (`skills/ce-debug/SKILL.md`, Phase 4 routing).
+`ce-debug` Phase 4 has to decide one thing at the end of a fix: does this verified change go out as a PR, or does it stay as a local commit? The skill does not do the git work itself — to ship, it invokes `ce-commit-push-pr` and lets that skill handle branch, remote, and PR mechanics (`skills/ce-debug/SKILL.md`, Phase 4 routing).
 
 The gate was originally written as skill prose that prescribed the git commands the agent should run to decide. Over nine rounds of automated review on PR #1385 (merged), it went through six revisions, and every one of them was wrong for some ordinary git configuration:
 

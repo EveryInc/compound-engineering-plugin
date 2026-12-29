@@ -67,6 +67,8 @@ const EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN: Record<string, LegacyPluginArtifacts> = 
       "ce-compound-refresh",
       "ce-promote",
       "ce-test-xcode",
+      "ce-commit",
+      "ce-worktree",
       "changelog",
       "claude-permissions-optimizer",
       "compound-docs",

@@ -114,7 +114,7 @@ describe("ce-work review contract", () => {
     const shipping = await readRepoFile("skills/ce-work/references/shipping-workflow.md")
 
     expect(shipping).toContain("`ce-commit-push-pr` skill")
-    expect(shipping).toContain("`ce-commit` skill")
+    expect(shipping).toContain("commit the work locally instead and push nothing")
     expect(shipping).toContain("`branding:on`")
 
     // Should not contain inline PR templates or attribution placeholders
@@ -443,7 +443,9 @@ describe("ce-debug regression test selection", () => {
     // to the user to type a command.
     expect(routing).toContain("via the platform's skill-invocation primitive")
     expect(routing).toContain("`ce-commit-push-pr` skill with `branding:on`")
-    expect(routing).toMatch(/invoke the `ce-commit` skill/i)
+    expect(routing).toContain("Commit locally under question 1's scope and push nothing")
+    // A bare `git commit` takes the whole index, so the user's staged work would ride along.
+    expect(routing).toContain("`git commit -- <files>`")
     expect(routing).toContain("Stop here")
     expect(routing).toContain("`ce-compound`")
 

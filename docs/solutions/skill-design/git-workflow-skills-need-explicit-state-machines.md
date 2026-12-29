@@ -3,7 +3,7 @@ title: "Git workflow skills need explicit state machines for branch, push, and P
 category: skill-design
 date: 2026-03-27
 last_refreshed: 2026-07-12
-module: skills/ce-commit and ce-commit-push-pr
+module: skills/ce-commit-push-pr
 problem_type: architecture_pattern
 component: tooling
 symptoms:
@@ -28,13 +28,13 @@ tags:
 
 ## Problem
 
-`ce-commit` and `ce-commit-push-pr` accumulated branch-state and PR-state regressions because they described Git flow in prose instead of as explicit state checks. Git workflows look linear but are stateful along independent dimensions — detached HEAD, untracked files, upstream existence, default branch, existing PR — and every bug had the same shape: the skill observed one dimension once, then assumed it still held after a later transition. Each fix that added a branch to the prose tended to skip a checkpoint an earlier path had protected; the clean-working-tree shortcut was the worst, because it combines all five dimensions at once.
+`ce-commit-push-pr` and `ce-commit` (since retired) accumulated branch-state and PR-state regressions because they described Git flow in prose instead of as explicit state checks. Git workflows look linear but are stateful along independent dimensions — detached HEAD, untracked files, upstream existence, default branch, existing PR — and every bug had the same shape: the skill observed one dimension once, then assumed it still held after a later transition. Each fix that added a branch to the prose tended to skip a checkpoint an earlier path had protected; the clean-working-tree shortcut was the worst, because it combines all five dimensions at once.
 
 ## Solution
 
 Treat the skill as a small state machine: at each transition, run the command that answers the next question, then branch on that result instead of carrying state forward in prose. The current commands and their exit-status readings live in `skills/ce-commit-push-pr/references/context.md`; the transitions they must protect are:
 
-1. **Cleanliness from `git status`, never `git diff HEAD`** — stated in `skills/ce-commit/SKILL.md` (Nothing to commit).
+1. **Cleanliness from `git status`, never `git diff HEAD`** — `context.md` gathers it; a diff alone misses untracked files.
 2. **Re-read branch state after every branch-changing transition** — stated in `context.md` (Detached HEAD) and `skills/ce-commit-push-pr/references/commit-and-push.md` (re-confirm before pushing).
 3. **A missing upstream is work to publish, not "nothing to push."** The skills no longer probe `@{u}`: on the default branch, no upstream counts as work and forces a feature branch, and the push is always `git push -u origin HEAD`, which also creates the upstream.
 4. **PR detection reads exit status as state** (tradeoff below).

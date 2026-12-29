@@ -203,7 +203,6 @@ const REQUIRED_MODEL_INVOKED_CALLEES = new Set([
   "ce-sweep",
   "ce-brainstorm",
   "ce-code-review",
-  "ce-commit",
   "ce-commit-push-pr",
   "ce-compound",
   "ce-debug",
@@ -222,7 +221,6 @@ const REQUIRED_MODEL_INVOKED_CALLEES = new Set([
   "ce-strategy",
   "ce-test-browser",
   "ce-work",
-  "ce-worktree",
   "lfg",
 ])
 

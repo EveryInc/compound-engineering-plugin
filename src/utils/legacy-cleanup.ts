@@ -125,6 +125,11 @@ export const STALE_SKILL_DIRS = [
   "ce-compound-refresh",
   "ce-promote",
   "ce-test-xcode",
+
+  // Removed because current models commit, and current harnesses isolate work,
+  // without a skill. ce-commit-push-pr keeps the shipping path.
+  "ce-commit",
+  "ce-worktree",
 ]
 
 /** Old agent names (used as generated skill dirs or flat .md files). */
@@ -549,6 +554,10 @@ const LEGACY_ONLY_SKILL_DESCRIPTIONS: Record<string, string> = {
     "Draft launch or promotion copy for a shipped feature.",
   "ce-test-xcode":
     "Test iOS apps in a simulator with XcodeBuildMCP. Use when iOS changes need simulator evidence before handoff.",
+  "ce-commit":
+    "Create a git commit with a clear, value-communicating message. Use when the user asks to commit/save staged or unstaged changes with a repo-appropriate message.",
+  "ce-worktree":
+    "Set up isolated git worktrees — create a new branch for fresh work, or attach a worktree to an existing branch, PR, or commit. Use when starting isolated work or isolating an existing ref.",
 }
 
 /**

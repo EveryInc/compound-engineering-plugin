@@ -11,4 +11,4 @@ The summary lets a user who skimmed the run see what they gained and what to do 
 - Name the files left uncommitted. The closing question offers to commit them, so leave committing out of the to-do list.
 - List what the user still has to do, most important first. Put first any step without which a new file has no effect, such as a reviewer that does not read it yet.
 
-When setup left changes uncommitted, close with a question after the two closing lines in SKILL.md: commit them and open a pull request, commit only, or leave them for the user to review first. Run `ce-commit-push-pr` or `ce-commit` for the user's choice.
+When setup left changes uncommitted, close with a question after the two closing lines in SKILL.md: commit them and open a pull request, commit only, or leave them for the user to review first. For a pull request, run `ce-commit-push-pr`. For commit only, commit just the files setup changed, naming them in both `git add` and `git commit -- <files>`, and create a feature branch first when the checkout is detached or on the default branch.

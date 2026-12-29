@@ -110,7 +110,7 @@ describe("ce-polish live-mode prose", () => {
     // An empty mode_change/final batch is work, and Collect applies at done.
     expect(loop).toMatch(/not a no-op/i)
     expect(loop).toContain("state/log/")
-    expect(loop).toContain("ce-commit")
+    expect(loop).toContain("`git commit -- <files>`")
   })
 
   test("install-riffrec.md mounts live={{}} with forceEnable and installs the npm release that carries live mode (I5, KTD20)", async () => {

@@ -27,11 +27,9 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Review code or a PR | `ce-code-review` |
 | Review a requirements doc or plan | `ce-doc-review` |
 | Simplify code, or prune low-value tests and comments | `ce-simplify-code` |
-| Commit without pushing | `ce-commit` |
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |
 | Have an agent test the branch in a browser and fix small breaks | `ce-dogfood` (manual) |

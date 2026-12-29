@@ -238,11 +238,10 @@ describe("ce-work implementation evidence characterization", () => {
   test("incremental commits honor project message conventions instead of imposing a conventional prefix", async () => {
     const implementationLoop = await readRepoFile("skills/ce-work/references/implementation-loop.md")
     const incremental = sliceSection(implementationLoop, "2. **Incremental Commits**", "3. **Simplify as You Go**")
-    const commit = await readRepoFile("skills/ce-commit/SKILL.md")
-    const precedence = commit.match(/\*\*Convention\*\* — (.*?\.) When/)?.[1]
 
-    expect(precedence).toBeDefined()
-    expect(incremental).toContain(precedence!)
+    expect(incremental).toContain(
+      "match project commit conventions already in context; else match the recent log pattern; else conventional commits",
+    )
     expect(incremental).toContain("User override wins.")
     expect(incremental).toContain("git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'")
     expect(incremental).toContain("'@ | git commit -F - -- <files related to this logical unit>")
