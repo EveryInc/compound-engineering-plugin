@@ -1747,11 +1747,16 @@ def outcome_of(rows, job_id, current_parks):
     end = next((r for r in reversed(rows) if r["event"] == "job-end" and r["job"] == job_id), None)
     if end:
         return {"outcome": "ended", "why": end["why"]}
-    latest = next((r for r in reversed(rows) if r["event"] == "adopt" and r["job"] == job_id), None)
+    latest = next(((n, rows[n]) for n in range(len(rows) - 1, -1, -1) if rows[n]["event"] == "adopt" and rows[n].get("job") == job_id), None)
     if not latest:
         return {"outcome": "started"}
-    item = f"pr:{latest['pr']}" if latest.get("pr") else f"commit:{latest.get('sha')}"
-    return {"outcome": "parked" if item in current_parks() else "in flight"}
+    idx, adopt = latest
+    item = f"pr:{adopt['pr']}" if adopt.get("pr") else f"commit:{adopt.get('sha')}"
+    if item in current_parks():
+        return {"outcome": "parked"}
+    if adopt.get("pr") and any(r["event"] == "close" and r.get("item") == item for r in rows[idx + 1:]):
+        return {"outcome": "closed"}
+    return {"outcome": "in flight"}
 
 
 def motion_of(job, facts):
