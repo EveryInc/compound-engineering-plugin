@@ -28,6 +28,8 @@ Define the core domain nouns the area's **declared domain model** exposes that m
 
 When the team uses several words for the same concept, pick the best one and drop the rest. Dropping a synonym is not a retirement: the surviving entry still carries that meaning, so the word becomes an aliases line on it (see "Per entry") and never goes to `## Retired`, which is only for a concept the project no longer has. Settled distinctions go to the Flagged ambiguities tail. The glossary is not a record of all words the team has ever used. It is the team's agreed-upon vocabulary.
 
+Sometimes a concept that has earned its own entry (see "What earns a slot") would share a generic word with a different concept. Name the new one after what it belongs to: in a project where Schedule already means a store's opening hours, the timetable for sending a report is a **Report Schedule**. A word is already taken when an existing entry uses it as its heading or rules it out on its *Avoid* line. Leave that entry's heading and *Avoid* line as they are, even when the code or the conversation uses the bare word for the new concept. A word that is not taken stays unqualified. This rule only picks a name. It is never a reason to add an entry for something an existing entry can describe as its own property.
+
 ## The file stands on its own
 
 Each entry teaches its concept to a reader with no access to anything else: no codebase, no PR history, no architecture meetings, no Slack. This rules out:
