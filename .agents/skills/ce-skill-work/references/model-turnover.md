@@ -1,6 +1,6 @@
 # When a model ships or the supported models change
 
-Skills are written for the models in `tests/skill-eval-cell/models.ts`. That table has one entry per model family, as its host CLI names it, with two models: the **frontier**, which skills are tuned on, and the **floor**, the weakest model a skill must still work on. A model release matters to skill prose only when it changes an entry. This procedure works out which entry a release would change, and says what to run once the maintainer has decided it changes.
+Skills are written for the models in `tests/skill-eval-cell/models.ts`. That table has one entry per model family, as its host CLI names it, with two models: the **frontier**, which skills are tuned on, and the **floor**, the least capable model people are expected to run a session on, which every skill must still work on. A cheaper model that a skill only delegates to or falls back on is not a floor, however often it is used. A model release matters to skill prose only when it changes an entry. This procedure works out which entry a release would change, and says what to run once the maintainer has decided it changes.
 
 **Outcome:** the table names the models people actually run the plugin on; every skill still holds on each floor; prose that worked against a new frontier is removed or restated wherever the floors allow it; lines that only compensated for a model no longer supported are gone; and every model id pinned in a script or config is one its CLI still offers.
 
@@ -15,8 +15,8 @@ The maintainer decides whether an entry changes. The evidence is what people run
 | The release | Table change | Then |
 |---|---|---|
 | A stronger model becomes the one a family's users commonly run | That family's `frontier` | "Frontier changed" |
-| The family's weakest common model is replaced, or its generation falls out of common use | That family's `floor` | "Floor changed" |
-| A model people do not commonly run yet, a model between the two, a variant, or a price change | None | Nothing more |
+| The least capable model people run the family's sessions on is replaced, or its generation falls out of common use | That family's `floor` | "Floor changed" |
+| A model people do not commonly run yet, a model between the two, a cheaper model used only for delegated or fallback work, a variant, or a price change | None | Nothing more |
 | A new family or harness joins the supported set | A new entry | The "Frontier changed" batch on both of its models |
 
 Every release also gets "Pinned ids", whichever case it matches.
