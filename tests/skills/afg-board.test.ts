@@ -12,7 +12,11 @@ function board(w: World) {
   const home = path.join(w.root, "ce")
   const r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: home }, encoding: "utf8" })
   if (r.status !== 0) throw new Error(r.stderr)
-  return { out: JSON.parse(r.stdout).repos[0], md: readFileSync(path.join(home, "afg/board.md"), "utf8") }
+  return {
+    out: JSON.parse(r.stdout).repos[0],
+    json: JSON.parse(readFileSync(path.join(home, "afg/board.json"), "utf8")).repos[0],
+    md: readFileSync(path.join(home, "afg/board.md"), "utf8"),
+  }
 }
 
 test("every open pull request and unlanded commit has one next step and someone to take it", () => {
@@ -414,4 +418,83 @@ test("a non-BrokenPipeError stdout failure is not suppressed", () => {
   expect(res.returncode).not.toBe(0)
   expect(res.stderr).toContain("OSError")
   expect(res.stderr).not.toContain("BrokenPipeError")
+})
+
+test.each([
+  ["idea:gate", "access"],
+  ["idea:gate", "authority"],
+  ["idea:gate", "fact"],
+  ["main", "fact"],
+])(
+  "an unanswered owner question on %s survives a needs:later re-park (%s)",
+  (item, needs) => {
+    const w = new World(HANDS_OFF).begin()
+    addLedger(w, { event: "park", item, why: `owner ${needs} needed`, recommend: `decide ${needs} gate`, needs })
+    addLedger(w, { event: "park", item, why: "deferred follow-up", recommend: "runner retry later", needs: "later" })
+
+    const { out, json, md } = board(w)
+    expect(out.owner).toBe(1)
+    expect(out.run).toEqual([])
+    expect(json.items.find((i: any) => i.id === item)).toMatchObject({
+      who: "owner",
+      title: `owner ${needs} needed`,
+      step: `decide ${needs} gate`,
+    })
+    expect(md).toContain(`\`${item}\` owner ${needs} needed: decide ${needs} gate`)
+    expect(md).not.toContain("runner retry later")
+  },
+)
+
+test("an answered owner question on an idea re-parked as needs:later stays the run's", () => {
+  const w = new World(HANDS_OFF).begin()
+  addLedger(w, { event: "park", item: "idea:answered", why: "old owner hold", recommend: "old owner advice", needs: "authority" })
+  addLedger(w, { event: "answer", id: "ans1", item: "idea:answered", situation: "reviewed", options: [], choice: "go", reason: null, reason_from: "none", scope: "once", replaces: null })
+  addLedger(w, { event: "park", item: "idea:answered", why: "queued follow-up", recommend: "build next run", needs: "later" })
+
+  const { out, md } = board(w)
+  expect(out.owner).toBe(0)
+  expect(out.run).toEqual([
+    expect.objectContaining({ id: "idea:answered", who: "run", title: "queued follow-up", step: "build next run" }),
+  ])
+  expect(md).toContain("`idea:answered` queued follow-up: build next run")
+  expect(md).not.toContain("old owner advice")
+})
+
+test("a new unanswered owner question after an earlier answer on an idea survives a needs:later re-park", () => {
+  const w = new World(HANDS_OFF).begin()
+  addLedger(w, { event: "park", item: "idea:reopened", why: "first owner hold", recommend: "first owner advice", needs: "access" })
+  addLedger(w, { event: "answer", id: "ans1", item: "idea:reopened", situation: "resolved", options: [], choice: "go", reason: null, reason_from: "none", scope: "once", replaces: null })
+  addLedger(w, { event: "park", item: "idea:reopened", why: "second owner hold", recommend: "approve second gate", needs: "authority" })
+  addLedger(w, { event: "park", item: "idea:reopened", why: "paused again", recommend: "runner retry again", needs: "later" })
+
+  const { out, json, md } = board(w)
+  expect(out.owner).toBe(1)
+  expect(out.run).toEqual([])
+  expect(json.items.find((i: any) => i.id === "idea:reopened")).toMatchObject({
+    who: "owner",
+    title: "second owner hold",
+    step: "approve second gate",
+  })
+  expect(md).toContain("`idea:reopened` second owner hold: approve second gate")
+  expect(md).not.toContain("first owner advice")
+  expect(md).not.toContain("runner retry again")
+})
+
+test("normal deferred and waiting ideas keep their runner and waiting assignments", () => {
+  const w = new World(HANDS_OFF).begin()
+  const waitDate = `date:${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}`
+  addLedger(w, { event: "park", item: "idea:deferred", why: "deferred work", recommend: "continue deferred work", needs: "later" })
+  addLedger(w, { event: "park", item: "idea:waiting", why: "wait for date", recommend: "resume after date", needs: "later", until: waitDate })
+  addLedger(w, { event: "park", item: "idea:answered-wait", why: "old hold", recommend: "old advice", needs: "authority" })
+  addLedger(w, { event: "answer", id: "ans1", item: "idea:answered-wait", situation: "resolved", options: [], choice: "go", reason: null, reason_from: "none", scope: "once", replaces: null })
+  addLedger(w, { event: "park", item: "idea:answered-wait", why: "wait after answer", recommend: "resume answered work", needs: "later", until: waitDate })
+
+  const { out, json } = board(w)
+  const byId = new Map(json.items.map((i: any) => [i.id, i]))
+  expect(out.owner).toBe(0)
+  expect(json.items).toHaveLength(3)
+  expect(out.run.map((i: any) => i.id)).toEqual(["idea:deferred"])
+  expect(byId.get("idea:deferred")).toMatchObject({ who: "run", step: "continue deferred work" })
+  expect(byId.get("idea:waiting")).toMatchObject({ who: "waiting", step: `resume after date (waiting for ${waitDate})` })
+  expect(byId.get("idea:answered-wait")).toMatchObject({ who: "waiting", step: `resume answered work (waiting for ${waitDate})` })
 })

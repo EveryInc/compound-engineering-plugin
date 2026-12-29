@@ -177,7 +177,7 @@ def look(path):
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():
-        if item.startswith(("pr:", "commit:")) and park.get("needs") == "later":
+        if park.get("needs") == "later":
             parks[item] = autonomous.owner_question(rows, item) or park
     waits, jobs, row_pos, sha_jobs = waiting(path, rows), {}, {}, {}
     for idx, r in enumerate(rows):
