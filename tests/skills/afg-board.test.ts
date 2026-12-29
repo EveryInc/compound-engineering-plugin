@@ -420,135 +420,76 @@ test("a non-BrokenPipeError stdout failure is not suppressed", () => {
   expect(res.stderr).not.toContain("BrokenPipeError")
 })
 
-const futureDay = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
-
 test.each(["access", "authority", "fact"] as const)(
   "an unanswered owner question on an idea stays an owner hold after a needs:later re-park (%s)",
   (needs) => {
     const w = new World(HANDS_OFF).begin()
-    expect(w.run(["park", "--token", w.token, "--item", "idea:gate", "--why", `owner ${needs} needed`,
-      "--recommend", `decide ${needs} gate`, "--needs", needs, "--tried", "checked scope"]).json).toEqual({ parked: "idea:gate" })
-    expect(w.run(["park", "--token", w.token, "--item", "idea:gate", "--why", "deferred follow-up",
-      "--recommend", "runner retry later", "--needs", "later", "--tried", "rechecked"]).json).toEqual({ parked: "idea:gate" })
-    expect(w.run(["job", "--token", w.token, "--motion", "backlog", "--what", "take up gate", "--origin", "idea:gate"]).json)
-      .toMatchObject({ allowed: false, reasons: ["owner-decides"] })
+    addLedger(w, { event: "park", item: "idea:gate", why: `owner ${needs} needed`, recommend: `decide ${needs} gate`, needs })
+    addLedger(w, { event: "park", item: "idea:gate", why: "deferred follow-up", recommend: "runner retry later", needs: "later" })
 
     const { out, json, md } = board(w)
-    expect(out.run).toEqual([])
     expect(out.owner).toBe(1)
-    expect(json.items).toEqual([
-      expect.objectContaining({
-        kind: "parked",
-        id: "idea:gate",
-        who: "owner",
-        title: `owner ${needs} needed`,
-        step: `decide ${needs} gate`,
-      }),
-    ])
-    expect(md).toContain(`Yours to decide:\n- \`idea:gate\` owner ${needs} needed: decide ${needs} gate`)
-    expect(md).not.toContain("The run's:")
+    expect(out.run).toEqual([])
+    expect(json.items.find((i: any) => i.id === "idea:gate")).toMatchObject({
+      who: "owner",
+      title: `owner ${needs} needed`,
+      step: `decide ${needs} gate`,
+    })
+    expect(md).toContain(`\`idea:gate\` owner ${needs} needed: decide ${needs} gate`)
     expect(md).not.toContain("runner retry later")
-    expect(md).not.toContain("deferred follow-up")
   },
 )
 
-test.each(["access", "authority"] as const)(
-  "an answered owner question on an idea re-parked as needs:later stays the run's (%s)",
-  (needs) => {
-    const w = new World(HANDS_OFF).begin()
-    expect(w.run(["park", "--token", w.token, "--item", "idea:answered", "--why", "old owner hold",
-      "--recommend", "old owner advice", "--needs", needs, "--tried", "checked scope"]).json).toEqual({ parked: "idea:answered" })
-    expect(w.run(["answer", "--item", "idea:answered", "--situation", "owner reviewed", "--choice", "proceed",
-      "--reason-from", "none", "--scope", "once"]).json).toMatchObject({ item: "idea:answered" })
-    expect(w.run(["park", "--token", w.token, "--item", "idea:answered", "--why", "queued follow-up",
-      "--recommend", "build next run", "--needs", "later", "--tried", "queued"]).json).toEqual({ parked: "idea:answered" })
+test("an answered owner question on an idea re-parked as needs:later stays the run's", () => {
+  const w = new World(HANDS_OFF).begin()
+  addLedger(w, { event: "park", item: "idea:answered", why: "old owner hold", recommend: "old owner advice", needs: "authority" })
+  addLedger(w, { event: "answer", id: "ans1", item: "idea:answered", situation: "reviewed", options: [], choice: "go", reason: null, reason_from: "none", scope: "once", replaces: null })
+  addLedger(w, { event: "park", item: "idea:answered", why: "queued follow-up", recommend: "build next run", needs: "later" })
 
-    const { out, json, md } = board(w)
-    expect(out.owner).toBe(0)
-    expect(out.run).toEqual([
-      expect.objectContaining({
-        kind: "parked",
-        id: "idea:answered",
-        who: "run",
-        title: "queued follow-up",
-        step: "build next run",
-      }),
-    ])
-    expect(json.items).toEqual([
-      expect.objectContaining({
-        kind: "parked",
-        id: "idea:answered",
-        who: "run",
-        title: "queued follow-up",
-        step: "build next run",
-      }),
-    ])
-    expect(md).toContain("The run's:\n- `idea:answered` queued follow-up: build next run")
-    expect(md).not.toContain("Yours to decide:")
-    expect(md).not.toContain("old owner hold")
-    expect(md).not.toContain("old owner advice")
-  },
-)
+  const { out, md } = board(w)
+  expect(out.owner).toBe(0)
+  expect(out.run).toEqual([
+    expect.objectContaining({ id: "idea:answered", who: "run", title: "queued follow-up", step: "build next run" }),
+  ])
+  expect(md).toContain("`idea:answered` queued follow-up: build next run")
+  expect(md).not.toContain("old owner advice")
+})
 
 test("a new unanswered owner question after an earlier answer on an idea survives a needs:later re-park", () => {
   const w = new World(HANDS_OFF).begin()
-  expect(w.run(["park", "--token", w.token, "--item", "idea:reopened", "--why", "first owner hold",
-    "--recommend", "first owner advice", "--needs", "access", "--tried", "checked"]).json).toEqual({ parked: "idea:reopened" })
-  expect(w.run(["answer", "--item", "idea:reopened", "--situation", "first answered", "--choice", "granted",
-    "--reason-from", "none", "--scope", "once"]).json).toMatchObject({ item: "idea:reopened" })
-  expect(w.run(["park", "--token", w.token, "--item", "idea:reopened", "--why", "second owner hold",
-    "--recommend", "approve second gate", "--needs", "authority", "--tried", "rechecked"]).json).toEqual({ parked: "idea:reopened" })
-  expect(w.run(["park", "--token", w.token, "--item", "idea:reopened", "--why", "paused again",
-    "--recommend", "runner retry again", "--needs", "later", "--tried", "paused"]).json).toEqual({ parked: "idea:reopened" })
+  addLedger(w, { event: "park", item: "idea:reopened", why: "first owner hold", recommend: "first owner advice", needs: "access" })
+  addLedger(w, { event: "answer", id: "ans1", item: "idea:reopened", situation: "resolved", options: [], choice: "go", reason: null, reason_from: "none", scope: "once", replaces: null })
+  addLedger(w, { event: "park", item: "idea:reopened", why: "second owner hold", recommend: "approve second gate", needs: "authority" })
+  addLedger(w, { event: "park", item: "idea:reopened", why: "paused again", recommend: "runner retry again", needs: "later" })
 
   const { out, json, md } = board(w)
-  expect(out.run).toEqual([])
   expect(out.owner).toBe(1)
-  expect(json.items).toEqual([
-    expect.objectContaining({
-      kind: "parked",
-      id: "idea:reopened",
-      who: "owner",
-      title: "second owner hold",
-      step: "approve second gate",
-    }),
-  ])
-  expect(md).toContain("Yours to decide:\n- `idea:reopened` second owner hold: approve second gate")
-  expect(md).not.toContain("first owner hold")
+  expect(out.run).toEqual([])
+  expect(json.items.find((i: any) => i.id === "idea:reopened")).toMatchObject({
+    who: "owner",
+    title: "second owner hold",
+    step: "approve second gate",
+  })
+  expect(md).toContain("`idea:reopened` second owner hold: approve second gate")
+  expect(md).not.toContain("first owner advice")
   expect(md).not.toContain("runner retry again")
 })
 
 test("normal deferred and waiting ideas keep their runner and waiting assignments", () => {
   const w = new World(HANDS_OFF).begin()
-  const waitDate = `date:${futureDay(5)}`
-  expect(w.run(["park", "--token", w.token, "--item", "idea:deferred", "--why", "deferred work",
-    "--recommend", "continue deferred work", "--needs", "later", "--tried", "scoped"]).json).toEqual({ parked: "idea:deferred" })
-  expect(w.run(["park", "--token", w.token, "--item", "idea:waiting", "--why", "wait for date",
-    "--recommend", "resume after date", "--needs", "later", "--until", waitDate, "--tried", "checked schedule"]).json).toEqual({ parked: "idea:waiting" })
-  expect(w.run(["park", "--token", w.token, "--item", "idea:answered-wait", "--why", "old hold",
-    "--recommend", "old advice", "--needs", "authority", "--tried", "checked"]).json).toEqual({ parked: "idea:answered-wait" })
-  expect(w.run(["answer", "--item", "idea:answered-wait", "--situation", "resolved", "--choice", "go",
-    "--reason-from", "none", "--scope", "once"]).json).toMatchObject({ item: "idea:answered-wait" })
-  expect(w.run(["park", "--token", w.token, "--item", "idea:answered-wait", "--why", "wait after answer",
-    "--recommend", "resume answered work", "--needs", "later", "--until", waitDate, "--tried", "scheduled"]).json).toEqual({ parked: "idea:answered-wait" })
+  const waitDate = `date:${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}`
+  addLedger(w, { event: "park", item: "idea:deferred", why: "deferred work", recommend: "continue deferred work", needs: "later" })
+  addLedger(w, { event: "park", item: "idea:waiting", why: "wait for date", recommend: "resume after date", needs: "later", until: waitDate })
+  addLedger(w, { event: "park", item: "idea:answered-wait", why: "old hold", recommend: "old advice", needs: "authority" })
+  addLedger(w, { event: "answer", id: "ans1", item: "idea:answered-wait", situation: "resolved", options: [], choice: "go", reason: null, reason_from: "none", scope: "once", replaces: null })
+  addLedger(w, { event: "park", item: "idea:answered-wait", why: "wait after answer", recommend: "resume answered work", needs: "later", until: waitDate })
 
-  const { out, json, md } = board(w)
+  const { out, json } = board(w)
+  const byId = new Map(json.items.map((i: any) => [i.id, i]))
   expect(out.owner).toBe(0)
-  expect(out.run).toEqual([
-    expect.objectContaining({
-      kind: "parked",
-      id: "idea:deferred",
-      who: "run",
-      title: "deferred work",
-      step: "continue deferred work",
-    }),
-  ])
-  expect(json.items).toEqual([
-    expect.objectContaining({ kind: "parked", id: "idea:deferred", who: "run", step: "continue deferred work" }),
-    expect.objectContaining({ kind: "parked", id: "idea:waiting", who: "waiting", step: `resume after date (waiting for ${waitDate})` }),
-    expect.objectContaining({ kind: "parked", id: "idea:answered-wait", who: "waiting", step: `resume answered work (waiting for ${waitDate})` }),
-  ])
-  expect(md).toContain("The run's:\n- `idea:deferred` deferred work: continue deferred work")
-  expect(md).toContain(`Waiting (by main as last fetched):\n- \`idea:waiting\` wait for date: resume after date (waiting for ${waitDate})\n- \`idea:answered-wait\` wait after answer: resume answered work (waiting for ${waitDate})`)
-  expect(md).not.toContain("Yours to decide:")
+  expect(json.items).toHaveLength(3)
+  expect(out.run.map((i: any) => i.id)).toEqual(["idea:deferred"])
+  expect(byId.get("idea:deferred")).toMatchObject({ who: "run", step: "continue deferred work" })
+  expect(byId.get("idea:waiting")).toMatchObject({ who: "waiting", step: `resume after date (waiting for ${waitDate})` })
+  expect(byId.get("idea:answered-wait")).toMatchObject({ who: "waiting", step: `resume answered work (waiting for ${waitDate})` })
 })

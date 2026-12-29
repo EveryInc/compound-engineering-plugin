@@ -26,21 +26,27 @@ function park(w: World, item: string, until: string, needs = "later") {
   return w.run(["park", "--token", w.token, "--item", item, ...updated, "--why", "because", "--recommend", "do it", "--needs", needs, "--tried", "looked", "--until", until,
     ...(needs === "authority" ? ["--instruction", "a person decides this one, always"] : [])]).json
 }
+function observeAndBoard(w: World, item: string) {
+  const o = w.run(["observe"]).json
+  const seen = o.parked_other.find((r: any) => r.item === item).waiting === true
+  const r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: path.join(w.root, "ce") }, encoding: "utf8" })
+  expect(r.status).toBe(0)
+  const b = JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0].items.find((i: any) => i.id === item)
+  return { waiting: seen, who: b.who, inRun: JSON.parse(r.stdout).repos[0].run.some((i: any) => i.id === item) }
+}
 /** What waits, by observe and by the board. */
 function waits(w: World, item: string) {
-  const o = w.run(["observe"]).json
   if (item.startsWith("pr:")) {
+    const o = w.run(["observe"]).json
     const p = o.prs.find((x: any) => `pr:${x.number}` === item)
     // One that is due says neither.
     expect(p.parked).toBe(p.waiting === true)
     return p.waiting === true
   }
-  const seen = o.parked_other.find((r: any) => r.item === item).waiting === true
-  const r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: path.join(w.root, "ce") }, encoding: "utf8" })
-  const b = JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0].items.find((i: any) => i.id === item)
-  expect(b.who).toBe(seen ? "waiting" : "run")
-  expect(JSON.parse(r.stdout).repos[0].run.some((i: any) => i.id === item)).toBe(!seen)
-  return seen
+  const state = observeAndBoard(w, item)
+  expect(state.who).toBe(state.waiting ? "waiting" : "run")
+  expect(state.inRun).toBe(!state.waiting)
+  return state.waiting
 }
 const edit = (w: World, make: (rows: any[]) => void) => {
   const rows = readFileSync(path.join(w.repo, STORE), "utf8").trim().split("\n").map((l) => JSON.parse(l))
@@ -96,7 +102,7 @@ describe("only an idea or another author's pull request waits", () => {
     expect(park(w, "idea:a", `date:${day(3)}`).reasons).toEqual(["owner-decides"])
     expect(park(w, "idea:b", `date:${day(3)}`)).toEqual({ parked: "idea:b" })
     edit(w, (rows) => rows.splice(1, 0, { event: "park", at: rows[0].at, item: "idea:b", needs: "fact", why: "x", recommend: "y" }))
-    expect(waits(w, "idea:b")).toBe(false)
+    expect(observeAndBoard(w, "idea:b")).toEqual({ waiting: false, who: "owner", inRun: false })
   })
 
   test("a condition that itself waits, now or once main is green again", () => {
