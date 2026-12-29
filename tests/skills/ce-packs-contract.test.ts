@@ -215,7 +215,6 @@ describe("review stage grounds in packs", () => {
 describe("execution stages match packs before writing", () => {
   const WORK_INTAKE = read("skills/ce-work/references/work-intake.md")
   const WORK_STRATEGY = read("skills/ce-work/references/execution-strategy.md")
-  const WORK_XMODEL = read("skills/ce-work/references/cross-model-execution.md")
   const DEBUG_FIX = read("skills/ce-debug/references/fix.md")
   const workPacks = section(WORK_INTAKE, "## Compound Pack rules", "## Create the task list")
   const debugPacks = section(DEBUG_FIX, "**Compound Pack rules.**", "**Test-first:**")
@@ -235,7 +234,6 @@ describe("execution stages match packs before writing", () => {
   test("ce-work matches on every route and carries matched rules into worker packets", () => {
     expect(workPacks).toMatch(/every route including Trivial/)
     expect(WORK_STRATEGY).toMatch(/Compound Pack rule matched to its files/)
-    expect(WORK_XMODEL).toMatch(/Compound Pack rule matched to the unit's files/)
   })
 
   test("ce-debug treats a fix that contradicts a matched rule as divergent", () => {
@@ -381,7 +379,6 @@ describe("what the resolver says about the packs reaches every agent that reads 
     for (const text of [
       scout,
       read("skills/ce-work/references/execution-strategy.md"),
-      read("skills/ce-work/references/cross-model-execution.md"),
     ]) {
       // Of every pack, cited or not: a chain is unreadable without its middle link.
       expect(text).toMatch(/`citation_rule`[^\n]*the `extends` of every (?:root|listed pack) that has one/)

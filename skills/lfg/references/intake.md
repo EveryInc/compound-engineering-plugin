@@ -28,11 +28,11 @@ When unsure between two routes, take the one that asks more of the evidence: bra
 
 ## What every child receives, and what none receives
 
-Every child skill receives only its own input: the sanitized request or path, the brief when one exists, and the carrier its stage accepts. No child receives the routing directive as product content. On route 3, `ce-pov`'s verdict reaches `ce-plan` as evidence, not as a `session-settled:` decision, because the settled-decisions design allows only user-directed and user-approved provenance and an agent never settles its own recommendation.
+Every child skill receives only its own input: the sanitized request or path, the brief when one exists, and, for `ce-plan`, the `plan_model:` token when one resolved. No child receives the routing directive as product content. On route 3, `ce-pov`'s verdict reaches `ce-plan` as evidence, not as a `session-settled:` decision, because the settled-decisions design allows only user-directed and user-approved provenance and an agent never settles its own recommendation.
 
 ## What later steps receive on a one-pass statement
 
-- **Step 2, `ce-work`:** `mode:return-to-caller <statement>`, with an implementation-stage carrier when one resolved. `references/work-return.md` still gates its return, including that the work is committed.
+- **Step 2, `ce-work`:** `mode:return-to-caller <statement>`. `references/work-return.md` still gates its return, including that the work is committed.
 - **Step 3, `ce-simplify-code`:** pass the statement and the return's `changed_files` in place of the plan path.
 - **Step 4, `ce-code-review`:** no `plan:` argument. Pass the statement as review context.
 - **Step 9, `ce-commit-push-pr`:** pass the statement as PR-description context. There is no brief, so no settled-decisions provenance line is rendered.

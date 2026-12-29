@@ -5,26 +5,12 @@ const testName = /(?:\.(?:test|spec)|_(?:test|spec))\.[cm]?[jt]sx?$/
 
 export const TEST_GROUPS = {
   "cross-model": {
-    inputs: ["skills/ce-work/", "skills/ce-code-review/", "skills/ce-doc-review/", "skills/ce-pov/"],
+    inputs: ["skills/ce-code-review/", "skills/ce-doc-review/", "skills/ce-pov/"],
     tests: [
-      "tests/skills/ce-work-cross-model-routes.test.ts",
       "tests/skills/ce-code-review-cross-model-routes.test.ts",
       "tests/skills/ce-doc-review-cross-model-routes.test.ts",
       "tests/skills/ce-pov-cross-model-routes.test.ts",
-      "tests/skills/ce-work-cross-model-integration.test.ts",
       "tests/skills/peer-job-runner.test.ts",
-    ],
-  },
-  workspace: {
-    inputs: ["skills/ce-work/", "tests/skills/helpers/ce-work-workspace-harness.ts", "tests/skills/helpers/run-in-group.py"],
-    tests: [
-      "tests/skills/helpers/ce-work-workspace-harness.test.ts",
-      "tests/skills/ce-work-unit-workspace-fallback.test.ts",
-      "tests/skills/ce-work-unit-workspace-init.test.ts",
-      "tests/skills/ce-work-unit-workspace-retries.test.ts",
-      "tests/skills/ce-work-unit-workspace-transport.test.ts",
-      "tests/skills/ce-work-unit-workspace-verification.test.ts",
-      "tests/skills/ce-work-unit-workspace-warm-checkout.test.ts",
     ],
   },
   babysit: { inputs: ["skills/ce-babysit-pr/"], tests: ["tests/ce-babysit-pr-snapshot.test.ts"] },

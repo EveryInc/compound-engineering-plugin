@@ -117,7 +117,6 @@ const OVER_READ_CAP = new Set([
   "ce-doc-review/references/synthesis-and-presentation.md",
   "ce-optimize/references/loop.md",
   "ce-pov/references/cross-model-panel.md",
-  "ce-work/references/cross-model-execution.md",
 ])
 
 function readableSkillFiles(): Map<string, number> {

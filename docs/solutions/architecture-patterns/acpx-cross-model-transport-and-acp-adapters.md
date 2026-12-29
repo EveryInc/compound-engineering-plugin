@@ -26,7 +26,7 @@ tags:
 
 ## Context
 
-The four cross-model peer workers (`skills/ce-pov/scripts/cross-model-pov.sh`, `skills/ce-doc-review/scripts/cross-model-doc-review.sh`, `skills/ce-code-review/scripts/cross-model-adversarial-review.sh`, and `skills/ce-work/scripts/cross-model-work.sh`) all reach external agent CLIs through one byte-identical `acpx` transport block, enforced by `tests/acpx-transport-parity.test.ts`.
+The three cross-model peer workers (`skills/ce-pov/scripts/cross-model-pov.sh`, `skills/ce-doc-review/scripts/cross-model-doc-review.sh`, and `skills/ce-code-review/scripts/cross-model-adversarial-review.sh`) all reach external agent CLIs through one byte-identical `acpx` transport block, enforced by `tests/acpx-transport-parity.test.ts`.
 
 Several recurring decisions in this layer are easy to misread from a single script or an isolated CLI test: why `acpx` is resolved as a version range instead of a single pin, why built-in adapters still use the user's installed CLI binary, why `.acpxrc.json` overrides are blocked before launch, why `opencode` uses `--agent` while `codex` and `claude` do not, and when an adapter major upgrade should wait for upstream `acpx` versus taking a local override. Without those invariants written down together, contributors and agents repeatedly propose fixes at the wrong layer—such as bypassing `acpx`'s built-in adapter launch to fix a model failure reproduced without `CODEX_PATH`, or introducing an exact npm pin that breaks `min-release-age` users.
 

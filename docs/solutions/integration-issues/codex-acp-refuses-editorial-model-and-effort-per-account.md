@@ -66,7 +66,7 @@ A retry that drops only an editorial value keeps the review running at the accou
 - Before changing an `M_*` default, run it live on an account tier other than your own, or rely on the fallback. A green run on the author's account says nothing about other tiers.
 - To reproduce an account-dependent refusal on an account that has the default, ask for a value it does not list: an unadvertised model id, or an advertised model with an effort it lacks.
 - Stub tests must include a refusal path. The `refuse-effort` stub mode exists for this.
-- Still open: ce-work's codex route sends the effort the user authorized (`skills/ce-work/scripts/cross-model-work.sh:425`), and the claude `effort`, grok `reasoning_effort`, and antigravity `thinking_level` options are sent unconditionally on the review routes. No account is known to refuse them today; when one does, the same retry applies to editorial values only.
+- Still open: the claude `effort`, grok `reasoning_effort`, and antigravity `thinking_level` options are sent unconditionally on the review routes. No account is known to refuse them today; when one does, the same retry applies to editorial values only.
 
 ## Related Issues
 

@@ -134,7 +134,7 @@ The core loop is four steps: **brainstorm** the requirements, **plan** the imple
 |-------|---------|
 | [`/ce-brainstorm`](docs/guides/ce-brainstorm.md) | Interactive Q&A to think through a feature or problem and write a requirements-only unified plan before planning |
 | [`/ce-plan`](docs/guides/ce-plan.md) | Enrich feature ideas or requirements-only plans into implementation-ready plans |
-| [`/ce-work`](docs/guides/ce-work.md) | Execute implementation-ready plans natively or through a qualified cross-model author, then simplify, review, commit, and ship |
+| [`/ce-work`](docs/guides/ce-work.md) | Execute implementation-ready plans, then simplify, review, commit, and ship |
 | [`/ce-compound`](docs/guides/ce-compound.md) | Capture the learning into `docs/solutions/` so the next loop starts smarter |
 
 Each cycle compounds. `/ce-compound` writes learnings that the next `/ce-plan` reads as grounding. Brainstorms sharpen plans, plans inform future plans, reviews catch more issues, patterns get documented. That return arrow is the whole point.

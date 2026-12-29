@@ -15,8 +15,6 @@ const checkHealthScript = path.join(repoRoot, "skills", "ce-setup", "scripts", "
 const configTemplate = path.join(repoRoot, "skills", "ce-setup", "references", "config-template.yaml")
 const configExample = path.join(repoRoot, ".compound-engineering", "config.example.yaml")
 const configDocs = path.join(repoRoot, "docs", "guides", "configuration.md")
-const ceWorkDocs = path.join(repoRoot, "docs", "guides", "ce-work.md")
-const lfgDocs = path.join(repoRoot, "docs", "guides", "lfg.md")
 // A hand-written config.yaml reads as current only with the template version line.
 const CURRENT_VERSION_LINE = readFileSync(configTemplate, "utf8").match(/^# ce-config-template-version: \d+\n/m)![0]
 
@@ -192,10 +190,10 @@ describe("ce-setup check-health", () => {
     expect(skill).not.toMatch(/Codex delegation defaults/i)
   })
 
-  test("routes retired and malformed dormant engine settings into preference repair", async () => {
+  test("routes retired config keys into the registry-driven refresh", async () => {
     // Split by load-time: Step 3 decides whether Phase 2 runs at all, so it stays in the
-    // always-loaded body; Step 6a is the repair procedure and lives in the reference the
-    // body requires before any repo-local write.
+    // always-loaded body; the repair lives in the reference the body requires before any
+    // repo-local write.
     const skill = await readFile(path.join(repoRoot, "skills", "ce-setup", "SKILL.md"), "utf8")
     const repoFixes = await readFile(
       path.join(repoRoot, "skills", "ce-setup", "references", "repo-fixes.md"),
@@ -203,13 +201,7 @@ describe("ce-setup check-health", () => {
     )
     const step3 = skill.match(/### Step 3:[\s\S]*?(?=## Phase 2)/)?.[0] ?? ""
     const step5a = repoFixes.match(/### Step 5a:[\s\S]*?(?=### Step 6:)/)?.[0] ?? ""
-    const step6a = repoFixes.match(/### Step 6a:[\s\S]*?(?=### Step 7:)/)?.[0] ?? ""
 
-    for (const section of [step3, step6a]) {
-      expect(section).toContain("malformed dormant `work_engine_preferences`")
-    }
-    expect(step6a).toContain("remove malformed dormant preferences")
-    // Retired keys, routing ones included, are the registry-driven refresh's job.
     expect(step3).toContain("retired config keys")
     expect(step5a).toContain("names a retired config key")
     expect(step5a).toContain("`references/config-refresh.md`")
@@ -223,24 +215,6 @@ describe("ce-setup check-health", () => {
     const [apply, report] = nonInteractive.split("Report a write instead of making it")
     expect(apply).toContain("Step 5a's refresh of `config.yaml`")
     expect(report).toContain("every change to the gitignored `config.local.yaml`")
-  })
-
-  test("documents the cross-model configuration and lifecycle without overstating worktree isolation", async () => {
-    const [ceWork, lfg] = await Promise.all([
-      readFile(ceWorkDocs, "utf8"),
-      readFile(lfgDocs, "utf8"),
-    ])
-
-    for (const key of ["work_engine_mode", "work_engine_preferences", "harness", "model"]) {
-      expect(ceWork).toContain(key)
-    }
-    expect(ceWork).not.toContain("work_engine_target")
-    expect(ceWork).not.toContain("work_engine_model")
-    expect(ceWork).toContain("not a security sandbox")
-    expect(ceWork).toContain("does not create a temporary worktree for every unit")
-    expect(lfg).toContain("mode:return-to-caller implementation_engine:<compact-json> <plan-path>")
-    expect(lfg).toContain("Neither carrier becomes plan content")
-    expect(ceWork).not.toMatch(/every (implementation )?unit (gets|uses|runs in) (a )?(detached )?worktree/i)
   })
 
   test("reports missing optional tools without treating them as setup failures", async () => {
@@ -367,132 +341,11 @@ describe("ce-setup check-health", () => {
     }
   })
 
-  test("commented or missing work-engine keys preserve native execution", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, await readFile(configTemplate, "utf8"))
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: native (setting is commented or missing)")
-      expect(result.stdout).not.toContain("prefer ->")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
   test("does not warn on a commented retired key", async () => {
     const root = await repoWithLocalConfig("# plan_use_fable: true\n")
     try {
       const result = await runCheckHealth(root, "/usr/bin:/bin")
       expect(result.stdout).not.toContain("Retired config key")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("missing local config preserves native execution", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initGitRepo(root)
-      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
-      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: native (setting is commented or missing)")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test.each([
-    ["off", "CE Work implementation engine: native (standing preference is off)"],
-    ["prefer", "CE Work implementation engine: prefer -> cursor@composer, codex@gpt-5.6, claude@default"],
-    ["require", "CE Work implementation engine: require -> cursor@composer, codex@gpt-5.6, claude@default"],
-  ])("resolves active %s mode with ordered harness/model preferences", async (mode, expected) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(
-        root,
-        `work_engine_mode: ${mode}\nwork_engine_preferences:\n  - harness: cursor\n    model: composer\n  - harness: codex\n    model: "gpt-5.6"\n  - harness: claude\n`,
-      )
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain(expected)
-      if (mode === "off") {
-        expect(result.stdout).toContain("ordered preferences ignored while standing mode is off")
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("invalid local mode continues to tracked, then native when tracked is unset", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, "work_engine_mode: sometimes\nwork_engine_preferences:\n  - harness: codex\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: native (setting is commented or missing")
-      expect(result.stdout).not.toContain("invalid mode 'sometimes'")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("invalid local mode yields to a valid tracked mode", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initGitRepo(root)
-      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
-      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: claude\n",
-      )
-      await writeFile(path.join(root, ".compound-engineering", "config.local.yaml"), "work_engine_mode: sometimes\n")
-      await writeFile(path.join(root, ".gitignore"), ".compound-engineering/*.local.yaml\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> claude@default")
-      expect(result.stdout).not.toContain("invalid mode")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("diagnoses retired scalar routing keys instead of treating them as preferences", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, "work_engine_mode: prefer\nwork_engine_target: codex\nwork_engine_model: gpt-5.4-mini\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine unavailable: prefer requires work_engine_preferences")
-      expect(result.stdout).toContain(
-        "Retired config key 'work_engine_target' in config.local.yaml — Never a supported setting; list the harness in a work_engine_preferences entry",
-      )
-      expect(result.stdout).toContain(
-        "Retired config key 'work_engine_model' in config.local.yaml — Never a supported setting; name the model in a work_engine_preferences entry",
-      )
-      expect(result.stdout).not.toContain("prefer -> ")
-      expect(result.stdout).toContain("3 project issue(s) found")
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -510,7 +363,7 @@ describe("ce-setup check-health", () => {
       const result = await runCheckHealth(root, "/usr/bin:/bin")
 
       expect(result.stdout).toContain("Retired config key 'work_delegate' in config.yaml — ")
-      expect(result.stdout).toContain("set work_engine_mode and work_engine_preferences")
+      expect(result.stdout).toContain("put a line such as 'Use Codex for implementation' in your project's agent instructions")
       expect(result.stdout).toContain("1 project issue(s) found")
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -528,7 +381,7 @@ describe("ce-setup check-health", () => {
   })
 
   test("a retired key indented under another setting is not the setting", async () => {
-    const root = await repoWithLocalConfig("work_engine_effort:\n  fable_nudge: false\n")
+    const root = await repoWithLocalConfig("review_subagents:\n  fable_nudge: false\n")
     try {
       const result = await runCheckHealth(root, "/usr/bin:/bin")
       expect(result.stdout).not.toContain("Retired config key")
@@ -537,261 +390,19 @@ describe("ce-setup check-health", () => {
     }
   })
 
-  test.each([""])(
-    "surfaces malformed dormant preferences when mode is missing",
-    async (modeConfig) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
+  test("a team that still routes ce-work through the config file is told how to ask for it now", async () => {
+    const root = await repoWithLocalConfig(
+      "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: codex\nwork_engine_effort:\n  codex: xhigh\n",
+    )
+    try {
+      const result = await runCheckHealth(root, "/usr/bin:/bin")
 
-      try {
-        await initConfiguredRepo(root, `${modeConfig}work_engine_preferences:\n  - model: composer\n`)
-
-        const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-        expect(result.exitCode).toBe(0)
-        expect(result.stdout).toContain(
-          "invalid dormant work_engine_preferences: model 'composer' has no harness in work_engine_preferences",
-        )
-        expect(result.stdout).not.toContain("ordered preferences ignored while standing mode is off")
-        expect(result.stdout).toContain("1 project issue(s) found")
-      } finally {
-        await rm(root, { recursive: true, force: true })
+      expect(result.exitCode).toBe(0)
+      for (const key of ["work_engine_mode", "work_engine_preferences", "work_engine_effort"]) {
+        expect(result.stdout).toContain(`Retired config key '${key}' in config.local.yaml — No longer does anything; `)
       }
-    },
-  )
-
-  test("enabled mode with an invalid harness is unavailable rather than guessed", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, "work_engine_mode: require\nwork_engine_preferences:\n  - harness: mystery-harness\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("invalid harness 'mystery-harness' in work_engine_preferences")
-      expect(result.stdout).not.toContain("require -> mystery-harness@default")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test.each([
-    ["zero-indented sequence", "work_engine_preferences:\n- harness: cursor\n  model: custom-1\n- harness: claude\n"],
-    ["mapping keys in either order", "work_engine_preferences:\n  - model: custom-1\n    harness: cursor\n  - harness: claude\n"],
-  ])("accepts %s", async (_name, preferences) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, `work_engine_mode: prefer\n${preferences}`)
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> cursor@custom-1, claude@default")
-      expect(result.stdout).not.toContain("project issue(s) found")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test.each(["model@beta", "$(touch)", "-model-flag"])('rejects adapter-unsafe model token "%s"', async (model) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, `work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: cursor\n    model: '${model}'\n`)
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain(`invalid model '${model}' in work_engine_preferences`)
-      expect(result.stdout).not.toContain(`prefer -> cursor@${model}`)
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("a pi preference with a provider/model pin is a supported harness", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: pi\n    model: anthropic/claude-opus-5-5\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> pi@anthropic/claude-opus-5-5")
-      expect(result.stdout).not.toContain("unsupported harness")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("tracked-only work_engine_mode prefer is honored", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initGitRepo(root)
-      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
-      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        CURRENT_VERSION_LINE + "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: cursor\n    model: composer\n",
-      )
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> cursor@composer")
-      expect(result.stdout).toContain(".compound-engineering/config.yaml exists")
-      expect(result.stdout).not.toContain("project issue(s) found")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("resolves local mode and tracked preferences independently", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initGitRepo(root)
-      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
-      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
-      await writeFile(path.join(root, ".compound-engineering", "config.yaml"), "work_engine_preferences:\n  - harness: claude\n")
-      await writeFile(path.join(root, ".compound-engineering", "config.local.yaml"), "work_engine_mode: prefer\n")
-      await writeFile(path.join(root, ".gitignore"), ".compound-engineering/*.local.yaml\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> claude@default")
-      expect(result.stdout).not.toContain("implementation engine unavailable")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("empty local work_engine_preferences replaces the team list", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initGitRepo(root)
-      await mkdir(path.join(root, ".compound-engineering"), { recursive: true })
-      await copyFile(configTemplate, path.join(root, ".compound-engineering", "config.example.yaml"))
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: claude\n",
-      )
-      await writeFile(path.join(root, ".compound-engineering", "config.local.yaml"), "work_engine_preferences: []\n")
-      await writeFile(path.join(root, ".gitignore"), ".compound-engineering/*.local.yaml\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("prefer requires work_engine_preferences")
-      expect(result.stdout).not.toContain("prefer -> claude@default")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  const enabledEngine = "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: codex\n"
-
-  test("a valid work_engine_effort map adds no warning and leaves the engine status unchanged", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, `${enabledEngine}work_engine_effort:\n  codex: xhigh  # team default\n  claude: "max"\n  'grok': high\n`)
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> codex@default")
-      expect(result.stdout).not.toContain("work_engine_effort")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test.each([
-    ["a scalar value", "work_engine_effort: xhigh\n", "work_engine_effort in config.local.yaml is not a map of harness to effort"],
-    ["a list value", "work_engine_effort:\n  - codex\n", "work_engine_effort in config.local.yaml is not a map of harness to effort"],
-    ["an unknown harness", "work_engine_effort:\n  mystery: high\n", "work_engine_effort in config.local.yaml names unknown harness 'mystery'"],
-    ["cursor", "work_engine_effort:\n  codex: high\n  cursor: high\n", "work_engine_effort in config.local.yaml names 'cursor', which takes no effort; ce-work treats Cursor entries as unavailable while it is set"],
-    ["pi", "work_engine_effort:\n  codex: high\n  pi: high\n", "work_engine_effort in config.local.yaml names 'pi', which takes no effort; ce-work treats Pi entries as unavailable while it is set"],
-    ["an unknown harness in an inline map", "work_engine_effort: {codex: high, mystery: low}\n", "work_engine_effort in config.local.yaml names unknown harness 'mystery'; ce-work ignores that entry"],
-    ["an inline pair with no value", "work_engine_effort: {codex}\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["an inline map with a repeated comma", "work_engine_effort: {codex: xhigh,, claude: max}\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["an inline map missing a comma between pairs", "work_engine_effort: {codex: xhigh claude: max}\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["a block entry whose value holds a second pair", "work_engine_effort:\n  codex: xhigh claude: max\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["a block entry with no value", "work_engine_effort:\n  codex:\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["a key whose quotes do not match", "work_engine_effort:\n  \"codex': xhigh\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["a value whose quotes do not match", "work_engine_effort: {codex: 'xhigh\"}\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["a key with no entries", "work_engine_effort:\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-    ["a key whose entries are all commented out", "work_engine_effort:\n  # codex: xhigh\ndocs_root_unused: x\n", "work_engine_effort in config.local.yaml is not a map of harness to effort; ce-work ignores the value"],
-  ])("work_engine_effort with %s warns and the engine stays available", async (_label, effort, warning) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, `${enabledEngine}${effort}`)
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain(warning)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> codex@default")
-      expect(result.stdout).not.toContain("engine unavailable")
-      expect(result.stdout).not.toContain("Project config healthy")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("a populated inline work_engine_effort map with quoted keys and values adds no warning", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, `${enabledEngine}work_engine_effort: {"codex": "xhigh", claude: max,}  # inline, trailing comma\n`)
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> codex@default")
-      expect(result.stdout).not.toContain("work_engine_effort")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("a local work_engine_effort map replaces the team map", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, "work_engine_effort: {}\n")
-      await writeFile(
-        path.join(root, ".compound-engineering", "config.yaml"),
-        `${enabledEngine}work_engine_effort:\n  mystery: high\n`,
-      )
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain("CE Work implementation engine: prefer -> codex@default")
-      expect(result.stdout).not.toContain("work_engine_effort")
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  test("an effort line inside a preferences entry is still an unsupported entry", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "ce-setup-health-"))
-
-    try {
-      await initConfiguredRepo(root, "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: codex\n    effort: xhigh\n")
-
-      const result = await runCheckHealth(root, "/usr/bin:/bin")
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain(
-        "CE Work implementation engine unavailable: unsupported work_engine_preferences entry: effort: xhigh",
-      )
+      expect(result.stdout).toContain("Say it in the request, or put a line such as 'Use Codex for implementation'")
+      expect(result.stdout).not.toContain("implementation engine")
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -1304,7 +915,7 @@ describe("ce-setup check-health cross-model peers prerequisite", () => {
 
 describe("ce-setup check-health Antigravity peer", () => {
   const registry = "https://github.com/agentclientprotocol/registry/blob/main/antigravity-acp/agent.json"
-  const enabledAntigravity = "work_engine_mode: prefer\nwork_engine_preferences:\n  - harness: antigravity\n"
+  const enabledAntigravity = "cross_model_peer: antigravity\n"
 
   async function runAntigravity(
     opts: { config?: string; agyCli?: boolean; runtime?: boolean; helperBeside?: boolean; explicitHelper?: boolean },
@@ -1339,32 +950,16 @@ describe("ce-setup check-health Antigravity peer", () => {
     }
   }
 
-  test("an antigravity work_engine_preferences entry validates clean", async () => {
+  test("a configured antigravity peer with its runtime installed is healthy", async () => {
     const result = await runAntigravity({ config: enabledAntigravity, runtime: true, helperBeside: true })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain("CE Work implementation engine: prefer -> antigravity@default")
-    expect(result.stdout).not.toContain("invalid harness")
+    expect(result.stdout).toContain("🟢  antigravity -- Gemini cross-model peer (runtime and helper found)")
     expect(result.stdout).toContain("Project config healthy")
   })
 
-  test("an antigravity effort outside low|medium|high warns with the allowed levels", async () => {
-    const result = await runAntigravity({ config: `${enabledAntigravity}work_engine_effort:\n  antigravity: xhigh\n` })
-
-    expect(result.stdout).toContain(
-      "work_engine_effort in config.local.yaml sets antigravity to 'xhigh'; Antigravity takes low, medium, or high",
-    )
-    expect(result.stdout).not.toContain("Project config healthy")
-  })
-
-  test("an antigravity effort within its levels adds no warning", async () => {
-    const result = await runAntigravity({ config: `${enabledAntigravity}work_engine_effort: {antigravity: "medium"}\n` })
-
-    expect(result.stdout).not.toContain("work_engine_effort")
-  })
-
   test("a configured peer with no runtime on PATH reports the missing runtime and the download", async () => {
-    const result = await runAntigravity({ config: "cross_model_peer: antigravity\n" })
+    const result = await runAntigravity({ config: enabledAntigravity })
 
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toContain("🟡  antigravity -- unavailable: Gemini cross-model peer")
@@ -1510,9 +1105,9 @@ describe("ce-setup check-health config template status", () => {
   })
 
   test("an unrecognized local key is an informational line that leaves the count alone", async () => {
-    const result = await run({ local: "work_engine_prefs: []\n" })
+    const result = await run({ local: "feedback_source: []\n" })
     expect(result.stdout).toContain(
-      "Unrecognized config key 'work_engine_prefs' in config.local.yaml (close match: work_engine_preferences)",
+      "Unrecognized config key 'feedback_source' in config.local.yaml (close match: feedback_sources)",
     )
     expect(result.stdout).toContain("Project config healthy")
   })

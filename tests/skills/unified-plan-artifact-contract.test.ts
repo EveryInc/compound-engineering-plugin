@@ -54,12 +54,6 @@ const ceWorkReturn = readRepoFile("skills/ce-work/references/return-to-caller.md
 const ceWorkLoop = readRepoFile("skills/ce-work/references/implementation-loop.md")
 const ceWorkStrategy = readRepoFile("skills/ce-work/references/execution-strategy.md")
 const ceWorkDocs = readRepoFile("docs/guides/ce-work.md")
-const ceWorkEngines = readRepoFile(
-  "skills/ce-work/references/execution-engines.md",
-)
-const crossModelExecution = readRepoFile(
-  "skills/ce-work/references/cross-model-execution.md",
-)
 const planMarkdownRendering = readRepoFile(
   "skills/ce-plan/references/markdown-rendering.md",
 )
@@ -236,7 +230,7 @@ describe("unified plan artifact contract", () => {
     expect(ceWorkTriage).toContain("Explicitly planned additions need not exist yet")
     expect(ceWorkIntake).toContain("Build a section map")
     expect(ceWorkStrategy).toContain("Do not send \"read the whole plan\"")
-    expect(ceWorkTriage).toContain("mode:return-to-caller <plan-path>")
+    expect(ceWorkTriage).toContain("The entire remaining string is the plan path, or a work statement the caller already sized")
     expect(ceWorkReturn).toContain("standalone_shipping_skipped: true")
   })
 
@@ -256,10 +250,7 @@ describe("unified plan artifact contract", () => {
     expect(lfgWorkReturn).toContain("standalone_shipping_skipped: true")
     expect(lfgWorkReturn).toContain("Do NOT decide the test strategy inside LFG")
     expect(lfgWorkReturn).toContain("invoke `ce-work` one more time in recovery mode")
-    expect(lfgWorkReturn).toContain("implementation_run:<safe-id>")
-    expect(lfgWorkReturn).toContain("When `actual_route` is `native` and `run_id` is `null`")
-    expect(lfgWorkReturn).toContain("repeat the original ce-work invocation once without an `implementation_run:` carrier")
-    expect(lfgWorkReturn).toContain("A non-native return without a safe run id remains blocked")
+    expect(lfgWorkReturn).toContain("Repeat the original invocation unchanged")
     expect(lfgWorkReturn).toContain("stop as blocked and report the missing fields")
   })
 
@@ -304,56 +295,24 @@ describe("unified plan artifact contract", () => {
     expect(lfgNextWorkHandoff).toMatch(/do not extend or edit the prior plan/i)
   })
 
-  test("lfg carries per-stage routing carriers at each stage seam", () => {
-    const carrier = lfgStageRouting
-    // The body's routing block became the Interaction clause of the outcome spine
-    // (lfg front-half restatement, 2026-09); the body keeps the condition that
-    // triggers the required read, and the reference owns the semantic-intent test.
+  test("lfg binds a named model to a stage and hands each stage what it can take", () => {
+    // The body keeps the condition that triggers the required read; the reference
+    // owns what counts as an assignment and which stage it binds to.
     expect(lfg).toMatch(/assigns planning or implementation to a model or harness[^\n]*`references\/stage-routing\.md`|`references\/stage-routing\.md`[^\n]*assigns planning or implementation to a model or harness/)
-    expect(carrier).toContain("semantic intent")
-    expect(carrier).toContain("not keyword or prompt-token matching")
-    expect(carrier).toContain("plain mention")
-    expect(carrier).toContain('"use Codex for implementation"')
-    expect(carrier).toContain('"only use Composer for implementation"')
-    for (const field of ["mode", "target", "model", "source"]) {
-      expect(carrier).toContain(`\`${field}\``)
-    }
-    expect(carrier).toContain("exactly these four fields")
-    expect(carrier).toContain("planning or review")
+    expect(lfgStageRouting).toContain('"use Codex for implementation" is an assignment')
+    expect(lfgStageRouting).toContain("Judge what the user means, not whether a keyword appears")
 
-    // Per-stage routing: planning routes to a plan_model carrier; an unscoped
-    // directive binds to implementation only and never broadens; the upfront
-    // disambiguation question is interactive-gated and headless runs never ask.
-    expect(carrier).toContain("Planning** routes to `ce-plan`")
-    expect(carrier).toContain("Scoped directive")
-    expect(carrier).toContain("Unscoped directive")
-    expect(carrier).toContain("implementation stage only")
-    expect(carrier).toContain("never broaden an unscoped directive")
-    expect(carrier).toMatch(/ask exactly \*\*one\*\* upfront question/i)
-    expect(carrier).toMatch(/disable-model-invocation.*headless run, never ask/is)
-    expect(carrier).toContain("default path is mandatory")
+    // An unscoped assignment binds to implementation only, and a headless run never asks.
+    expect(lfgStageRouting).toContain("It binds to implementation only")
+    expect(lfgStageRouting).toContain("ask one question before step 1")
+    expect(lfgStageRouting).toMatch(/headless or `disable-model-invocation` run, never ask/)
 
-    // Route 6 in intake.md threads the plan_model carrier to ce-plan beside the sanitized
-    // request; stage-routing.md owns its exact form.
-    expect(readFileSync(path.join(process.cwd(), "skills/lfg/references/intake.md"), "utf8")).toContain(
-      "`plan_model:<alias>` carrier",
-    )
-    const step1 = carrier
-    expect(step1).toContain("prefix the `ce-plan` invocation with its `plan_model:<alias>` carrier")
-    expect(step1).toMatch(/never woven into it/i)
-
-    const step2 = carrier
-    expect(step2).toContain("mode:return-to-caller implementation_engine:<compact-json> <plan-path-from-step-1>")
-    expect(step2).toContain("mode:return-to-caller implementation_engine:<compact-json> implementation_run:<safe-id> <plan-path-from-step-1>")
-    expect(step2).toContain('implementation_engine:{"mode":"prefer","target":"codex","model":null,"source":"lfg-current-turn"}')
-    expect(step2).toContain("standing per-checkout configuration")
-    expect(carrier).toContain("Do not construct a carrier from standing configuration")
-    expect(lfgWorkReturn).toContain("same `run_id`")
-  })
-
-  test("lfg's route-aware return gate preserves its shipping tail", () => {
-    expect(lfgWorkReturn).toContain("continue to step 3 exactly once")
-    expect(lfgWorkReturn).toContain("prominently disclosing its requested-versus-actual route/model")
+    // Planning takes a token beside the request; implementation is read from the conversation.
+    expect(readRepoFile("skills/lfg/references/intake.md")).toContain("`plan_model:<alias>`")
+    expect(lfgStageRouting).toContain("passed to `ce-plan` as a `plan_model:<alias>` token beside the request")
+    expect(lfgStageRouting).toMatch(/Implementation\*\* needs no token\. `ce-work`[^\n]*reads the user's instruction from the conversation/)
+    expect(lfgStageRouting).toContain("Keep the instruction as the user gave it, including any fallback order")
+    expect(lfgStageRouting).toContain("Remove every assignment from the feature request that enters planning")
   })
 
   test("review and publishing skills understand unified artifacts", () => {
@@ -434,15 +393,13 @@ describe("unified plan artifact contract", () => {
     // legacy alias still recognized so an old reference doesn't break.
     expect(ceWorkTriage).toMatch(/legacy aliases `mode:caller-owned-tail`/i)
     expect(ceWorkTriage).toMatch(/strip that token/i)
-    expect(ceWorkTriage).toMatch(/one compact JSON object prefixed exactly `implementation_engine:`/i)
-    expect(ceWorkTriage).toContain("after any mode token is stripped")
   })
 
   test("ce-work surfaces its caller-owned mode in discovery metadata and public docs", () => {
     // Description states the orchestrator-only branch; the flag grammar lives in
     // argument-hint and the body so the always-on catalog is not a procedure dump.
     expect(ceWork).toMatch(/description:.*outer orchestrator needs implementation and local verification only, without the shipping tail/i)
-    expect(ceWork).toMatch(/argument-hint:.*mode:return-to-caller \[implementation_engine:<compact-json>\] \[implementation_run:<safe-id>\] <plan path> for outer orchestrators/i)
+    expect(ceWork).toMatch(/argument-hint:.*mode:return-to-caller <plan path or work statement> for outer orchestrators/i)
     expect(ceWorkDocs).toContain("## Use Beneath an Outer Orchestrator")
     expect(ceWorkDocs).toContain("standalone_shipping_skipped: true")
     // Do not claim return-to-caller skips all simplification — Phase 2 Simplify as You Go still runs.
@@ -532,23 +489,10 @@ describe("unified plan artifact contract", () => {
     expect(planCorpus).toMatch(/Product Contract unchanged|changed: .*R-IDs/)
   })
 
-  test("execution engines keep progress visibility without a goal lane", () => {
-    expect(ceWorkEngines).toContain("Progress visibility (independent of tail ownership)")
-    expect(ceWorkEngines).toMatch(/must not open any PR/i)
-    for (const removed of ["create_goal", "goal-mode", "dynamic-workflow", "ultracode"]) {
-      expect(ceWorkEngines).not.toContain(removed)
-    }
-  })
-
   test("post-plan menu reference is loaded before Phase 5.3.8 and 5.4", () => {
     expect(planSkill).toMatch(/Read `references\/plan-handoff\.md` immediately before Phase 5\.3\.8 and 5\.4/i)
   })
 
-  test("ce-work defines the execution-engine selection lane", () => {
-    expect(ceWorkEngines).toContain("two implementation engines")
-    expect(ceWorkEngines).not.toContain("/goal Implement <plan-path>")
-    expect(ceWorkEngines).toContain("standalone_shipping_skipped: true")
-  })
 })
 
 describe("session-settled decision contract", () => {
@@ -756,28 +700,6 @@ describe("cross-layer ownership contract", () => {
     expect(ceWorkLoop).toContain("A KTD or Product Contract Key Decision carrying")
   })
 
-  test("every executor handoff reverse-resolves labeled Product Contract Key Decisions", () => {
-    // The invariant is #1234's: an objective or unit packet handed to an executor must
-    // reverse-resolve the labeled Key Decisions rather than copy requirements across
-    // layers. It belongs to whoever composes that text. ce-plan's SKILL.md menu bullet
-    // no longer composes an objective — it defers to plan-handoff.md, which the body
-    // STOP-loads before the menu renders — so the pin follows the composition, and the
-    // body is pinned to defer (see the ce-work menu test above).
-    const handoffs = [
-      sliceSection(
-        crossModelExecution,
-        "3. **Prepare one bounded unit packet.**",
-        "4. **Start one fixed author.**",
-      ),
-    ]
-
-    for (const handoff of handoffs) {
-      expect(handoff).toMatch(
-        /Product Contract Key Decision.*exact `Governs R…` links.*cited R-IDs/s,
-      )
-    }
-  })
-
   test("deepening strengthens at the owning entry and never restates owned rules into siblings", () => {
     expect(planDeepeningWorkflow).toContain("Strengthen at the owning entry.")
     expect(planDeepeningWorkflow).toContain(
@@ -787,11 +709,10 @@ describe("cross-layer ownership contract", () => {
 })
 
 describe("Product Contract section catalog and routing destinations", () => {
-  test("relevant prototype sources reach both native and external unit packets", () => {
+  test("relevant prototype sources reach the worker packet", () => {
     const native = readRepoFile("skills/ce-work/references/execution-strategy.md")
     const packetContract = "Include the active unit's prototype source citations with their qualifications about locality, availability, and the authority of requirements. Instruct the worker to inspect accessible, explicitly cited prototype decisions and selected screens or states before implementing the affected behavior, including when those sources are in another worktree. Keep edits and tests inside the assigned workspace."
     expect(native).toContain(packetContract)
-    expect(crossModelExecution).toContain(packetContract)
     expect(readRepoFile("skills/ce-plan/references/output-mode.md")).toContain(
       "**Repository file references inside the plan are repo-relative**",
     )

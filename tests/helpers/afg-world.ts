@@ -123,6 +123,19 @@ export const WELCOME = (terms: string) => "welcome:\n" + terms.split("\n").map((
 
 export const HANDS_OFF = "autonomous_profile: hands-off\nautonomous_checks:\n  - { run: true }\nautonomous_trusted_authors:\n  - dependabot[bot]\n"
 
+// Prevent background git maintenance/gc (including receive-pack on bare origin.git) from racing replay snapshots.
+const FIXTURE_GITCONFIG = [
+  "[maintenance]",
+  "\tauto = false",
+  "\tautoDetach = false",
+  "[gc]",
+  "\tauto = 0",
+  "\tautoDetach = false",
+  "[receive]",
+  "\tautogc = false",
+  "",
+].join("\n")
+
 export class World {
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-")))
   repo = path.join(this.root, "repo")
@@ -157,6 +170,7 @@ export class World {
 
   private build(bin: string, team: string | null, local?: string) {
     for (const d of [bin, this.fake, path.join(this.root, "home")]) mkdirSync(d)
+    writeFileSync(path.join(this.root, "home", ".gitconfig"), FIXTURE_GITCONFIG)
     writeFileSync(path.join(bin, "gh"), FAKE_GH)
     chmodSync(path.join(bin, "gh"), 0o755)
     this.git(this.root, "init", "-q", "--bare", "-b", "main", "origin.git")
@@ -174,16 +188,17 @@ export class World {
   }
 
   private fakeEnv(bin: string): NodeJS.ProcessEnv {
+    const home = path.join(this.root, "home")
     return {
       PATH: `${bin}:${process.env.PATH}`,
-      HOME: path.join(this.root, "home"),
+      HOME: home,
       FAKE_GH_DIR: this.fake,
       AFG_TURN_DIR: this.root,
       AFG_LOAD_LIMIT: "100000",
       AFG_NO_WAIT: "1",
       AFG_SPARE_LIMIT: "0",
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
       GIT_AUTHOR_NAME: "t",
       GIT_AUTHOR_EMAIL: "t@example.invalid",
       GIT_COMMITTER_NAME: "t",

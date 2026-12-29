@@ -84,7 +84,7 @@ describe("cross-model receipt-kernel parity", () => {
     }
   })
 
-  test.each([...SCRIPTS, "ce-work/scripts/cross-model-work.sh"])("%s lists the model ids --model accepts, not the effort-suffixed ones", async (rel) => {
+  test.each([...SCRIPTS])("%s lists the model ids --model accepts, not the effort-suffixed ones", async (rel) => {
     const src = await readFile(path.join(PLUGIN_ROOT, rel), "utf8")
     const fn = src.match(/^acpx_advertised_models\(\) \{[\s\S]*?^\}/m)?.[0]
     expect(fn).toBeDefined()
