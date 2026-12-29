@@ -83,4 +83,26 @@ describe("cross-model receipt-kernel parity", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test.each([...SCRIPTS, "ce-work/scripts/cross-model-work.sh"])("%s lists the model ids --model accepts, not the effort-suffixed ones", async (rel) => {
+    const src = await readFile(path.join(PLUGIN_ROOT, rel), "utf8")
+    const fn = src.match(/^acpx_advertised_models\(\) \{[\s\S]*?^\}/m)?.[0]
+    expect(fn).toBeDefined()
+    const session = {
+      models: { availableModels: [{ modelId: "gemini-4-neon-high" }, { modelId: "gemini-4-neon-low" }] },
+      configOptions: [
+        { id: "mode", options: [{ value: "default" }] },
+        { id: "model", options: [{ value: "gemini-4-neon" }, { value: "gemini-helium" }] },
+      ],
+    }
+    const dir = mkdtempSync(path.join(tmpdir(), "advertised-"))
+    try {
+      const log = path.join(dir, "stream.log")
+      writeFileSync(log, JSON.stringify({ jsonrpc: "2.0", id: 1, result: session }) + "\n")
+      const res = spawnSync("bash", ["-c", `${fn}\nacpx_advertised_models "$1"`, "_", log], { encoding: "utf8" })
+      expect(res.stdout.trim()).toBe("gemini-4-neon, gemini-helium")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
