@@ -310,6 +310,27 @@ def render(board):
     return "".join(out)
 
 
+def emit_stdout(text):
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return 0
+    except BrokenPipeError:
+        # Redirect stdout before exit so Python's shutdown flush does not emit an ignored BrokenPipeError (exit 120).
+        try:
+            fd = sys.stdout.fileno()
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            try:
+                if devnull != fd:
+                    os.dup2(devnull, fd)
+            finally:
+                if devnull != fd:
+                    os.close(devnull)
+        except (OSError, ValueError):
+            pass
+        return 1
+
+
 def main():
     ap = autonomous.Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--all", action="store_true")
@@ -331,10 +352,10 @@ def main():
     write(os.path.join(HOME, "board.json"), json.dumps(board, indent=1) + "\n")
     write(os.path.join(HOME, "board.md"), render(board))
     shown = board["repos"] if a.all else [r for r in board["repos"] if r["path"] == here]
-    print(json.dumps({"board": os.path.join(HOME, "board.md"), "repos": [
+    payload = json.dumps({"board": os.path.join(HOME, "board.md"), "repos": [
         {"repo": r["repo"], "running": r["running"], "unreadable": r["unreadable"], "run": [i for i in r["items"] if i["who"] == "run"],
-         "owner": sum(i["who"] == "owner" for i in r["items"]), "trail": r.get("trail")} for r in shown]}))
-    return 0
+         "owner": sum(i["who"] == "owner" for i in r["items"]), "trail": r.get("trail")} for r in shown]}) + "\n"
+    return emit_stdout(payload)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, World } from "../helpers/afg-world"
 
@@ -339,4 +339,79 @@ test.each([
     ])
     expect(md).toContain(`\`commit:${shaA}\` unrelated A: continue full sha A`)
   }
+})
+
+function runBoardWithStdoutMode(w: World, mode: "truncate-2000" | "closed-before-start" | "readonly-stdout") {
+  const home = path.join(w.root, "ce")
+  const harness = `
+import json, os, subprocess, sys
+mode, script = sys.argv[1], sys.argv[2]
+received = 0
+if mode == "readonly-stdout":
+    out_fd = os.open(os.devnull, os.O_RDONLY)
+    p = subprocess.Popen([sys.executable, script], stdout=out_fd, stderr=subprocess.PIPE, text=True)
+    os.close(out_fd)
+    _, err = p.communicate()
+else:
+    r_fd, w_fd = os.pipe()
+    if mode == "closed-before-start":
+        os.close(r_fd)
+        p = subprocess.Popen([sys.executable, script], stdout=w_fd, stderr=subprocess.PIPE, text=True)
+        os.close(w_fd)
+        _, err = p.communicate()
+    else:
+        p = subprocess.Popen([sys.executable, script], stdout=w_fd, stderr=subprocess.PIPE, text=True)
+        os.close(w_fd)
+        while received < 2000:
+            chunk = os.read(r_fd, 2000 - received)
+            if not chunk:
+                break
+            received += len(chunk)
+        os.close(r_fd)
+        _, err = p.communicate()
+print(json.dumps({"returncode": p.returncode, "stderr": err, "received": received}))
+`
+  const r = spawnSync("python3", ["-c", harness, mode, BOARD], {
+    cwd: w.repo,
+    env: { ...w.env, COMPOUND_ENGINEERING_HOME: home },
+    encoding: "utf8",
+  })
+  if (r.status !== 0) throw new Error(`harness failed (${r.status}): ${r.stderr}`)
+  const res = JSON.parse(r.stdout) as { returncode: number; stderr: string; received: number }
+  const afgDir = path.join(home, "afg")
+  return {
+    ...res,
+    files: readdirSync(afgDir).sort(),
+    boardJson: JSON.parse(readFileSync(path.join(afgDir, "board.json"), "utf8")),
+    boardMd: readFileSync(path.join(afgDir, "board.md"), "utf8"),
+    reposJson: JSON.parse(readFileSync(path.join(afgDir, "repos.json"), "utf8")),
+  }
+}
+
+test.each([
+  ["large output truncated by early reader close", "truncate-2000", true],
+  ["tiny buffered output with reader already closed", "closed-before-start", false],
+] as const)("a closed stdout pipe exits nonzero quietly after saving both board files (%s)", (_label, mode, large) => {
+  const w = new World(HANDS_OFF).begin()
+  if (large) addLedger(w, { event: "park", item: "idea:big", why: "x".repeat(300_000), recommend: "continue", needs: "later" })
+  const res = runBoardWithStdoutMode(w, mode)
+  expect(res.returncode).toBe(1)
+  expect(res.stderr).toBe("")
+  if (large) expect(res.received).toBe(2000)
+  expect(res.files).toEqual(["board.json", "board.md", "repos.json"])
+  expect(res.reposJson).toEqual([w.repo])
+  expect(res.boardJson.repos[0].path).toBe(w.repo)
+  expect(res.boardMd).toContain("# In flight")
+  if (large) {
+    expect(res.boardJson.repos[0].items.some((i: any) => i.id === "idea:big")).toBe(true)
+    expect(res.boardMd).toContain("`idea:big`")
+  }
+})
+
+test("a non-BrokenPipeError stdout failure is not suppressed", () => {
+  const w = new World(HANDS_OFF).begin()
+  const res = runBoardWithStdoutMode(w, "readonly-stdout")
+  expect(res.returncode).not.toBe(0)
+  expect(res.stderr).toContain("OSError")
+  expect(res.stderr).not.toContain("BrokenPipeError")
 })
