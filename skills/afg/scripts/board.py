@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Everything in flight, in every repository afg has run in on this machine.
 
-Derived each time from GitHub and each repository's ledger, so nothing has to be
-remembered to be found. With each repository comes its trail of the last week: what its
-runs chose, what no audit covered, what an audit led a run to correct, and what a reader
-flagged. Reads only; writes the registry and the board:
+Derived from GitHub and each repository's ledger when refreshed, carrying prior
+snapshots with their observation time for repositories not refreshed in this run.
+With each repository comes its trail of the last week: what its runs chose, what no
+audit covered, what an audit led a run to correct, and what a reader flagged. Reads
+only; writes the registry and the board:
   ~/.compound-engineering/afg/repos.json   where afg has run
   ~/.compound-engineering/afg/board.json   the board
   ~/.compound-engineering/afg/board.md     the same, for a person
 
-  board.py              register this repository, rebuild, print what needs a next step here
-  board.py --all        rebuild and print every repository
+  board.py              register and refresh this repository, carry other snapshots, print this repository
+  board.py --all        refresh and print every registered repository
   board.py --forget P   stop following a repository
 Python 3.9, no dependencies.
 """
@@ -64,6 +65,23 @@ def origin(path):
     url = (run(["git", "config", "--get", "remote.origin.url"], path) or "").strip()
     name = url.split("github.com", 1)[-1].lstrip(":/") if "github.com" in url else ""
     return name[:-4] if name.endswith(".git") else name.rstrip("/") or None
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def timestamp(value):
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if not s or "\n" in s or "\r" in s:
+        return None
+    try:
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return s if t.tzinfo is not None else None
 
 
 def hours(iso):
@@ -173,7 +191,7 @@ def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):
 
 def look(path):
     name, rows = origin(path), [r for r in ledger(path) if isinstance(r, dict) and "event" in r]
-    out = {"path": path, "repo": name, "items": [], "unreadable": []}
+    out = {"path": path, "repo": name, "observed_at": None, "freshness": "current", "items": [], "unreadable": []}
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():
@@ -253,6 +271,31 @@ def look(path):
     out["running"] = bool(state.get("token")) and age is not None and age < 3
     seen = autonomous.trail(rows)
     out["trail"] = {k: seen[k] for k in ("choices", "unchecked", "unchecked_jobs", "corrected", "audit", "flags")}
+    out["observed_at"] = now_iso()
+    return out
+
+
+def unavailable_entry(path):
+    return {"path": path, "repo": None, "observed_at": None, "freshness": "unavailable",
+            "items": [], "unreadable": ["the checkout"], "running": False}
+
+
+def carry(prev, path):
+    observed = timestamp(prev.get("observed_at"))
+    was_unavailable = prev.get("freshness") == "unavailable" or (
+        observed is None and prev.get("repo") is None and not prev.get("items")
+        and prev.get("unreadable") == ["the checkout"] and not prev.get("trail")
+    )
+    if was_unavailable:
+        return unavailable_entry(path)
+    out = dict(prev)
+    out["path"] = path
+    out.setdefault("repo", None)
+    out.setdefault("items", [])
+    out.setdefault("unreadable", [])
+    out.setdefault("running", False)
+    out["observed_at"] = observed
+    out["freshness"] = "cached"
     return out
 
 
@@ -284,28 +327,55 @@ def trail_lines(t):
     return "\n".join(out) + "\n"
 
 
-def line(i):
-    late = "" if i["who"] != "run" or (i["idle_hours"] or 0) < STALE_HOURS else f" **idle {i['idle_hours']:.0f} h**"
+def line(i, cached=False):
+    late = "" if i["who"] != "run" or (i["idle_hours"] or 0) < STALE_HOURS else f" **idle {i['idle_hours']:.0f} h{' at snapshot' if cached else ''}**"
     label = f"[{i['id']}]({i['url']})" if i.get("url") else f"`{i['id']}`"
     return f"- {label} {' '.join(i['title'].split())[:110]}: {' '.join(i['step'].split())[:200]}{late}"
 
 
 def render(board):
-    out = [f"# In flight\n\nRebuilt {board['at']} from GitHub and each repository's ledger.\n"]
-    for r in board["repos"]:
-        mine = [i for i in r["items"] if i["who"] == "run"]
-        owner = [i for i in r["items"] if i["who"] == "owner" and i["by"] == "afg"]
-        yours = [i for i in r["items"] if i["by"] == "owner"]
-        out.append(f"\n## {r['repo'] or r['path']}{'' if r['running'] else ' (no run now)'}\n")
-        for title, items in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours),
-                             ("Waiting (by main as last fetched)", [i for i in r["items"] if i["who"] == "waiting"])):
-            if items:
-                out.append(f"\n{title}:\n" + "\n".join(line(i) for i in items) + "\n")
-        for u in r["unreadable"]:
+    repos = board["repos"]
+    refreshed = sum(r.get("freshness") == "current" for r in repos)
+    if refreshed == len(repos):
+        header = f"Rebuilt {board['at']} from GitHub and each repository's ledger."
+    elif refreshed == 0:
+        header = f"Updated {board['at']} (no repositories refreshed; entries keep prior snapshots or are unavailable)."
+    else:
+        header = f"Updated {board['at']} ({refreshed} of {len(repos)} repositories refreshed; others keep prior snapshots or are unavailable)."
+    out = [f"# In flight\n\n{header}\n"]
+    for r in repos:
+        items = r.get("items") or []
+        unreadable = r.get("unreadable") or []
+        freshness = r.get("freshness")
+        observed = timestamp(r.get("observed_at"))
+        cached = freshness not in ("current", "unavailable")
+        mine = [i for i in items if i["who"] == "run"]
+        owner = [i for i in items if i["who"] == "owner" and i["by"] == "afg"]
+        yours = [i for i in items if i["by"] == "owner"]
+        if freshness == "current":
+            suffix = "" if r.get("running") else " (no run now)"
+            note = ""
+        elif freshness == "unavailable":
+            suffix = " (unavailable; not observed)"
+            note = ""
+        else:
+            run_state = "was running" if r.get("running") else "no run then"
+            if observed:
+                suffix = f" (cached from {observed}; {run_state})"
+                note = f"\nCached snapshot from {observed}; not refreshed in this build (run state and idle times are from then).\n"
+            else:
+                suffix = f" (cached, observation time unknown; {run_state})"
+                note = "\nCached snapshot from an earlier board; observation time unknown (run state and idle times may be stale).\n"
+        out.append(f"\n## {r.get('repo') or r['path']}{suffix}\n{note}")
+        for title, group in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours),
+                             ("Waiting (by main as last fetched)", [i for i in items if i["who"] == "waiting"])):
+            if group:
+                out.append(f"\n{title}:\n" + "\n".join(line(i, cached=cached) for i in group) + "\n")
+        for u in unreadable:
             out.append(f"\nCould not read {u}.\n")
         # An entry kept from a board written before there was a trail has none.
         out.append(trail_lines(r.get("trail") or {}))
-        if not r["items"] and not r["unreadable"]:
+        if not items and not unreadable:
             out.append("\nNothing in flight.\n")
     return "".join(out)
 
@@ -344,16 +414,19 @@ def main():
     elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "compound-engineering", "afg")):
         repos.append(here)
     write(registry, json.dumps(repos, indent=1) + "\n")
-    old = {r["path"]: r for r in read(os.path.join(HOME, "board.json"), {}).get("repos", [])}
+    prev_board = read(os.path.join(HOME, "board.json"), {})
+    prev_repos = prev_board.get("repos") if isinstance(prev_board, dict) else []
+    old = {r["path"]: r for r in (prev_repos or []) if isinstance(r, dict) and isinstance(r.get("path"), str)}
     wanted = [p for p in repos if a.all or p == here]
     seen = {p: look(p) for p in wanted if os.path.isdir(p)}
-    board = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-             "repos": [seen.get(p) or old.get(p) or {"path": p, "repo": None, "items": [], "unreadable": ["the checkout"], "running": False} for p in repos]}
+    board = {"at": now_iso(),
+             "repos": [seen[p] if p in seen else carry(old[p], p) if p in old else unavailable_entry(p) for p in repos]}
     write(os.path.join(HOME, "board.json"), json.dumps(board, indent=1) + "\n")
     write(os.path.join(HOME, "board.md"), render(board))
     shown = board["repos"] if a.all else [r for r in board["repos"] if r["path"] == here]
     payload = json.dumps({"board": os.path.join(HOME, "board.md"), "repos": [
-        {"repo": r["repo"], "running": r["running"], "unreadable": r["unreadable"], "run": [i for i in r["items"] if i["who"] == "run"],
+        {"repo": r["repo"], "freshness": r["freshness"], "observed_at": r["observed_at"], "running": r["running"],
+         "unreadable": r["unreadable"], "run": [i for i in r["items"] if i["who"] == "run"],
          "owner": sum(i["who"] == "owner" for i in r["items"]), "trail": r.get("trail")} for r in shown]}) + "\n"
     return emit_stdout(payload)
 
