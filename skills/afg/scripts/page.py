@@ -63,7 +63,7 @@ def build(core, repo, policy, rows, number, sha, shots):
         files.append(name)
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
-    checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
+    checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("Saved checks", "no recorded results on this version")]
     r = core.receipt(rows, subject, head, base, "review") or core.carried_review(rows, subject, head, base)
     checks.append(("Independent review", review_result(r)))
     for text in core.judged(policy, kinds):

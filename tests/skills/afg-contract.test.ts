@@ -717,6 +717,71 @@ describe("the page a person reads", () => {
     expect(page.waiting_for).toEqual([])
     expect(page.html).toContain("Nothing needs you: it can land.")
   })
+
+  test("reports absent saved-check results without claiming tests did not run when a rule records separate test runs", () => {
+    const w = world(H3).begin()
+    const j = job(w, "climb", "--kind", "speed", ...DECIDED).json.job
+    const head = w.pr(7, { "db/migrate/1_x.rb": "add_column :a, :b, :string\n" }, { login: ME })
+    expect(w.run(["adopt", "--token", w.token, "--job", j, "--pr", "7", "--head", head]).json.reasons).toBeUndefined()
+    const blocked = w.run(["test", "--token", w.token, "--pr", "7"])
+    expect(blocked.code).toBe(1)
+    expect(blocked.json.reasons).toEqual(["hard-limit"])
+    for (const r of w.run(["policy"]).json.kinds.speed.rules) {
+      expect(w.run([
+        "rule", "--token", w.token, "--pr", "7", "--rule", r, "--head", head,
+        "--verdict", "pass", "--why", "separate test suite passed on this version",
+      ]).json.recorded).toBe("pass")
+    }
+
+    const page = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(page.html).toContain("<td>Saved checks</td><td>no recorded results on this version</td>")
+    expect(page.html).not.toContain("not run on this version")
+    expect(page.html).not.toContain("<td>The tests</td>")
+    expect(page.html).toContain("yes: separate test suite passed on this version")
+    expect(page.html).toContain("<td>Independent review</td><td>not done on this version</td>")
+    expect(new Set(page.why_you)).toEqual(new Set([
+      "The contract says a person looks at this kind of work.",
+      "It touches something only a person may land.",
+    ]))
+    expect(page.waiting_for).toEqual(["test-missing", "review-missing"])
+    expect(new Set(w.gate().reasons)).toEqual(new Set(["hard-limit", "contract-human", "test-missing", "review-missing"]))
+  })
+
+  test("a direct page without a matching test receipt reports absent saved-check results", () => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    const id = job(w, "stack").json.job
+    w.git(w.repo, "checkout", "-q", "--detach", "origin/main")
+    w.write("lib/app.rb", "new\n")
+    const sha = w.commit("work", ["lib/app.rb"])
+    w.git(w.repo, "checkout", "-q", "main")
+    expect(w.run(["adopt", "--token", w.token, "--job", id, "--sha", sha]).json.reasons).toBeUndefined()
+
+    const page = w.run(["page", "--sha", sha, "--inline"]).json
+    expect(page.html).toContain("<td>Saved checks</td><td>no recorded results on this version</td>")
+    expect(page.html).not.toContain("not run on this version")
+    expect(page.html).not.toContain("<td>The tests</td>")
+    expect(page.html).toContain("<td>Independent review</td><td>not done on this version</td>")
+    expect(page.waiting_for).toEqual(["test-missing", "review-missing"])
+  })
+
+  test.each([
+    ["passes", "true", "passes", []],
+    ["FAILS", "false", "FAILS", ["test-failed"]],
+  ] as const)("preserves matching saved-check command results (%s)", (_label, cmd, expected, testReasons) => {
+    const w = world(H3, HANDS_OFF.replace("{ run: true }", `{ run: ${cmd} }`)).begin()
+    const j = job(w, "climb", "--kind", "speed", ...DECIDED).json.job
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    expect(w.run(["adopt", "--token", w.token, "--job", j, "--pr", "7", "--head", head]).json.reasons).toBeUndefined()
+    const tested = w.run(["test", "--token", w.token, "--pr", "7"])
+    expect(tested.json.ok).toBe(expected === "passes")
+
+    const page = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(page.html).toContain(`<td>${cmd}</td><td>${expected}</td>`)
+    expect(page.html).not.toContain("<td>Saved checks</td>")
+    expect(page.html).not.toContain("no recorded results on this version")
+    expect(page.html).toContain("<td>Independent review</td><td>not done on this version</td>")
+    expect(page.waiting_for).toEqual([...testReasons, "review-missing", "rule-unjudged"])
+  })
 })
 
 describe("promises", () => {
