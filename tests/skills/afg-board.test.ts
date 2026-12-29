@@ -565,9 +565,12 @@ test("partial refresh marks carried repos cached, keeps real observed_at across 
   expect(first.board.repos[0]).toMatchObject({ repo: "o/alpha", freshness: "current", observed_at: t1, running: true })
   expect(first.md).toContain(`Rebuilt ${t1} from GitHub and each repository's ledger.`)
 
-  const alphaCallsBefore = alpha.calls().length
+  // The invoking world's fake records requests for every repository.
+  const callsBefore = beta.calls().length
   const partial1 = boardAt(beta.repo, beta.env, home, t2)
-  expect(alpha.calls().length).toBe(alphaCallsBefore)
+  const requested = beta.calls().slice(callsBefore).flat()
+  expect(requested).toContain("o/beta")
+  expect(requested).not.toContain("o/alpha")
   expect(partial1.out.repos).toHaveLength(1)
   expect(partial1.out.repos[0]).toMatchObject({ repo: "o/beta", freshness: "current", observed_at: t2, running: false })
   const carried1 = partial1.board.repos.find((r: any) => r.path === alpha.repo)
