@@ -26,6 +26,7 @@ const TIER_OVERRIDE_PATTERNS = [
   /platform's mid-tier model/,
   /platform mid-tier model/,
   /mid-tier model class/,
+  /Use a mid-tier model/,
   /model:\s*"haiku"/,
   /model:\s*"sonnet"/,
   /model:\s*"opus"/,
@@ -50,7 +51,7 @@ const EXPECTED_EMITTERS = [
   "skills/ce-pov/references/grounding.md",
   "skills/ce-simplify-code/references/reviewer-dispatch.md",
   "skills/ce-sweep/references/model-tiers.md",
-  "skills/ce-work/references/worker-model.md",
+  "skills/ce-work/references/execution-strategy.md",
 ]
 
 function proseOnly(markdown: string): string {

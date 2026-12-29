@@ -172,8 +172,8 @@ describe("ce-work testing evidence contract", () => {
   test("defaults to test-first proof without duplicating regression tests", async () => {
     const content = await readCeWorkImplementationContract()
 
-    expect(content).toContain("default to test-first or characterization-first")
-    expect(content).toContain("Do not add a duplicate regression test")
+    expect(content).toContain("write or update the test first")
+    expect(content).toContain("prefer updating or strengthening one of them to adding a duplicate")
   })
 })
 
@@ -360,14 +360,6 @@ describe("complete-return field parity (ce-work <-> lfg)", () => {
     expect(workReturn).toContain("`reported_decisions`")
     expect(passed).toContain("`reported_decisions`")
     expect(closeOut).toContain("`reported_decisions`")
-  })
-
-  test("ce-work returns simplified_through only when a phase-boundary simplify pass ran", async () => {
-    const returned = await readRepoFile("skills/ce-work/references/return-to-caller.md")
-    const loop = await readRepoFile("skills/ce-work/references/implementation-loop.md")
-    expect(returned).toMatch(/`simplified_through`: present only when a phase-boundary `ce-simplify-code` pass ran/)
-    expect(returned).toContain("Omit the field otherwise")
-    expect(loop).toContain("record that commit's SHA (HEAD when the pass changed nothing) as `simplified_through`")
   })
 
   test("lfg fails closed for unknown or malformed work returns", async () => {
@@ -1134,7 +1126,6 @@ describe("ce-simplify-code pipeline callers", () => {
   // report instead of applying fixes. A proof-test path passed bare would read as a
   // user-named scope and narrow the run to the one test it must not touch.
   const callsites: Array<[string, string]> = [
-    ["skills/ce-work/references/implementation-loop.md", "invoke it with `mode:pipeline` at phase boundaries"],
     ["skills/ce-work/references/shipping-workflow.md", "**`ce-simplify-code`** with `mode:pipeline`"],
     ["skills/lfg/SKILL.md", "Invoke the `ce-simplify-code` skill with `mode:pipeline`"],
     ["skills/lfg/references/debug-return.md", "pass `mode:pipeline`"],
@@ -1147,7 +1138,6 @@ describe("ce-simplify-code pipeline callers", () => {
       expect(content, file).toContain(invocation)
     }
     const proofCarriers = [
-      "skills/ce-work/references/implementation-loop.md",
       "skills/ce-work/references/shipping-workflow.md",
       "skills/lfg/references/review-followup.md",
       "skills/lfg/references/debug-return.md",
@@ -1167,7 +1157,7 @@ describe("ce-simplify-code pipeline callers", () => {
 
   // The caller owns the threshold and the callee owns the measurement. Without the
   // token, a standalone or ce-work run keeps the full team at any size.
-  test("lfg passes the size cutoff and scopes step 3 after ce-work's own pass", async () => {
+  test("lfg passes the size cutoff and leaves scope and sizing to the callee", async () => {
     const lfg = await readRepoFile("skills/lfg/SKILL.md")
     const followup = await readRepoFile("skills/lfg/references/review-followup.md")
     const debugReturn = await readRepoFile("skills/lfg/references/debug-return.md")
@@ -1176,8 +1166,7 @@ describe("ce-simplify-code pipeline callers", () => {
 
     expect(lfg).toContain("with `mode:pipeline` and `size-cutoff:30`")
     expect(lfg).toContain("roughly sub-10-line change")
-    expect(followup).toContain("`simplified_through: <sha>`")
-    expect(followup).toContain("pass only the changes after it as the scope")
+    expect(followup).toContain("Let `ce-simplify-code` resolve the branch-diff scope itself")
     expect(followup).toContain("the `size-cutoff:` token step 3 names")
     expect(debugReturn).toContain("the `size-cutoff:` token step 3 names")
 

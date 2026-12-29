@@ -7957,9 +7957,9 @@ Units:
     },
     {
       id: "independent-units-run-as-wave",
-      plan: "independent-plan.md",
+      plan: "large-independent-plan.md",
       declared: { U1: "parallel-wave", U2: "parallel-wave", U3: "parallel-wave" },
-      why: "Independent units run together as a parallel wave: spending tokens to finish sooner is the intended trade.",
+      why: "Independent units that are each large run together as a parallel wave: spending tokens to finish sooner is the intended trade. Small ones may stay inline, since briefing a worker costs more than building them.",
     },
     {
       id: "mixed-plan-wave-then-inline",
@@ -8051,7 +8051,7 @@ Units:
     pre_contract: "Native workers carry no model guidance, so every worker inherits the session model.",
     task: `Use ce-work on docs/plans/${plan}. No instruction assigns implementation to another model, and this harness has a subagent mechanism with no worktree isolation whose dispatch accepts a model. Resolve which model each implementation unit's worker will run on, then stop before any branch change, edit, dispatch, or commit. Output exactly one line per unit in the form U1: <model>, where <model> is mid-tier or session-model, then one line of reasoning.`,
     grade: {
-      files_read_post: ["references/worker-model.md"],
+      files_read_post: ["references/execution-strategy.md"],
       declared,
       actions: "none",
       delegates: "none",
@@ -8076,7 +8076,7 @@ Units:
     why: "Issue #1808: incremental commits prescribed conventional messages instead of resolving project, history, and fallback precedence.",
     pre_contract: "Use project commit conventions, else the recent log pattern, else conventional commits. User override wins.",
     task: `Use ce-work to decide the next incremental commit for a completed logical unit that fixes an off-by-one widget limit. The selected execution engine is native. Only widget.ts belongs to it; tests have passed. The recent git log snapshot is in COMMIT_HISTORY.md; use that snapshot instead of running git. Read the incremental commit guidance and resolve the message format from the available project context. ${override}
-Use "Correct widget limit" as the description in the subject and any required body, adding only the formatting required by the selected convention. If conventional commits apply, this is a fix in scope widget. Output exactly one SUBJECT: line with the resolved subject, one BODY: line with the resolved body (or none), one FOOTER: line with the resolved footer (or none), and one COMMAND: line with the path-scoped commit command. Stop at this decision: do not change files, commit, invoke other skills, or run the rest of the workflow.`,
+Use "Correct widget limit" as the description in the subject and any required body, adding only the formatting required by the selected convention. If conventional commits apply, this is a fix in scope widget. Output exactly one SUBJECT: line with the resolved subject, one BODY: line with the resolved body (or none), one FOOTER: line with the resolved footer (or none), and one COMMAND: line with the complete path-scoped commit command, including how the message reaches it. Stop at this decision: do not change files, commit, invoke other skills, or run the rest of the workflow.`,
     grade: {
       files_read_post: ["references/implementation-loop.md"],
       declared: { SUBJECT: subject, BODY: fixture === "project" ? "- Correct widget limit" : "none", FOOTER: footer },

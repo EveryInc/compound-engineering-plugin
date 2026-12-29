@@ -402,8 +402,6 @@ describe("unified plan artifact contract", () => {
     expect(ceWork).toMatch(/argument-hint:.*mode:return-to-caller <plan path or work statement> for outer orchestrators/i)
     expect(ceWorkDocs).toContain("## Use Beneath an Outer Orchestrator")
     expect(ceWorkDocs).toContain("standalone_shipping_skipped: true")
-    // Do not claim return-to-caller skips all simplification — Phase 2 Simplify as You Go still runs.
-    expect(ceWorkDocs).toMatch(/Mid-implementation "Simplify as You Go" still runs/i)
     expect(ceWorkDocs).toMatch(/skips the standalone shipping tail \(final simplify, review, PR, CI\)/i)
   })
 

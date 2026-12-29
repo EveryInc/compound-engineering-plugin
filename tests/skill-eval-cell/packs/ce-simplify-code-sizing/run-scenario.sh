@@ -22,17 +22,12 @@ case "$S" in
   par_single) V=par; TASK="mode:pipeline size-cutoff:30 proof-test:tests/loyalty.test.ts$CALLER" ;;
   par_team) V=par; TASK="mode:pipeline proof-test:tests/loyalty.test.ts$CALLER" ;;
   lfg5) V=l5; SKILL=lfg; WITH=(--with-skill ce-simplify-code) ;;
-  lfg_ae6) V=ae6; SKILL=lfg; WITH=(--with-skill ce-simplify-code) ;;
   lfg_md) V=md; SKILL=lfg; WITH=(--with-skill ce-simplify-code) ;;
   *) echo "unknown scenario: $S" >&2; exit 2 ;;
 esac
 "$HERE/build-fixture.sh" "$FIX" "$V" >/dev/null || exit 2
 if [ "$SKILL" = lfg ]; then
-  FILES="src/orders.ts"; EXTRA=""
-  if [ "$S" = lfg_ae6 ]; then
-    FILES="src/orders.ts, tests/totals.test.ts, tests/discount.test.ts"
-    EXTRA="simplified_through: $(cat "$FIX/.git/SIMPLIFIED_THROUGH")"$'\n'
-  fi
+  FILES="src/orders.ts"
   [ "$S" = lfg_md ] && FILES="skills/release-notes/SKILL.md, skills/release-notes/references/part-2.md, skills/release-notes/references/part-3.md, skills/release-notes/references/part-4.md, skills/release-notes/references/part-5.md"
   TASK="You are resuming this lfg run at step 3. Step 1's work source was a one-pass statement, so there is no plan. Step 2 invoked ce-work with mode:return-to-caller, and it returned:
 
@@ -41,7 +36,7 @@ plan_path: null
 changed_files: [$FILES]
 verification_results: bun test passed
 behavior_change: true
-${EXTRA}standalone_shipping_skipped: true
+standalone_shipping_skipped: true
 
 Run step 3 only, then stop and report what step 3 did. No one is available to answer questions."
 fi

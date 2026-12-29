@@ -70,7 +70,7 @@ describe("ce-work native characterization", () => {
   test("runs small work inline and holds an isolated worker to the session's base commit", async () => {
     const strategy = await readStrategy()
 
-    expect(strategy).toMatch(/\*\*Inline\*\* \| Trivial work/)
+    expect(strategy).toContain("Run every other unit inline in this context")
     // Worktree-isolated dispatch must verify snapshot fidelity: a harness-cut
     // worktree can be based on the primary checkout's default branch, not the
     // session's tree (skills/ce-code-review/references/dispatch-reviewers.md).
@@ -119,67 +119,41 @@ describe("ce-work native characterization", () => {
 
   test("bounds worker scope while leaving canonical verification and commits with the orchestrator", async () => {
     const strategy = await readStrategy()
-    const dispatch = strategy.slice(strategy.indexOf("Dispatch uses your harness's subagent/worker mechanism"))
 
-    expect(dispatch).toContain("**bounded unit packet**")
-    expect(dispatch).toContain("A downstream worker may narrow that unit and authority, never broaden either")
-    expect(dispatch).toContain("Do not send \"read the whole plan\"")
-    expect(dispatch).toContain("**No canonical commits.**")
-    expect(dispatch).toContain("**orchestrator owns staging, the canonical commits, and the authoritative test runs**")
-    expect(dispatch).toContain("A worker in the shared workspace runs no Git command that writes the index")
-    expect(dispatch).toContain("Review, test, commit, and retire each unit in dependency order — the orchestrator owns commits")
+    expect(strategy).toContain("**bounded unit packet**")
+    expect(strategy).toContain("A downstream worker may narrow that unit and authority, never broaden either")
+    expect(strategy).toContain("Do not send \"read the whole plan\"")
+    expect(strategy).toContain("No canonical commits: this session makes the commits and runs the authoritative tests")
+    // #1598: a shared-workspace worker that writes the index corrupts its siblings' work.
+    expect(strategy).toContain("let no worker write the git index")
+    expect(strategy).toContain("wait for the whole batch to finish before you test or commit any of it")
+    // #1383: one rejected optional argument collapsed a whole batch of dispatches into inline work.
+    expect(strategy).toContain("Correct a rejected call once, and queue a unit refused for capacity until a slot frees")
+    // #2044: a worker never sees the conversation, so limits the plan lacks must travel in the brief.
+    expect(strategy).toContain("The user's stated limits from this run that bear on the unit, in the user's words")
   })
 
-  test("uses a fresh single-use context for each dispatched worker while preserving inline execution", async () => {
-    const strategy = await readStrategy()
-    const dispatch = strategy.slice(strategy.indexOf("Dispatch uses your harness's subagent/worker mechanism"))
-
-    expect(dispatch).toContain("**Fresh worker invariant:**")
-    expect(dispatch).toContain("When dispatching an implementation unit to a subagent worker, create a new worker context")
-    expect(dispatch).toContain("never receive a different unit")
-    expect(dispatch).toContain("never retask it or retain idle implementation workers for reuse")
-    expect(dispatch).toContain("Inline execution creates no worker context or handle, so it has nothing to retire")
-    // #1336's scar is retire-per-unit at each action site; the close/release
-    // conditional is stated once, in the fresh worker invariant, and the
-    // after-sites point back to it rather than restating it.
-    expect(dispatch).toMatch(/Invoke an explicit close\/release operation only when the active harness exposes one and assigns that lifecycle action to the caller/)
-    expect(dispatch).toMatch(/After each serial unit:.*If the unit used a subagent worker, retire its handle per the fresh worker invariant.*dispatch the next worker unit in a new worker context/s)
-    expect(dispatch).toContain("An inline unit has no worker handle to retire; start the next unit directly")
-    expect(dispatch).toMatch(/After a parallel batch.*create its canonical commit, then immediately retire that unit's worker per the fresh worker invariant before considering the next/s)
-    expect(dispatch).toContain("never infer manual cleanup commands from the provider name")
+  test("gives each dispatched worker one unit and never reuses it", async () => {
+    expect(await readStrategy()).toContain("Give each worker one unit, and never send a finished worker a different one")
   })
 
   test("tells every implementation writer to keep plan IDs out of the files it writes", async () => {
     const loop = await readRepoFile("skills/ce-work/references/implementation-loop.md")
-    const strategy = await readRepoFile("skills/ce-work/references/execution-strategy.md")
+    const build = sliceSection(loop, "## What to build", "## Proof")
 
-    expect(loop).toMatch(/\*\*Plan IDs stay out of written files\.\*\*[^\n]*Keep them out of the files the work writes/)
-    expect(strategy).toMatch(/\*\*Plan IDs stay out of written files\*\* rules? from `references\/implementation-loop\.md`, verbatim/)
+    // Workers get "What to build" verbatim, so the rule reaches them only while it stays in that section.
+    expect(build).toMatch(/\*\*Plan IDs stay out of written files\.\*\*[^\n]*Keep them out of the files the work writes/)
+    expect(await readStrategy()).toContain("The **What to build** and **Proof** sections of `references/implementation-loop.md`, verbatim")
   })
 
-  test("separates scheduling from workspace selection and declines unsafe waves", async () => {
-    const loop = await readRepoFile("skills/ce-work/references/implementation-loop.md")
-    const gate = sliceSection(await readStrategy(), "**Parallel Safety Check**", "Dispatch uses your harness's subagent/worker mechanism")
+  test("runs units in parallel only when nothing they need or write is shared", async () => {
+    const strategy = await readStrategy()
+    const gate = sliceSection(strategy, "Units are independent only when", "**Workspaces.**")
 
-    expect(gate).toContain("separate from workspace selection")
-    expect(gate).toContain("decline parallelism")
-    expect(gate).toContain("dependencies")
-    expect(gate).toContain("declared files")
-    expect(gate).toContain("shared types/APIs/interfaces")
-    expect(gate).toContain("migrations")
-    expect(gate).toContain("lockfiles")
-    expect(gate).toContain("generated")
-    expect(gate).toContain("registry")
-    expect(gate).toContain("config")
-    expect(gate).toContain("environment singleton")
-    expect(gate).toContain("expected merge")
-    expect(gate).toContain("3-5")
-    expect(gate).toContain("every concurrent worker")
-    expect(gate).toContain("isolated workspace")
-    expect(gate).toContain("synchronous unit")
-    expect(gate).toContain("active checkout")
-    expect(loop).toContain("Repeated collision")
-    expect(loop).toContain("disable further parallel waves")
+    for (const surface of ["types", "migrations", "lockfiles", "generated output", "registries", "config", "dev server"]) {
+      expect(gate).toContain(surface)
+    }
+    expect(strategy).toContain("stop dispatching in parallel and finish the affected units serially")
   })
 
   test("preserves standalone shipping and return-to-caller tail ownership", async () => {
@@ -237,7 +211,7 @@ describe("ce-work implementation author", () => {
 describe("ce-work implementation evidence characterization", () => {
   test("incremental commits honor project message conventions instead of imposing a conventional prefix", async () => {
     const implementationLoop = await readRepoFile("skills/ce-work/references/implementation-loop.md")
-    const incremental = sliceSection(implementationLoop, "2. **Incremental Commits**", "3. **Simplify as You Go**")
+    const incremental = sliceSection(implementationLoop, "## Commits", "## Report")
 
     expect(incremental).toContain(
       "match project commit conventions already in context; else match the recent log pattern; else conventional commits",
@@ -245,7 +219,6 @@ describe("ce-work implementation evidence characterization", () => {
     expect(incremental).toContain("User override wins.")
     expect(incremental).toContain("git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'")
     expect(incremental).toContain("'@ | git commit -F - -- <files related to this logical unit>")
-    expect(incremental).toContain("**Git commit workflow:**")
     expect(incremental).not.toContain("git commit -m")
     expect(incremental).toContain("Incremental commits add no plugin-generated attribution.")
   })
@@ -256,35 +229,18 @@ describe("ce-work implementation evidence characterization", () => {
     const phase2 = sliceSection(skill, "### Phase 2: Execute", "### Phase 3-4: Quality Check and Finishing Work")
 
     expect(phase2).toContain("read `references/implementation-loop.md`")
-    expect(implementationLoop).toContain("1. **Task Execution Loop**")
-    expect(implementationLoop).toContain("**Evidence Strategy** — Test discovery decides where proof belongs")
+    expect(implementationLoop).toContain("Read this before the first implementation write")
   })
 
-  test("retains every task evidence and verification stop across relocation", async () => {
-    const contract = await readImplementationContract()
-    const orderedStops = [
-      "Choose the evidence strategy for this task before changing behavior",
-      "verify the expected failure or baseline capture before changing production code",
-      "Implement following existing conventions",
-      "Run System-Wide Test Check",
-      "Run tests after changes",
-      "Assess testing coverage",
-      "Record verification evidence for the task",
-      "mark the task completed",
-      "decide whether to commit it",
-    ]
+  test("asks for proof that can fail, recorded while it can still be observed", async () => {
+    const proof = sliceSection(await readImplementationContract(), "## Proof", "## UI work")
 
-    let previous = -1
-    for (const stop of orderedStops) {
-      const current = contract.indexOf(stop)
-      expect(current, `missing implementation stop: ${stop}`).toBeGreaterThan(previous)
-      previous = current
-    }
-
-    expect(contract).toContain("Guardrails for execution evidence:")
-    expect(contract).toContain("**Test Discovery**")
-    expect(contract).toContain("**Test Scenario Completeness**")
-    expect(contract).toContain("**System-Wide Test Check**")
+    expect(proof).toContain("see it fail for the expected reason before changing production code")
+    // #2078: a behavior held by two guards passes its test with either one deleted.
+    expect(proof).toContain("the test fails when each guard alone is removed")
+    // #1779: tests that restate the code or assert internal calls cannot fail for a real regression.
+    expect(proof).toContain("It proves nothing when its expected value comes from the code under test")
+    expect(proof).toContain("**Record verification evidence for each unit as you go**")
   })
 })
 

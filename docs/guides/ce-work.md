@@ -32,7 +32,7 @@ It is the fourth step in the compound-engineering ideation chain:
 | What does it do? | Reads an implementation-ready plan (or scopes a bare prompt), executes against the guardrails, runs tests continuously, ships a reviewed PR |
 | When to use it | Implementing a plan with sufficient implementation direction and verification; small or medium bare-prompt work; resuming partly-shipped work |
 | What it produces | Commits and a PR (or just commits on the no-PR path). Knowledge-work plans produce a saved deliverable instead. |
-| Caller-owned mode | For outer orchestrators (for example `lfg`): `mode:return-to-caller <plan path>` implements and locally verifies, then returns a structured envelope and skips the standalone shipping tail (final simplify, review, PR, CI). Mid-implementation "Simplify as You Go" still runs. |
+| Caller-owned mode | For outer orchestrators (for example `lfg`): `mode:return-to-caller <plan path>` implements and locally verifies, then returns a structured envelope and skips the standalone shipping tail (final simplify, review, PR, CI). |
 | What's next | Review the PR; run `/ce-compound` to capture learnings |
 | Distinguishing | Plan-aware idempotency, conservative parallel waves, host-owned verification and commits, operational validation in the PR |
 
@@ -111,7 +111,7 @@ When a plan's execution profile splits the work into several PRs, a standalone r
 
 ### Workspace and scheduling are separate decisions
 
-Independent units in the same dependency layer run as a parallel wave of fresh, single-use workers, using whatever isolation the current harness provides. That spends more tokens than working inline, in exchange for finishing sooner. Units that must run in sequence gain no time from a worker, so they run inline in the active checkout unless the context is crowded enough that a fresh window would help. A step that would fill the context with output not needed again, such as a wide search, long logs, or a debugging hunt, goes to a read-only subagent that returns only the answer; small steps, and the code a change needs, stay in the main context.
+Independent units that are each large run together as a parallel wave of fresh, single-use workers, using whatever isolation the current harness provides. That spends more tokens than working inline, in exchange for finishing sooner. Small units, and units that must run in sequence, gain no time from a worker, so they run inline in the active checkout unless the context is crowded enough that a fresh window would help. A step that would fill the context with output not needed again, such as a wide search, long logs, or a debugging hunt, goes to a read-only subagent that returns only the answer; small steps, and the code a change needs, stay in the main context.
 
 The scheduler may author a bounded wave concurrently only after checking dependencies, actual and expected paths, shared interfaces, generated or config surfaces, migrations, and shared runtime resources. Results then fold in one at a time against the advancing canonical tree. A clean patch is not proof of semantic compatibility; overlap or uncertainty returns the affected work to host resolution, re-dispatch, or serial execution.
 
@@ -229,7 +229,7 @@ When another workflow owns the post-implementation shipping gates (final simplif
 /ce-work mode:return-to-caller <plan path>
 ```
 
-This mode keeps `ce-work` on implementation and local verification. Mid-implementation "Simplify as You Go" still runs during Phase 2. After that, `ce-work` returns a structured envelope with changed files, completed units, verification evidence, the decisions it made where the plan was silent, and blockers, sets `standalone_shipping_skipped: true`, and does not run the standalone shipping tail. When a mid-implementation `ce-simplify-code` pass ran, the envelope also carries `simplified_through: <sha>`, so the caller can simplify only what came after it. The caller remains responsible for every post-implementation gate. When you assigned implementation to a model, `implemented_by` names the one that wrote the code.
+This mode keeps `ce-work` on implementation and local verification. It returns a structured envelope with changed files, completed units, verification evidence, the decisions it made where the plan was silent, and blockers, sets `standalone_shipping_skipped: true`, and does not run the standalone shipping tail. The caller remains responsible for every post-implementation gate. When you assigned implementation to a model, `implemented_by` names the one that wrote the code.
 
 ## Choose the Implementation Author
 
