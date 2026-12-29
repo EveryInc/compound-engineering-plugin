@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { cleanup, HANDS_OFF, ME, SCRIPT, WELCOME, World } from "../helpers/afg-world"
+import { ago, cleanup, HANDS_OFF, ME, SCRIPT, store, WELCOME, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
@@ -513,6 +513,209 @@ describe("the page a person reads", () => {
     const w = world(TERMS()).begin()
     w.pr(7, { "db/migrate/1_x.rb": "remove_column :a, :b\n" })
     expect(w.run(["page", "--pr", "7"]).json.undo).toContain("does not undo it")
+  })
+
+  const gatedAdoptedPr = () => {
+    const w = new World().begin()
+    const id = job(w, "stack", "--opens-pr").json.job
+    expect(id).toBeString()
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME }, { mergeStateStatus: "UNSTABLE" })
+    expect(w.run(["adopt", "--token", w.token, "--job", id, "--pr", "7", "--head", head]).json.reasons).toBeUndefined()
+    w.receipts(7, head)
+    w.fail(head)
+    expect(w.gate().reasons).toEqual(["merge-state-unstable", "checks-red"])
+    return { w, id, head }
+  }
+
+  const directReady = () => {
+    const w = new World(HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\n").begin()
+    const id = job(w, "stack").json.job
+    const commit = (files: Record<string, string>, msg = "work") => {
+      w.git(w.repo, "checkout", "-q", "--detach", "origin/main")
+      for (const [p, text] of Object.entries(files)) w.write(p, text)
+      const sha = w.commit(msg, Object.keys(files))
+      w.git(w.repo, "checkout", "-q", "main")
+      expect(w.run(["adopt", "--token", w.token, "--job", id, "--sha", sha]).json.reasons).toBeUndefined()
+      expect(w.run(["test", "--token", w.token, "--sha", sha]).json.ok).toBe(true)
+      expect(w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha)).json.ok).toBe(true)
+      return sha
+    }
+    const sha = commit({ "lib/app.rb": "new\n" })
+    expect(w.run(["direct", "--dry-run", "--sha", sha, "--job", id]).json.would_push).toBe(sha)
+    return { w, id, sha, commit }
+  }
+
+  const appendLedger = (w: World, row: object) =>
+    writeFileSync(store(w), readFileSync(store(w), "utf8") + JSON.stringify(row) + "\n")
+
+  test("a gated PR with a current authority hold explains why a person is needed and keeps private park text out", () => {
+    const { w } = gatedAdoptedPr()
+    expect(w.run([
+      "park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "authority",
+      "--instruction", "PRIVATE_INSTRUCTION_RULE: maintainer review required before merge.",
+      "--why", "PRIVATE_WHY_NOTE", "--recommend", "PRIVATE_RECOMMEND /private/local/note.txt", "--tried", "PRIVATE_TRIED_NOTE",
+    ]).json.parked).toBe("pr:7")
+
+    const page = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(page.why_you).toEqual(["It is parked for a person to decide."])
+    expect(page.waiting_for).toEqual(["merge-state-unstable", "checks-red"])
+    expect(page.html).toContain("It is parked for a person to decide.")
+    expect(page.html).not.toContain("It is not ready yet.")
+    expect(page.html).toContain("Still missing before it can land")
+    expect(w.gate().reasons).toEqual(["merge-state-unstable", "checks-red"])
+
+    // Deferring the same head with `later` preserves the open owner question.
+    expect(w.run([
+      "park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "later",
+      "--why", "DEFERRED_WHY_NOTE", "--recommend", "DEFERRED_REC", "--tried", "DEFERRED_TRIED",
+    ]).json.parked).toBe("pr:7")
+    const deferred = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(deferred.why_you).toEqual(["It is parked for a person to decide."])
+    expect(deferred.waiting_for).toEqual(["merge-state-unstable", "checks-red"])
+
+    for (const serialized of [JSON.stringify(page), page.html, JSON.stringify(deferred), deferred.html]) {
+      for (const secret of [
+        "PRIVATE_INSTRUCTION_RULE", "PRIVATE_WHY_NOTE", "PRIVATE_RECOMMEND", "/private/local/note.txt",
+        "PRIVATE_TRIED_NOTE", "DEFERRED_WHY_NOTE", "DEFERRED_REC", "DEFERRED_TRIED",
+      ]) expect(serialized).not.toContain(secret)
+    }
+  })
+
+  test("a parked PR preserves existing gate reasons alongside its current hold", () => {
+    const w = world(H3).begin()
+    const head = own(w, 7, "climb", "--kind", "speed")
+    confirm(w, head, "speed")
+    expect(w.run([
+      "park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "authority",
+      "--why", "PRIVATE_GATE_WHY", "--recommend", "PRIVATE_GATE_REC", "--tried", "gated",
+    ]).json.parked).toBe("pr:7")
+    const page = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(page.why_you).toEqual([
+      "The contract says a person looks at this kind of work.",
+      "It is parked for a person to decide.",
+    ])
+    expect(page.waiting_for).toEqual([])
+    expect(page.html).toContain("The contract says a person looks at this kind of work.")
+    expect(page.html).toContain("It is parked for a person to decide.")
+    expect(page.html).not.toContain("PRIVATE_GATE_WHY")
+    expect(page.html).not.toContain("PRIVATE_GATE_REC")
+  })
+
+  test.each([
+    ["authority", "It is parked for a person to decide."],
+    ["access", "It is parked because it needs access only a person has."],
+    ["fact", "It is parked because it needs a fact only a person has."],
+  ])("a parked direct head with a green gate explains its %s hold instead of saying it can land", (needs, expected) => {
+    const { w, id, sha } = directReady()
+    expect(w.run([
+      "park", "--token", w.token, "--item", `commit:${sha}`, "--needs", needs,
+      "--why", "PRIVATE_DIRECT_WHY", "--recommend", "PRIVATE_DIRECT_REC /private/direct.txt", "--tried", "PRIVATE_DIRECT_TRIED",
+    ]).json.parked).toBe(`commit:${sha}`)
+
+    const page = w.run(["page", "--sha", sha, "--inline"]).json
+    expect(page.why_you).toEqual([expected])
+    expect(page.waiting_for).toEqual([])
+    expect(page.html).toContain(expected)
+    expect(page.html).not.toContain("Nothing needs you: it can land.")
+    expect(w.run(["direct", "--dry-run", "--sha", sha, "--job", id]).json.would_push).toBe(sha)
+    for (const secret of ["PRIVATE_DIRECT_WHY", "PRIVATE_DIRECT_REC", "/private/direct.txt", "PRIVATE_DIRECT_TRIED"]) {
+      expect(JSON.stringify(page)).not.toContain(secret)
+      expect(page.html).not.toContain(secret)
+    }
+  })
+
+  test.each([
+    "answered",
+    "moved-head",
+    "moved-head-later",
+    "later",
+    "unknown",
+    "mismatched-item",
+    "missing-snapshot",
+  ])("a PR page ignores a park that is %s", (kind) => {
+    const { w, id, head } = gatedAdoptedPr()
+    const parkAuthority = () => expect(w.run([
+      "park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "authority",
+      "--instruction", "A maintainer reviews every billing change.",
+      "--why", "policy", "--recommend", "review", "--tried", "gated",
+    ]).json.parked).toBe("pr:7")
+    const advancePr = () => {
+      w.git(w.repo, "checkout", "-q", "pr7")
+      w.write("app.rb", "three\n")
+      const nextHead = w.commit("pr 7 follow-up", ["app.rb"])
+      w.git(w.repo, "push", "-q", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+      w.git(w.repo, "checkout", "-q", "main")
+      w.w.prs[7].headRefOid = nextHead
+      w.w.prs[7].updatedAt = "2026-01-02T00:00:00Z"
+      w.w.prs[7].api_commits.push({ sha: nextHead, author: { login: ME }, commit: { verification: { verified: true } } })
+      w.save()
+      w.fail(nextHead)
+      expect(w.run(["adopt", "--token", w.token, "--job", id, "--pr", "7", "--head", nextHead]).json.reasons).toBeUndefined()
+      return nextHead
+    }
+
+    if (kind === "answered") {
+      parkAuthority()
+      expect(w.run(["answer", "--item", "pr:7", "--situation", "s", "--choice", "c", "--reason-from", "none", "--scope", "once"]).code).toBe(0)
+    } else if (kind === "moved-head") {
+      parkAuthority()
+      advancePr()
+    } else if (kind === "moved-head-later") {
+      parkAuthority()
+      advancePr()
+      expect(w.run([
+        "park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-02T00:00:00Z", "--needs", "later",
+        "--why", "paused", "--recommend", "continue", "--tried", "started",
+      ]).json.parked).toBe("pr:7")
+    } else if (kind === "later") {
+      expect(w.run([
+        "park", "--token", w.token, "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "later",
+        "--why", "paused", "--recommend", "continue", "--tried", "started",
+      ]).json.parked).toBe("pr:7")
+    } else if (kind === "unknown") {
+      appendLedger(w, {
+        event: "park", at: ago(0), item: "pr:7", needs: "SECRET_UNKNOWN_NEED",
+        why: "w", recommend: "r", tried: "t", snapshot: { head },
+      })
+    } else if (kind === "mismatched-item") {
+      appendLedger(w, { event: "park", at: ago(0), item: `commit:${head}`, needs: "authority", why: "w", recommend: "r", tried: "t" })
+      appendLedger(w, { event: "park", at: ago(0), item: "pr:8", needs: "authority", why: "w", recommend: "r", tried: "t", snapshot: { head } })
+    } else if (kind === "missing-snapshot") {
+      appendLedger(w, { event: "park", at: ago(0), item: "pr:7", needs: "authority", why: "w", recommend: "r", tried: "t" })
+    }
+
+    const page = w.run(["page", "--pr", "7", "--inline"]).json
+    expect(page.why_you).toEqual([])
+    expect(page.html).toContain("It is not ready yet.")
+    expect(JSON.stringify(page)).not.toContain("SECRET_UNKNOWN_NEED")
+  })
+
+  test.each(["answered", "later", "re-adopted"])("a direct page returns to ready when a park is %s", (kind) => {
+    const { w, sha, commit } = directReady()
+    let target = sha
+    if (kind === "answered") {
+      expect(w.run([
+        "park", "--token", w.token, "--item", `commit:${sha}`, "--needs", "authority",
+        "--why", "hold", "--recommend", "review", "--tried", "checked",
+      ]).json.parked).toBe(`commit:${sha}`)
+      expect(w.run(["answer", "--item", `commit:${sha}`, "--situation", "s", "--choice", "c", "--reason-from", "none", "--scope", "once"]).code).toBe(0)
+    } else if (kind === "later") {
+      expect(w.run([
+        "park", "--token", w.token, "--item", `commit:${sha}`, "--needs", "later",
+        "--why", "paused", "--recommend", "continue", "--tried", "checked",
+      ]).json.parked).toBe(`commit:${sha}`)
+    } else {
+      expect(w.run([
+        "park", "--token", w.token, "--item", `commit:${sha}`, "--needs", "authority",
+        "--why", "hold", "--recommend", "review", "--tried", "checked",
+      ]).json.parked).toBe(`commit:${sha}`)
+      target = commit({ "lib/app.rb": "newer\n" }, "work 2")
+    }
+
+    const page = w.run(["page", "--sha", target, "--inline"]).json
+    expect(page.why_you).toEqual([])
+    expect(page.waiting_for).toEqual([])
+    expect(page.html).toContain("Nothing needs you: it can land.")
   })
 })
 
