@@ -8,7 +8,7 @@ Do **not** run any of the code-shipping steps; they do not fit knowledge work:
 
 - No branch/worktree setup (Phase 1 Step 2).
 - No task-list-from-implementation-units, no execution-strategy/subagent dispatch keyed on `Files:`.
-- No Test Discovery, no test-scenario completeness, no system-wide test check.
+- No test-first proof or verification evidence for behavior changes.
 - No incremental code commits, and none of `references/shipping-workflow.md` (no PR, no CI).
 
 ## Execute the production plan
@@ -20,4 +20,4 @@ Do **not** run any of the code-shipping steps; they do not fit knowledge work:
 
 ## Stay scoped to non-code deliverables
 
-The carve-out is for knowledge-work output. If producing the deliverable legitimately requires emitting code (a script, a config file, a data-transform), send that specific sub-step back through the normal code path so its safeguards (Test Discovery, review, commit hygiene) still apply. Do not silently produce code under the carve-out. The deliverable itself stays non-code.
+The carve-out is for knowledge-work output. If producing the deliverable legitimately requires emitting code (a script, a config file, a data-transform), send that specific sub-step back through the normal code path so its safeguards (a proving test, review, scoped commits) still apply. Do not silently produce code under the carve-out. The deliverable itself stays non-code.

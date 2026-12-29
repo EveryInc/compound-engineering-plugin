@@ -23,7 +23,7 @@ related_components:
 
 # Workspace isolation is a proxy — gate parallel workers on enforceable conditions, not isolation
 
-`ce-work`'s execution reference once required an isolated workspace for every concurrent worker ("a shared-workspace worker runs serially regardless of declared file disjointness"). On harnesses whose subagents share the orchestrator's directory -- Codex, and Claude Code without worktree isolation -- that forced every multi-unit plan serial for hours, while a real Codex run (2026-08-29) had already shown parallel shared-checkout workers integrating cleanly. The replacement, the **Shared-workspace wave contract**, is in `skills/ce-work/references/execution-strategy.md` (PR #1598); this doc keeps the reasoning.
+`ce-work`'s execution reference once required an isolated workspace for every concurrent worker ("a shared-workspace worker runs serially regardless of declared file disjointness"). On harnesses whose subagents share the orchestrator's directory -- Codex, and Claude Code without worktree isolation -- that forced every multi-unit plan serial for hours, while a real Codex run (2026-08-29) had already shown parallel shared-checkout workers integrating cleanly. The replacement, the shared-workspace conditions under **Workspaces** and **Bringing work back**, is in `skills/ce-work/references/execution-strategy.md` (PR #1598); this doc keeps the reasoning.
 
 ## Isolation is a proxy for five conditions
 

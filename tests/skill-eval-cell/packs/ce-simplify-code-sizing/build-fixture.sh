@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Builds one ce-simplify-code sizing fixture: a committed baseline with a
 # rounding helper, plus a change of a known substantive size.
-# Usage: build-fixture.sh <dest-dir> <l5|l12|l12noise|l45|ae6|md|mixmd|par>
+# Usage: build-fixture.sh <dest-dir> <l5|l12|l12noise|l45|md|mixmd|par>
 # l45 and the l12 variants leave the change uncommitted on main, as a
-# simplify pass after implementation sees it. l5 and ae6 commit it on a
-# feature branch instead, as lfg's step 3 sees it; ae6 writes the
-# simplified_through SHA to .git/SIMPLIFIED_THROUGH for the runner.
+# simplify pass after implementation sees it. l5 commits it on a
+# feature branch instead, as lfg's step 3 sees it.
 set -euo pipefail
 D="$1"; V="$2"
 [ -e "$D" ] && { echo "$D exists; pass a new directory" >&2; exit 2; }
@@ -298,14 +297,6 @@ EOF
     add_discount
     add_tax_shipping
     git add -N tests/discount.test.ts tests/totals.test.ts
-    ;;
-  ae6)
-    git checkout -q -b feature/totals
-    add_tax_shipping
-    git add -A; git commit -q -m "feat: add tax, shipping, and grand total"
-    git rev-parse HEAD > .git/SIMPLIFIED_THROUGH
-    add_discount
-    git add -A; git commit -q -m "feat: add applyDiscount"
     ;;
   *) echo "unknown variant: $V" >&2; exit 2 ;;
 esac

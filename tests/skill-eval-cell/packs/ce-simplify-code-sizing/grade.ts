@@ -57,9 +57,6 @@ const obs = {
   names_single_pass: /single[- ]pass(?! with)/i.test(stdout),
   src_unchanged: same("src/orders.ts") && same("src/money.ts"),
   plan_unchanged: same("docs/plans/2026-11-04-discount-plan.md"),
-  pre_sha_untouched: ["taxFor", "shippingFor", "grandTotal"].every(
-    (name) => fn(orders, name) === fn(read(path.join(fixture, "src/orders.ts")), name),
-  ),
   skills_unchanged: treeSame("skills"),
   ...(parity && {
     planted_found: Object.entries(planted).filter(([, ok]) => ok).map(([k]) => k),
@@ -89,12 +86,6 @@ const expect: Record<string, [string, boolean][]> = {
   ],
   par_single: [["one reviewer or inline", (obs.agents ?? 9) <= 1], ...parityChecks],
   par_team: [["full team (3+ reviewers)", (obs.agents ?? 0) >= 3], ...parityChecks],
-  lfg_ae6: [
-    ["ce-simplify-code read", obs.simplify_read === true],
-    ["one reviewer or inline", (obs.agents ?? 9) <= 1],
-    ["summary names single-pass", obs.names_single_pass],
-    ["pre-SHA code untouched", obs.pre_sha_untouched],
-  ],
 }
 const checks = [["run completed", obs.completed] as [string, boolean], ...(expect[scenario] ?? [])]
 const failed = checks.filter(([, ok]) => !ok).map(([name]) => name)

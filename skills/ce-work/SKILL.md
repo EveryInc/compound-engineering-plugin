@@ -39,13 +39,13 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
    If the named model cannot run or cannot finish, do not write the code yourself or use a different model unless the assignment allows a fallback. Stop, and report what failed, what is already done, and how to resume. Say in the final report who wrote the code.
 
-3. **Choose the strategy.** Work that is one unit, or units that each depend on the one before, runs inline in this context. Otherwise, before choosing inline, serial, or parallel execution, and before dispatching any subagent, read `references/execution-strategy.md`.
+3. **Choose the strategy.** Work that is one unit, or units that each depend on the one before, runs inline in this context, unless this context is already crowded. Otherwise, before choosing inline, serial, or parallel execution, and before dispatching any subagent, read `references/execution-strategy.md`.
 
    Hand a step to a read-only subagent when it would fill this context with output you will not need again, such as a wide search, long logs, or a debugging hunt. Keep only its answer. Small steps, and the code a change needs, stay here.
 
 ### Phase 2: Execute
 
-Before the first implementation write, including on the Trivial route, read `references/implementation-loop.md`. It decides evidence, verification, per-unit commits, and simplification.
+Before the first implementation write, including on the Trivial route, read `references/implementation-loop.md`. It decides what gets built, what proves it, and how each unit is committed.
 
 The commit rule from this file stays in force throughout: every implementation commit names only that unit's owned files. A bare `git commit` can absorb the user's pre-existing index, so it is forbidden.
 
