@@ -1,6 +1,6 @@
 # Upgrading an existing install
 
-Per-host instructions for refreshing Compound Engineering when you installed it before the root-native, skills-only layout, plus cleanup for artifacts left behind by older install paths.
+Per-host instructions for refreshing Compound Engineering after installation, plus cleanup for artifacts left behind by older install paths.
 
 For a first-time install, see the [README](../../README.md#install).
 
@@ -8,7 +8,7 @@ For a first-time install, see the [README](../../README.md#install).
 
 ## Refresh the marketplace, then update the plugin
 
-Compound Engineering moved to a root-native, skills-only layout. An existing marketplace install keeps a **cached** marketplace snapshot that still points at the old `plugins/compound-engineering` path, so updating the plugin on its own reads that stale snapshot and leaves you on the previous version. Refresh the cached marketplace **first**, then update the plugin — order matters.
+A plugin update can read a cached marketplace snapshot and miss newer releases. If you installed before Compound Engineering moved to a root-native, skills-only layout, that snapshot may even point at the old `plugins/compound-engineering` path. Refresh the marketplace **first**, then update the plugin.
 
 **Claude Code**
 
@@ -16,6 +16,17 @@ Compound Engineering moved to a root-native, skills-only layout. An existing mar
 /plugin marketplace update compound-engineering-plugin
 /plugin update compound-engineering
 ```
+
+If the CLI says “already at the latest version” but shows an older release, it may be checking a stale marketplace snapshot. In your terminal, run `claude plugin list` to check the installed version, marketplace name (after `@`), and scope.
+
+For a user install, run both commands below. If your marketplace name differs, replace `compound-engineering-plugin` in both commands.
+
+```bash
+claude plugin marketplace update compound-engineering-plugin
+claude plugin update compound-engineering@compound-engineering-plugin
+```
+
+For a project or local install, run the commands from the project directory and append `--scope project` or `--scope local` to the second command. Run `claude plugin list` again to verify the version, then restart Claude Code to load the update.
 
 **Codex CLI**
 
