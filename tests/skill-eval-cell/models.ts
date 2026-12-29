@@ -2,16 +2,19 @@ import { HOSTS, type Host } from "./hosts"
 
 /**
  * The models Compound Engineering's skills are written for, as each host CLI names them.
- * `frontier` is the model skills are tuned on. `floor` is the weakest model a skill must
- * still work on. `docs/solutions/skill-design/portable-agent-skill-authoring.md` says how
- * the two are used, and `.agents/skills/ce-skill-work/references/model-turnover.md` says
- * what to run when a row changes. A host with no row runs its own default.
+ * `frontier` is the model skills are tuned on. `floor` is the least capable model people are
+ * expected to run a session on, and a skill must still work on it. A cheaper model that only
+ * takes delegated or fallback work is not a floor.
+ * `docs/solutions/skill-design/portable-agent-skill-authoring.md` says how the two are used,
+ * and `.agents/skills/ce-skill-work/references/model-turnover.md` says what to run when a row
+ * changes. A host with no row runs its own default.
  */
 export const SUPPORTED_MODELS: Partial<Record<Host, Record<Tier, string>>> = {
   claude: { frontier: "claude-fable-5-2", floor: "claude-opus-5-6" },
   codex: { frontier: "gpt-6.3-astra", floor: "gpt-6.2-sol" },
-  // Antigravity ids carry the effort.
-  agy: { frontier: "gemini-4-neon-high", floor: "gemini-helium-high" },
+  // Antigravity ids carry the effort. Neon is both the strongest and the everyday Gemini model;
+  // Helium is only the fallback for an account without it.
+  agy: { frontier: "gemini-4-neon-high", floor: "gemini-4-neon-high" },
 }
 
 export const TIERS = ["frontier", "floor"] as const
