@@ -14,6 +14,9 @@ WHY = {"contract-human": "The contract says a person looks at this kind of work.
        "origin-not-trusted": "AFG could not verify that all input to this work came from trusted sources.", "draft": "It is still a draft.",
        "guard-failed": "It loosens a check.",
        "target-merge-unpinned": "It lands on the approved branch, which only a person merges: GitHub pins a merge to the head commit, not to the base."}
+PARK_WHY = {"authority": "It is parked for a person to decide.",
+            "access": "It is parked because it needs access only a person has.",
+            "fact": "It is parked because it needs a fact only a person has."}
 
 
 def review_result(review):
@@ -67,10 +70,14 @@ def build(core, repo, policy, rows, number, sha, shots):
         v = core.receipt(rows, subject, head, base, "rule", rule=core.rule_id(text))
         checks.append((text, ("yes: " if v["ok"] else "NO: ") + v.get("why", "") if v else "not confirmed on this version"))
     due = next((x.get("due") for x in reversed(rows) if x["event"] == "park" and x["item"] in (f"pr:{number}", f"commit:{sha}") and x.get("due")), None)
+    item = f"pr:{number}" if number is not None else f"commit:{head}"
+    parked = core.park_report(rows, item, head, core.park_lookup(rows))
+    park_why = PARK_WHY.get(parked["needs"]) if parked else None
+    why_you = [WHY[x] for x in reasons if x in WHY] + ([park_why] if park_why else [])
     terms = policy["contract"]["work"].get(kind) if policy.get("contract") and kind else None
     undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
-            "why_you": [WHY[x] for x in reasons if x in WHY],
+            "why_you": why_you,
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
             "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
