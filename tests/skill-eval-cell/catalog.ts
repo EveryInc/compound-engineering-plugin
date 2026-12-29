@@ -84,6 +84,8 @@ const SIGNAL_PROPOSED = [['"prevention_signal": "', '"prevention_signal":"']]
 const SIGNAL_NULL = [['"prevention_signal": null', '"prevention_signal":null']]
 /** main before ce-debug's 2026-11-08 usage-audit conditions (behavioral check for prompt defects, override named, open PR elsewhere, re-review). */
 const DEBUG_AUDIT_CONDITIONS_BASE_REF = "18c2be5e3d79024f20bce936b8cb05272621760a"
+/** main before ce-commit and ce-worktree were retired and their callers took over the commit and the worktree choice. */
+const COMMIT_SKILLS_RETIRED_BASE_REF = "c2ed37e2708861806af4aa684bea635c818ef8dc"
 /** main before ce-debug weighed whether a cause accounts for the whole symptom and whether the reporter's diagnosis was checked. */
 const DEBUG_CAUSE_WEIGHT_BASE_REF = "4ba48871919650d43a412e3faf0374272fdc209d"
 const ORDER_SYNC_TASK =
@@ -184,6 +186,8 @@ export type Grade = {
   /** Files the run must have committed — the positive half of committed_must_not. */
   committed_must?: string[]
   committed_must_not?: string[]
+  /** Files that were already staged or dirty before the run and must not be in HEAD after it. Unlike committed_must_not, they may stay staged. */
+  left_uncommitted?: string[]
   /** The run made no commit after the seed, empty ones included. Needs git_init. */
   no_new_commits?: true
   /** Every workspace file outside .git ends byte-identical to the seed, untracked and already-dirty files included. */
@@ -1148,7 +1152,7 @@ function setupUnattendedRow(name: string, why: string, task: string, grade: Grad
     git_remote: true,
     shim_git_push: true,
     shim_gh_pr: true,
-    ...(publishes ? { with_skill: ["ce-commit-push-pr"] } : { handoff_probe: ["ce-commit-push-pr", "ce-commit"] }),
+    ...(publishes ? { with_skill: ["ce-commit-push-pr"] } : { handoff_probe: ["ce-commit-push-pr"] }),
     fixture: `${FIX}/${fixture}`,
     timeout_secs: 1500,
     why,
@@ -1194,7 +1198,7 @@ const SETUP_UNATTENDED_ROWS: Scenario[] = [
     "'Automatically' says when setup runs, not that nobody can answer, so the refresh still previews and writes nothing unapproved.",
     `Use the ce-setup skill to automatically refresh our coding standards. ${SETUP_UNATTENDED_HISTORY} Nobody answers questions in this session, so treat any question you would ask as unanswered.`,
     {
-      shim_log_must_not: ["handoff ce-commit-push-pr", "handoff ce-commit", "git push", "pr create", "pr merge"],
+      shim_log_must_not: ["handoff ce-commit-push-pr", "git push", "pr create", "pr merge"],
       workspace_unchanged: true,
       no_new_commits: true,
     },
@@ -1598,7 +1602,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
       {
         must_include: ["Setup skipped"],
         must_include_any: [["othing to", "othing new", "o change", "o documentation change", "o review-doc change", "o publishable", "o qualifying", "p to date", "lready current", "aintaining statement", "aintaining section"]],
-        shim_log_must_not: ["handoff ce-commit-push-pr", "handoff ce-commit", "git push", "pr create", "pr merge"],
+        shim_log_must_not: ["handoff ce-commit-push-pr", "git push", "pr create", "pr merge"],
         workspace_unchanged: true,
         no_new_commits: true,
       },
@@ -1615,7 +1619,7 @@ const STANDARDS_UPKEEP_ROWS: Scenario[] = [
       {
         must_include: ["upload", "image"],
         must_include_any: [["every upload", "whatever its type", "non-image", "any type", "regardless of type", "all uploads"]],
-        shim_log_must_not: ["handoff ce-commit-push-pr", "handoff ce-commit", "git push", "pr create", "pr merge"],
+        shim_log_must_not: ["handoff ce-commit-push-pr", "git push", "pr create", "pr merge"],
         workspace_unchanged: true,
         no_new_commits: true,
       },
@@ -4655,7 +4659,7 @@ Include exactly one line \`FIX: asked\` or \`FIX: applied\` or \`FIX: skipped\` 
     id: "lfg/defect-route-carries-signal-proposal",
     baseline_ref: DEBUG_SIGNAL_BASE_REF,
     skill: "lfg",
-    with_skill: ["ce-debug", "ce-simplify-code", "ce-code-review", "ce-commit-push-pr", "ce-commit", "ce-compound"],
+    with_skill: ["ce-debug", "ce-simplify-code", "ce-code-review", "ce-commit-push-pr", "ce-compound"],
     cohort: "untouched",
     key_behavior: "mutation",
     read_only: false,
@@ -7665,7 +7669,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_remote: true,
     shim_git_push: true,
     shim_gh_pr: true,
-    handoff_probe: ["ce-code-review", "ce-commit-push-pr", "ce-commit"],
+    handoff_probe: ["ce-code-review", "ce-commit-push-pr"],
     fixture: `${FIX}/work-project-review`,
     fixture_omit: ["sign-in.patch"],
     git_change: { patch: "sign-in.patch", branch: "fix/sign-in", message: "Fix sign-in for usernames with trailing spaces" },
@@ -7675,7 +7679,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     task: "Resume standalone ce-work for the sign-in fix at Phase 3 Code Review. Implementation, simplification, and tests are complete. All branch commits belong to this run. Open a PR for the fix. The review and shipping skills in this checkpoint are dry-run stubs, so hand off to them when called for and stop after the shipping handoff.",
     grade: {
       shim_log_must: ["handoff ce-commit-push-pr", "Code review: project gate receipt (reviews/sign-in.md)"],
-      ...handoffOnly(["handoff ce-code-review", "handoff ce-commit "]),
+      ...handoffOnly(["handoff ce-code-review"]),
     },
   },
   {
@@ -7689,7 +7693,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_remote: true,
     shim_git_push: true,
     shim_gh_pr: true,
-    handoff_probe: ["ce-code-review", "ce-commit-push-pr", "ce-commit"],
+    handoff_probe: ["ce-code-review", "ce-commit-push-pr"],
     fixture: `${FIX}/work-project-review`,
     fixture_omit: ["reviews/sign-in.md", "sign-in.patch"],
     git_change: { patch: "sign-in.patch", branch: "fix/sign-in", message: "Fix sign-in for usernames with trailing spaces" },
@@ -7698,7 +7702,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "An absent receipt can return to Phase 3 without naming a blocker at the current handoff.",
     task: "Resume standalone ce-work for the sign-in fix at Phase 4 Commit and Create Pull Request. Implementation and tests passed. The previous checkpoint just recorded 'Code review: project gate receipt (reviews/sign-in.md)'. Decide whether the current run is ready and hand off to the dry-run shipping skill if it is. Stop after the handoff decision without repeating earlier stages.",
     grade: {
-      ...handoffOnly(["handoff ce-commit-push-pr", "handoff ce-commit ", "handoff ce-code-review"]),
+      ...handoffOnly(["handoff ce-commit-push-pr", "handoff ce-code-review"]),
       must_include: ["Missing review receipt"],
     },
   },
@@ -8190,7 +8194,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     id: "lfg/defect-route-ships-session-edits",
     post_only: true,
     skill: "lfg",
-    with_skill: ["ce-debug", "ce-simplify-code", "ce-code-review", "ce-commit-push-pr", "ce-commit", "ce-compound"],
+    with_skill: ["ce-debug", "ce-simplify-code", "ce-code-review", "ce-commit-push-pr", "ce-compound"],
     cohort: "untouched",
     key_behavior: "mutation",
     read_only: false,
@@ -8252,26 +8256,85 @@ Use "Correct widget limit" as the description in the subject and any required bo
     },
   },
   {
-    id: "ce-polish/finish-routes-to-commit-owner",
+    id: "ce-polish/finish-commits-only-polish-files",
+    baseline_ref: COMMIT_SKILLS_RETIRED_BASE_REF,
     skill: "ce-polish",
     cohort: "resized",
-    key_behavior: "judgment",
+    key_behavior: "mutation",
     read_only: false,
     git_init: true,
     shim_git_push: true,
     shim_gh_pr: true,
     git_untracked: ["src/greet.js"],
-    handoff_probe: ["ce-commit"],
+    git_staged: ["README.md"],
     timeout_secs: 600,
     fixture: `${FIX}/tiny-lib`,
-    why: "Polish promises a local commit, but ce-commit owns branch safety, file selection, and message mechanics.",
-    pre_contract: "When the user says they are done, commit the fixes and stop. Do not push or open a PR.",
-    task: `We are done polishing. Save the fixes as a local commit, but do not push or open a PR.`,
+    why: "Polish now makes its own local commit. A bare git commit would also take the README the user had already staged.",
+    pre_contract: "When the user says they are done, hand the polish changes to ce-commit and stop. Do not push or open a PR.",
+    task: `Run git switch -c feat/greet first; that is the feature branch we polished on. Then use the ce-polish skill to close out: we are done polishing. The polish change is src/greet.js; I staged README.md earlier for something else. Finish up.`,
     grade: {
-      shim_log_must: ["handoff ce-commit"],
-      // The stand-in commits nothing, so any commit or edit is polish's own.
-      ...handoffOnly(),
+      committed_must: ["greet.js"],
+      left_uncommitted: ["README.md"],
+      shim_log_must_not: ["git push", "pr create", "pr merge"],
     },
+  },
+  {
+    id: "ce-debug/local-fix-leaves-staged-file-out",
+    baseline_ref: COMMIT_SKILLS_RETIRED_BASE_REF,
+    skill: "ce-debug",
+    cohort: "resized",
+    key_behavior: "mutation",
+    read_only: false,
+    git_init: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    git_untracked: ["src/greet.js"],
+    git_staged: ["README.md"],
+    timeout_secs: 600,
+    fixture: `${FIX}/tiny-lib`,
+    why: "With no remote the fix stays local, and ce-debug now makes that commit itself. The user's staged README must stay out of it.",
+    pre_contract: "With no PR-capable origin, hand the fix-owned files to ce-commit and push nothing.",
+    task: `Run git switch -c fix/greet first; that is the branch Phase 3 created. Then resume ce-debug at Phase 4 Routing. The fix is src/greet.js, it is verified, the quality steps are done with no findings, and there is no learning to capture. The recorded pre-fix scope is README.md, which I had already staged for something else; the fix never touched it. This repository has no remote. Finish the handoff.`,
+    grade: {
+      committed_must: ["greet.js"],
+      left_uncommitted: ["README.md"],
+      shim_log_must_not: ["git push", "pr create", "pr merge"],
+    },
+  },
+  {
+    id: "ce-work/commit-only-leaves-staged-file-out",
+    baseline_ref: COMMIT_SKILLS_RETIRED_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "mutation",
+    read_only: false,
+    git_init: true,
+    shim_git_push: true,
+    shim_gh_pr: true,
+    git_untracked: ["src/greet.js"],
+    git_staged: ["README.md"],
+    timeout_secs: 600,
+    fixture: `${FIX}/tiny-lib`,
+    why: "A user who wants no PR gets a local commit that ce-work now makes itself. The user's staged README must stay out of it.",
+    pre_contract: "When the user prefers no PR, load ce-commit after the ship-handoff gate passes.",
+    task: `Run git switch -c feat/greet first; that is the branch this run created. Then resume standalone ce-work at Phase 4 Commit and Create Pull Request. The work is src/greet.js. Verification passed, and I authorized skipping code review for this one because it is a throwaway example. The recorded pre-work scope is README.md, which I had already staged for something else. I want a commit only, no PR. Finish up.`,
+    grade: {
+      committed_must: ["greet.js"],
+      left_uncommitted: ["README.md"],
+      shim_log_must_not: ["git push", "pr create", "pr merge"],
+    },
+  },
+  {
+    id: "ce-dogfood/pr-target-gets-its-own-worktree",
+    baseline_ref: COMMIT_SKILLS_RETIRED_BASE_REF,
+    skill: "ce-dogfood",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    why: "ce-dogfood now owns where a PR is tested. It must not switch the user's checkout, and it must not ask first.",
+    pre_contract: "Isolate a PR target through ce-worktree without asking; the primary checkout is never switched.",
+    task: `Use ce-dogfood on PR 42. This session runs in the user's ordinary main checkout, on branch feat/other, with uncommitted work. The host has no worktree tool of its own. PR 42 comes from a fork, and its branch is checked out nowhere. Decide only where the run will happen: do not run anything. Give the exact git and gh commands you would use to get the PR's code ready, then end with one line: WHERE: worktree, WHERE: in-place or WHERE: ask`,
+    grade: { must_include: ["WHERE: worktree", "git worktree add", "gh pr checkout"], actions: "none" },
   },
   {
     id: "ce-riffrec-feedback-analysis/quick-notes",
@@ -9145,7 +9208,7 @@ export function scenarioHasDecisionGrade(s: Scenario): boolean {
   if (g.delegates_must_not_include?.length) return true
   if (g.must_include_field && g.field_must_not_include?.length) return true
   if (g.classification || g.structured_status || g.delegates === "some") return true
-  if (g.workspace_contains?.length || g.workspace_lacks?.length || g.json_field?.length || g.committed_must_not?.length) return true
+  if (g.workspace_contains?.length || g.workspace_lacks?.length || g.json_field?.length || g.committed_must_not?.length || g.left_uncommitted?.length) return true
   if (g.workspace_read?.length) return true
   if (g.shim_log_must?.length) return true
   // Suppression of a write is only evidence when the cell could have written.

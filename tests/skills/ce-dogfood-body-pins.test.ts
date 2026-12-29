@@ -27,7 +27,7 @@ describe("ce-dogfood always-loaded body pins", () => {
     expect(body).toMatch(/never dogfood the trunk/i)
     // A PR target is diffable even when its head branch is named main.
     expect(body).toMatch(/PR identity/i)
-    expect(body).toMatch(/ce-worktree/)
+    expect(body).toMatch(/in a separate worktree, without asking/)
     expect(body).toMatch(/auto-fix only what is small/i)
   })
 
@@ -77,7 +77,7 @@ describe("ce-dogfood relocated procedure stays in references/phases.md", () => {
   }
 
   test("phase 0 isolates and resumes without asking", () => {
-    expect(phases).toMatch(/Isolate it without asking/)
+    expect(phases).toMatch(/test it in a linked worktree, without asking/)
     expect(phases).toMatch(/resume it without asking/)
     expect(phases).not.toMatch(/Offer isolation/)
   })

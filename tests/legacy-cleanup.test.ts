@@ -88,7 +88,7 @@ describe("cleanupStaleSkillDirs", () => {
       path.join(root, "git-commit"),
       skillContent(
         "git-commit",
-        await pluginDescription("skills/ce-commit/SKILL.md"),
+        "Create a git commit with a clear, value-communicating message. Use when the user asks to commit/save staged or unstaged changes with a repo-appropriate message.",
       ),
     )
     await createDir(
@@ -268,6 +268,10 @@ describe("cleanupStaleSkillDirs", () => {
         "Old name for refreshing learnings, which now lives in `ce-compound`. Use only when a prompt or standing instruction names `ce-compound-refresh`; use `ce-compound` for every other learnings audit.",
       "ce-promote": "Draft launch or promotion copy for a shipped feature.",
       "ce-test-xcode": "Test iOS apps in a simulator with XcodeBuildMCP. Use when iOS changes need simulator evidence before handoff.",
+      "ce-commit":
+        "Create a git commit with a clear, value-communicating message. Use when the user asks to commit/save staged or unstaged changes with a repo-appropriate message.",
+      "ce-worktree":
+        "Set up isolated git worktrees — create a new branch for fresh work, or attach a worktree to an existing branch, PR, or commit. Use when starting isolated work or isolating an existing ref.",
     }
     for (const [name, description] of Object.entries(retired)) {
       await createDir(path.join(root, name), skillContent(name, description))
@@ -275,7 +279,7 @@ describe("cleanupStaleSkillDirs", () => {
 
     const removed = await cleanupStaleSkillDirs(root)
 
-    expect(removed).toBe(3)
+    expect(removed).toBe(5)
     for (const name of Object.keys(retired)) expect(await exists(path.join(root, name))).toBe(false)
   })
 

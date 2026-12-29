@@ -6,7 +6,7 @@
 
 It runs in one of three modes: the full ship, a description rewrite on an existing PR, or a printed description with no git side effects. Descriptions always cover the full PR commit range, not just whatever is uncommitted when you invoke it. After a new PR or new commits on an open one, it hands off to `/ce-babysit-pr` unless you opt out.
 
-`/ce-commit` is the local-only sibling. Same commit pass, no push, no PR.
+For a local commit only, ask for one in plain words, such as "commit this". No skill is needed.
 
 ---
 
@@ -51,7 +51,7 @@ An empty invoke is the full ship. Your phrasing picks description-only vs rewrit
 /ce-commit-push-pr stack this and land when green
 ```
 
-`/ce-commit` if you only want the local commit.
+If you only want the local commit, ask for that instead.
 
 ---
 
@@ -94,7 +94,7 @@ Before pushing, the skill enforces the project's applicable pre-push and review-
 
 ### Named-file commits, then a branch decision tree
 
-Same commit rules as `/ce-commit`: never `git add -A`, splits at file level only, convention from context, then recent history, then conventional commits (`fix:` wins when `fix:` and `feat:` both fit). A plan unit ID already in hand gets appended to the subject in parentheses (`(U3)` for unit 3).
+Commit rules: never `git add -A`, splits at file level only, convention from context, then recent history, then conventional commits (`fix:` wins when `fix:` and `feat:` both fit). A plan unit ID already in hand gets appended to the subject in parentheses (`(U3)` for unit 3).
 
 Branch routing is explicit:
 
@@ -148,7 +148,7 @@ Use `ce-commit-push-pr` when:
 
 Skip it when:
 
-- You want commits only -> `/ce-commit`
+- You want commits only -> ask the agent to commit
 - You want to commit on the default branch and stay there. This skill will not push the default; it creates a feature branch
 - You need an interactive rebase or a history rewrite. Do that by hand, or ask `/ce-babysit-pr` to update an old PR, which judges first and rebases with a lease
 - A PR is already open and you want it watched -> `/ce-babysit-pr`
@@ -163,7 +163,7 @@ On-demand shipping. Not a required ideation-chain stage.
 ```text
 /ce-work   ->  /ce-commit-push-pr  ->  /ce-babysit-pr
 /ce-debug  ->  /ce-commit-push-pr  ->  /ce-babysit-pr
-/ce-commit ->  /ce-commit-push-pr     (if you committed first, then decide to ship)
+local commit ->  /ce-commit-push-pr  (if you committed first, then decide to ship)
 ```
 
 `/lfg` and `/ce-work` call this with `branding:on` when they own the ship. If the project's instructions name their own shipping process, that process runs instead. You can also invoke it on a branch you already finished by hand.
@@ -220,7 +220,6 @@ Most PRs should not have one. It fires only when the change introduces a concept
 
 ## See Also
 
-- [`/ce-commit`](./ce-commit.md): local commit only
 - [`/ce-babysit-pr`](./ce-babysit-pr.md): watch the open PR toward merge-ready
 - [`/ce-resolve-pr-feedback`](./ce-resolve-pr-feedback.md): fix review comments now, one pass
 - [`/ce-work`](./ce-work.md): common upstream caller after implementation

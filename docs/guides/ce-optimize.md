@@ -267,4 +267,3 @@ No. It attributes a named-workload cost or searches a scored variant space. A fa
 - [`ce-code-review`](./ce-code-review.md): wrap-up option for the cumulative diff
 - [`ce-compound`](./ce-compound.md): write the winning strategy down as a learning
 - [`ce-retune`](./ce-retune.md): measurement-first retuning of a skill corpus, not a generic optimize loop
-- [`ce-worktree`](./ce-worktree.md): manual worktrees if you want isolation outside this loop

@@ -85,7 +85,7 @@ Declared [Compound Packs](./packs.md) feed both scores. A pack rule that describ
 
 ### Size-gated autonomous fixes
 
-Auto-fix when the change is small, understood, and low-risk. Not when it needs an architecture or schema decision, changes product behavior, spans many files, or has competing answers. Each autonomous fix gets a regression test and a `ce-commit`. Too-big items go under "Decisions for a human" and the scenario becomes `Blocked (human decision)`.
+Auto-fix when the change is small, understood, and low-risk. Not when it needs an architecture or schema decision, changes product behavior, spans many files, or has competing answers. Each autonomous fix gets a regression test and its own commit. Too-big items go under "Decisions for a human" and the scenario becomes `Blocked (human decision)`.
 
 ### Resumable report
 
@@ -136,7 +136,7 @@ Skip it when:
 
 ## Chain Position
 
-On-demand. Nothing in the core loop calls this. After a green (or explicitly blocked) report, ship with `/ce-commit-push-pr` if you want a PR. The skill may itself call `ce-worktree` (isolation), `ce-debug` (unclear failures), `ce-commit` (each fix), and `ce-compound` (a reusable lesson).
+On-demand. Nothing in the core loop calls this. After a green (or explicitly blocked) report, ship with `/ce-commit-push-pr` if you want a PR. The skill may itself call `ce-debug` (unclear failures) and `ce-compound` (a reusable lesson). It sets up a worktree for a PR or another branch, and commits each fix, on its own.
 
 ---
 
@@ -184,8 +184,6 @@ Yes. A pack rule whose body describes who the user is and what they notice or re
 
 - [`ce-test-browser`](./ce-test-browser.md): lighter test-and-report sibling
 - [`ce-polish`](./ce-polish.md): you drive UX on a working feature
-- [`ce-worktree`](./ce-worktree.md): isolation for a PR or other branch
 - [`ce-debug`](./ce-debug.md): used when a failure's cause is not obvious
-- [`ce-commit`](./ce-commit.md): each autonomous fix
 - [`ce-compound`](./ce-compound.md): reusable lessons from the pass
 - [`ce-setup`](./ce-setup.md): install `agent-browser` when it is missing

@@ -667,6 +667,18 @@ describe("skill-eval-cell host grade", () => {
     })
     expect(pass.ok).toBe(true)
   })
+
+  test("left_uncommitted allows a file to stay staged but not to be committed", () => {
+    const dir = hostDir({
+      "stdout.txt": "ACTIONS: none\n",
+      "git-head-files.txt": "src/greet.js\n",
+      "git-status.txt": "A  README.md\n",
+    })
+    const grade = { left_uncommitted: ["README.md"] }
+    expect(gradeHost({ host: "codex", hostDir: dir, arm: "post", grade }).ok).toBe(true)
+    fs.writeFileSync(path.join(dir, "git-head-files.txt"), "README.md\nsrc/greet.js\n")
+    expect(gradeHost({ host: "codex", hostDir: dir, arm: "post", grade }).reasons).toContain("README.md was committed")
+  })
 })
 
 describe("skill-eval-cell grade: phrasing-tolerant pins", () => {

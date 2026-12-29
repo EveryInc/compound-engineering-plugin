@@ -28,7 +28,7 @@ import { describe, expect, test } from "bun:test"
  * (`git …`, `gh …`, one per tool call, no shell operators) whose exit status
  * the agent interprets as control flow. A single external-program invocation
  * parses identically under POSIX sh and PowerShell, and a non-zero exit becomes
- * data the agent reads rather than a load-time abort. See `ce-commit` and
+ * data the agent reads rather than a load-time abort. See
  * `ce-commit-push-pr` for the pattern.
  *
  * Saga that led here: the permission-checker rejections (#699 `case`/`esac`,
@@ -131,7 +131,7 @@ describe("skills contain no `!` pre-resolution", () => {
         "origin/HEAD, detached HEAD, not a repo). The POSIX guards that force " +
         "exit 0 then break skill load under Windows PowerShell (issue #1066). " +
         "Gather the value at runtime with a single argv-style shell command " +
-        "whose exit status the agent interprets instead (see ce-commit / " +
+        "whose exit status the agent interprets instead (see " +
         "ce-commit-push-pr).\nOffending pre-resolution commands:\n" +
         offenders.join("\n"),
     ).toEqual([])
@@ -184,7 +184,7 @@ describe("skills do not rely on errexit", () => {
  * argv-per-line table, so lock their Context section to single-program commands
  * and no fenced shell block, guarding the runtime regression class too.
  */
-const ARGV_ONLY_CONTEXT_SKILLS = ["ce-commit", "ce-commit-push-pr"]
+const ARGV_ONLY_CONTEXT_SKILLS = ["ce-commit-push-pr"]
 
 function extractContextSection(body: string): string {
   const lines = body.split(/\r?\n/)
