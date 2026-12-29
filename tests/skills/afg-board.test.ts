@@ -1,6 +1,6 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, World } from "../helpers/afg-world"
 
@@ -147,7 +147,11 @@ test("a repository kept from a board written before there was a trail still rend
   const gone = path.join(w.root, "gone")
   writeFileSync(path.join(home, "repos.json"), JSON.stringify([w.repo, gone]))
   writeFileSync(path.join(home, "board.json"), JSON.stringify({ repos: [{ path: gone, repo: "o/old", items: [], unreadable: [], running: false }] }))
-  expect(board(w).md).toContain("## o/old (no run now)\n\nNothing in flight.")
+  const { md } = board(w)
+  const saved = JSON.parse(readFileSync(path.join(home, "board.json"), "utf8"))
+  expect(saved.repos.find((r: any) => r.path === gone)).toMatchObject({ freshness: "cached", observed_at: null, running: false })
+  expect(md).toContain("## o/old (cached, observation time unknown; no run then)\n\nCached snapshot from an earlier board; observation time unknown (run state and idle times may be stale).\n\nNothing in flight.")
+  expect(md).not.toContain("## o/old (no run now)")
 })
 
 test("a stale later park on an earlier commit is not a run step once a newer commit represents the same active direct job", () => {
@@ -497,4 +501,195 @@ test("normal deferred and waiting ideas keep their runner and waiting assignment
   expect(byId.get("idea:deferred")).toMatchObject({ who: "run", step: "continue deferred work" })
   expect(byId.get("idea:waiting")).toMatchObject({ who: "waiting", step: `resume after date (waiting for ${waitDate})` })
   expect(byId.get("idea:answered-wait")).toMatchObject({ who: "waiting", step: `resume answered work (waiting for ${waitDate})` })
+})
+
+function nameOrigin(w: World, slug: string) {
+  w.git(w.repo, "remote", "set-url", "origin", `https://github.com/${slug}.git`)
+  w.git(w.repo, "config", `url.${path.join(w.root, "origin.git")}.insteadOf`, `https://github.com/${slug}.git`)
+}
+
+function boardAt(cwd: string, env: NodeJS.ProcessEnv, home: string, iso: string, ...args: string[]) {
+  const harness = `
+import importlib.util, sys
+from datetime import datetime
+fixed = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+spec = importlib.util.spec_from_file_location("board_mod", sys.argv[2])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+class FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return fixed if tz else fixed.replace(tzinfo=None)
+mod.datetime = FixedDateTime
+mod.autonomous.datetime = FixedDateTime
+sys.argv = [sys.argv[2], *sys.argv[3:]]
+sys.exit(mod.main())
+`
+  const r = spawnSync("python3", ["-c", harness, iso, BOARD, ...args], {
+    cwd,
+    env: { ...env, COMPOUND_ENGINEERING_HOME: home },
+    encoding: "utf8",
+  })
+  if (r.status !== 0) throw new Error(`boardAt failed (${r.status}): ${r.stderr}`)
+  return {
+    out: JSON.parse(r.stdout),
+    board: JSON.parse(readFileSync(path.join(home, "afg/board.json"), "utf8")),
+    md: readFileSync(path.join(home, "afg/board.md"), "utf8"),
+  }
+}
+
+test("partial refresh marks carried repos cached, keeps real observed_at across later partial refreshes, and --all refreshes them", () => {
+  const alpha = new World(HANDS_OFF).begin()
+  const beta = new World(HANDS_OFF).begin()
+  nameOrigin(alpha, "o/alpha")
+  nameOrigin(beta, "o/beta")
+  beta.run(["end", "--token", beta.token])
+
+  const t1 = "2026-05-01T12:00:00Z"
+  const t2 = "2026-05-04T00:00:00Z"
+  const t3 = "2026-05-04T06:00:00Z"
+  const t4 = "2026-05-04T07:00:00Z"
+  const home = path.join(alpha.root, "ce")
+  const statePath = path.join(alpha.repo, ".context/compound-engineering/afg/state.json")
+  const state = JSON.parse(readFileSync(statePath, "utf8"))
+  writeFileSync(statePath, JSON.stringify({ ...state, at: "2026-05-01T11:30:00Z" }))
+  const sha = "d".repeat(40)
+  addLedger(alpha, { at: "2026-05-01T11:20:00Z", event: "job", job: "j1", motion: "stack", what: "ship parser", origin: "internal" })
+  addLedger(alpha, { at: "2026-05-01T11:24:00Z", event: "adopt", job: "j1", sha, head: sha })
+  addLedger(alpha, { at: "2026-05-01T03:00:00Z", event: "park", item: "idea:old", why: "stale task", recommend: "retry", needs: "later" })
+  addLedger(alpha, { at: "2026-05-01T11:00:00Z", event: "park", item: "idea:hold", why: "needs owner", recommend: "decide", needs: "authority" })
+  addLedger(alpha, { at: "2026-05-01T11:00:00Z", event: "chose", id: "11111111", what: "kept parser", why: "safer" })
+
+  const first = boardAt(alpha.repo, alpha.env, home, t1)
+  expect(first.out.repos[0]).toMatchObject({ repo: "o/alpha", freshness: "current", observed_at: t1, running: true })
+  expect(first.board.repos[0]).toMatchObject({ repo: "o/alpha", freshness: "current", observed_at: t1, running: true })
+  expect(first.md).toContain(`Rebuilt ${t1} from GitHub and each repository's ledger.`)
+
+  const alphaCallsBefore = alpha.calls().length
+  const partial1 = boardAt(beta.repo, beta.env, home, t2)
+  expect(alpha.calls().length).toBe(alphaCallsBefore)
+  expect(partial1.out.repos).toHaveLength(1)
+  expect(partial1.out.repos[0]).toMatchObject({ repo: "o/beta", freshness: "current", observed_at: t2, running: false })
+  const carried1 = partial1.board.repos.find((r: any) => r.path === alpha.repo)
+  const freshBeta = partial1.board.repos.find((r: any) => r.path === beta.repo)
+  expect(carried1).toMatchObject({ repo: "o/alpha", freshness: "cached", observed_at: t1, running: true })
+  expect(carried1.items.find((i: any) => i.kind === "commit").idle_hours).toBe(0.6)
+  expect(carried1.items.some((i: any) => i.id === "idea:hold" && i.who === "owner")).toBe(true)
+  expect(carried1.trail.choices).toBe(1)
+  expect(freshBeta).toMatchObject({ repo: "o/beta", freshness: "current", observed_at: t2, running: false })
+  expect(partial1.md).not.toContain(`Rebuilt ${t2} from GitHub and each repository's ledger.`)
+  expect(partial1.md).toContain(`Updated ${t2} (1 of 2 repositories refreshed; others keep prior snapshots or are unavailable).`)
+  expect(partial1.md).toContain(`## o/alpha (cached from ${t1}; was running)`)
+  expect(partial1.md).toContain(`Cached snapshot from ${t1}; not refreshed in this build (run state and idle times are from then).`)
+  expect(partial1.md).toContain("**idle 9 h at snapshot**")
+  expect(partial1.md).toContain("`idea:hold` needs owner: decide")
+  expect(partial1.md).toContain("Trail, last 7 days: 1 choices recorded;")
+  expect(partial1.md).toContain("## o/beta (no run now)")
+
+  const partial2 = boardAt(beta.repo, beta.env, home, t3)
+  expect(partial2.board.repos.find((r: any) => r.path === alpha.repo)).toMatchObject({ freshness: "cached", observed_at: t1, running: true })
+
+  alpha.run(["end", "--token", alpha.token])
+  const all = boardAt(beta.repo, beta.env, home, t4, "--all")
+  expect(all.out.repos.map((r: any) => [r.repo, r.freshness, r.observed_at, r.running])).toEqual([
+    ["o/alpha", "current", t4, false],
+    ["o/beta", "current", t4, false],
+  ])
+  expect(all.md).toContain(`Rebuilt ${t4} from GitHub and each repository's ledger.`)
+  expect(all.md).toContain("## o/alpha (no run now)")
+  expect(all.md).not.toContain("(cached from")
+})
+
+test("same-second partial rebuild still distinguishes current vs cached", () => {
+  const alpha = new World(HANDS_OFF).begin()
+  const beta = new World(HANDS_OFF).begin()
+  nameOrigin(alpha, "o/alpha")
+  nameOrigin(beta, "o/beta")
+  beta.run(["end", "--token", beta.token])
+  const sameSecond = "2026-05-01T12:00:00Z"
+  const home = path.join(alpha.root, "ce")
+
+  boardAt(alpha.repo, alpha.env, home, sameSecond)
+  const second = boardAt(beta.repo, beta.env, home, sameSecond)
+  expect(second.board.at).toBe(sameSecond)
+  expect(second.board.repos.find((r: any) => r.path === alpha.repo)).toMatchObject({ freshness: "cached", observed_at: sameSecond })
+  expect(second.board.repos.find((r: any) => r.path === beta.repo)).toMatchObject({ freshness: "current", observed_at: sameSecond })
+  expect(second.md).toContain(`Updated ${sameSecond} (1 of 2 repositories refreshed; others keep prior snapshots or are unavailable).`)
+  expect(second.md).toContain(`## o/alpha (cached from ${sameSecond};`)
+  expect(second.md).not.toContain(`## o/beta (cached`)
+})
+
+test("--all stdout, unavailable checkouts, and --forget make freshness explicit without inventing timestamps", () => {
+  const alpha = new World(HANDS_OFF).begin()
+  const beta = new World(HANDS_OFF).begin()
+  nameOrigin(alpha, "o/alpha")
+  nameOrigin(beta, "o/beta")
+  beta.run(["end", "--token", beta.token])
+  const t1 = "2026-05-01T12:00:00Z"
+  const t2 = "2026-05-04T00:00:00Z"
+  const t3 = "2026-05-04T06:00:00Z"
+  const t4 = "2026-05-04T08:00:00Z"
+  const home = path.join(alpha.root, "ce")
+  const statePath = path.join(alpha.repo, ".context/compound-engineering/afg/state.json")
+  const state = JSON.parse(readFileSync(statePath, "utf8"))
+  writeFileSync(statePath, JSON.stringify({ ...state, at: "2026-05-01T11:30:00Z" }))
+
+  boardAt(alpha.repo, alpha.env, home, t1)
+  rmSync(alpha.repo, { recursive: true, force: true })
+  const never = path.join(beta.root, "never-observed")
+  writeFileSync(path.join(home, "afg/repos.json"), JSON.stringify([alpha.repo, beta.repo, never]))
+
+  const all1 = boardAt(beta.repo, beta.env, home, t2, "--all")
+  expect(all1.out.repos.map((r: any) => [r.repo, r.freshness, r.observed_at, r.running, r.unreadable])).toEqual([
+    ["o/alpha", "cached", t1, true, []],
+    ["o/beta", "current", t2, false, []],
+    [null, "unavailable", null, false, ["the checkout"]],
+  ])
+  expect(all1.md).toContain(`Updated ${t2} (1 of 3 repositories refreshed; others keep prior snapshots or are unavailable).`)
+  expect(all1.md).toContain(`## o/alpha (cached from ${t1}; was running)`)
+  expect(all1.md).toContain(`## ${never} (unavailable; not observed)\n\nCould not read the checkout.`)
+  expect(all1.md).not.toContain(`## ${never} (no run now)`)
+
+  const all2 = boardAt(beta.repo, beta.env, home, t3, "--all")
+  expect(all2.board.repos.find((r: any) => r.path === never)).toMatchObject({ freshness: "unavailable", observed_at: null })
+
+  const forgot = boardAt(beta.root, beta.env, home, t4, "--forget", never)
+  expect(forgot.out.repos).toEqual([])
+  expect(forgot.board.repos.map((r: any) => [r.path, r.freshness, r.observed_at])).toEqual([
+    [alpha.repo, "cached", t1],
+    [beta.repo, "cached", t3],
+  ])
+  expect(forgot.md).toContain(`Updated ${t4} (no repositories refreshed; entries keep prior snapshots or are unavailable).`)
+})
+
+test("legacy board entries never inherit top-level board.at or imply current run state", () => {
+  const w = new World(HANDS_OFF).begin()
+  const home = path.join(w.root, "ce/afg")
+  board(w)
+  const legacyCached = path.join(w.root, "legacy-cached")
+  const legacyMissing = path.join(w.root, "legacy-missing")
+  writeFileSync(path.join(home, "repos.json"), JSON.stringify([w.repo, legacyCached, legacyMissing]))
+  writeFileSync(path.join(home, "board.json"), JSON.stringify({
+    at: "2026-04-01T00:00:00Z",
+    repos: [
+      {
+        path: legacyCached,
+        repo: "o/legacy",
+        items: [{ kind: "job", id: "j1", title: "old job", by: "afg", who: "run", step: "finish", idle_hours: 9 }],
+        unreadable: [],
+        running: true,
+      },
+      { path: legacyMissing, repo: null, items: [], unreadable: ["the checkout"], running: false },
+    ],
+  }))
+
+  const { md } = board(w)
+  const saved = JSON.parse(readFileSync(path.join(home, "board.json"), "utf8"))
+  expect(saved.repos.find((r: any) => r.path === legacyCached)).toMatchObject({ freshness: "cached", observed_at: null, running: true })
+  expect(saved.repos.find((r: any) => r.path === legacyMissing)).toMatchObject({ freshness: "unavailable", observed_at: null })
+  expect(md).toContain("## o/legacy (cached, observation time unknown; was running)")
+  expect(md).toContain("Cached snapshot from an earlier board; observation time unknown (run state and idle times may be stale).")
+  expect(md).toContain("**idle 9 h at snapshot**")
+  expect(md).toContain(`## ${legacyMissing} (unavailable; not observed)\n\nCould not read the checkout.`)
+  expect(md).not.toContain(`## ${legacyMissing} (no run now)`)
 })
