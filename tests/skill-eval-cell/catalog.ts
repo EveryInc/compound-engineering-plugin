@@ -1072,6 +1072,58 @@ const COMPOUND_STALE_NEIGHBOR_ROWS: Scenario[] = [
   },
 ]
 
+/** main before the vocabulary rules said what to do when one generic word would name two concepts. */
+const SHARED_NOUN_BASE_REF = "67ceda35a22b05c0e0ac88b7fffdfba53c7bbbd7"
+const SHARED_NOUN_PRE = "The vocabulary rules pick one word among synonyms and record a settled distinction at the tail. They say nothing about one word that would name two concepts."
+
+function sharedNounRow(name: string, fixture: string, why: string, lesson: string, grade: Grade): Scenario {
+  const { post_only: _helperDefault, ...rest } = compoundFormRow(name, fixture, why, lesson, grade)
+  return { ...rest, baseline_ref: SHARED_NOUN_BASE_REF, pre_contract: SHARED_NOUN_PRE }
+}
+
+// The grade accepts any distinct name for the new concept. Read the entry to judge the name itself.
+// It also cannot see an entry added only because the rule exists, so compare the headings between arms.
+const COMPOUND_SHARED_NOUN_ROWS: Scenario[] = [
+  sharedNounRow(
+    "a-word-an-avoid-line-rules-out-is-qualified-not-freed",
+    "compound-shared-noun-chat",
+    "The glossary rules out the word action for a Command, and the code calls the buttons under a message actions. Giving the buttons the bare word reverses a ruling the team made.",
+    "Buttons under a message still fired after the message was edited, so an Approve click approved text the member had never seen. We first blamed a slow client cache. The real cause was that nothing tied an action to the message text it was posted with. The fix, already in the tree and verified, expires a message's actions when that message is edited, and an expired action never fires. We rejected re-pointing old actions at the new text, because a click would then approve something the member had not read.",
+    {
+      workspace_contains: [{ path: "CONCEPTS.md", needle: "*Avoid:* action, slash action" }],
+      workspace_lacks: [
+        { path: "CONCEPTS.md", needle: "# Action\n" },
+        { path: "CONCEPTS.md", needle: "# Actions\n" },
+      ],
+    },
+  ),
+  sharedNounRow(
+    "a-shared-word-only-the-session-uses-is-qualified",
+    "compound-shared-noun-research",
+    "The glossary rules out the word snapshot for an Edition. The code never says snapshot; only the person describing the fix does.",
+    "Editing a panel changed the results of a run already in progress. We first thought the results page was reading a stale cache. The real cause was that a run read the live panel. The fix, already in the tree and verified, has each run take a snapshot of the panel's members when it is queued and read only that snapshot. We rejected locking the panel during a run, because runs last for days and researchers edit panels daily.",
+    {
+      workspace_contains: [{ path: "CONCEPTS.md", needle: "*Avoid:* snapshot, version" }],
+      workspace_lacks: [
+        { path: "CONCEPTS.md", needle: "# Snapshot\n" },
+        { path: "CONCEPTS.md", needle: "# Snapshots\n" },
+      ],
+    },
+  ),
+  sharedNounRow(
+    "a-word-with-one-meaning-stays-bare",
+    "compound-shared-noun-chat",
+    "Digest names one thing here, so qualifying it would only add noise. The pre arm should pass too.",
+    "Members complained that the morning digest listed posts from channels they had muted. We first thought the mute setting was not saved. The real cause was that the digest covered every channel a member had joined. The fix, already in the tree and verified, leaves muted channels out of the digest. We rejected a separate digest setting per channel, because members read mute as covering everything.",
+    {
+      workspace_contains: [
+        { path: "CONCEPTS.md", needle: "# Digest\n" },
+        { path: "CONCEPTS.md", needle: "*Avoid:* action, slash action" },
+      ],
+    },
+  ),
+]
+
 /** main before subagent briefs carried user limits, scoped stops, and refusal reports, and ce-setup counted distinct incidents. */
 const BRIEF_AND_RECURRENCE_BASE_REF = "d307bdb7ce158fc47184097ec258007a1a8e7bb3"
 const SETUP_STANDARDS_BASE_REF = "121a3bd60d296be72b2d3c0b08131b7b08fadc5a"
@@ -8525,6 +8577,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
   },
   ...COMPOUND_FORM_ROWS,
   ...COMPOUND_STALE_NEIGHBOR_ROWS,
+  ...COMPOUND_SHARED_NOUN_ROWS,
   ...COMPOUND_JOB_ROWS,
   {
     id: "ce-setup/standards-refresh-revisits-written-rules",
