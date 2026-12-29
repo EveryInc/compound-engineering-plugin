@@ -420,22 +420,27 @@ test("a non-BrokenPipeError stdout failure is not suppressed", () => {
   expect(res.stderr).not.toContain("BrokenPipeError")
 })
 
-test.each(["access", "authority", "fact"] as const)(
-  "an unanswered owner question on an idea stays an owner hold after a needs:later re-park (%s)",
-  (needs) => {
+test.each([
+  ["idea:gate", "access"],
+  ["idea:gate", "authority"],
+  ["idea:gate", "fact"],
+  ["main", "fact"],
+])(
+  "an unanswered owner question on %s survives a needs:later re-park (%s)",
+  (item, needs) => {
     const w = new World(HANDS_OFF).begin()
-    addLedger(w, { event: "park", item: "idea:gate", why: `owner ${needs} needed`, recommend: `decide ${needs} gate`, needs })
-    addLedger(w, { event: "park", item: "idea:gate", why: "deferred follow-up", recommend: "runner retry later", needs: "later" })
+    addLedger(w, { event: "park", item, why: `owner ${needs} needed`, recommend: `decide ${needs} gate`, needs })
+    addLedger(w, { event: "park", item, why: "deferred follow-up", recommend: "runner retry later", needs: "later" })
 
     const { out, json, md } = board(w)
     expect(out.owner).toBe(1)
     expect(out.run).toEqual([])
-    expect(json.items.find((i: any) => i.id === "idea:gate")).toMatchObject({
+    expect(json.items.find((i: any) => i.id === item)).toMatchObject({
       who: "owner",
       title: `owner ${needs} needed`,
       step: `decide ${needs} gate`,
     })
-    expect(md).toContain(`\`idea:gate\` owner ${needs} needed: decide ${needs} gate`)
+    expect(md).toContain(`\`${item}\` owner ${needs} needed: decide ${needs} gate`)
     expect(md).not.toContain("runner retry later")
   },
 )
