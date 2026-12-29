@@ -544,6 +544,25 @@ def keep_largest_codex_copies(rows):
     return [row for row in rows if not rollout(row) or best[rollout(row)] is row]
 
 
+def recovered_worktrees(candidates, worktrees):
+    """Match launch records to Git checkouts before joining child transcripts across batches."""
+    roots = {os.path.normcase(p) for p in worktrees}
+    parents = set()
+    for candidate in candidates:
+        row, origin = candidate["_worktree_candidate"], candidate["origin"]
+        if not row.get("parent_session") and origin and os.path.normcase(origin) in roots:
+            parents.add((os.path.splitext(row["file"])[0], row["session"], row["cwd"]))
+            yield row
+    for candidate in candidates:
+        row = candidate["_worktree_candidate"]
+        if row.get("parent_session") and row["session"] == row["parent_session"]:
+            if candidate["origin"] and os.path.normcase(candidate["origin"]) not in roots:
+                continue
+            folder = os.path.dirname(os.path.dirname(row["file"]))
+            if (folder, row["session"], row["cwd"]) in parents:
+                yield row
+
+
 def cmd_sessions(args):
     if args.days < 1:
         raise Failure(EXIT_INVALID, "invalid-input", "--days must be at least 1")
@@ -606,7 +625,10 @@ def cmd_sessions(args):
 
     rows, totals = [], {"files_processed": 0, "parse_errors": 0, "files_without_metadata": 0, "filtered_by_cwd": 0}
     filters = flags("--cwd-filter")
+    candidates = []
     metadata_command = ["-I", os.path.join(HISTORY, "extract-metadata.py"), "--no-ancestor", *filters]
+    if r["worktrees"]:
+        metadata_command.append("--defer-claude-worktrees")
     offset = 0
     for batch in metadata_batches(files, metadata_command):
         meta = subprocess.run(
@@ -620,9 +642,14 @@ def cmd_sessions(args):
             if obj.get("_meta"):
                 for k in totals:
                     totals[k] += obj.get(k, 0)
+            elif "_worktree_candidate" in obj:
+                candidates.append(obj)
             else:
                 rows.append(obj)
 
+    recovered = list(recovered_worktrees(candidates, r["worktrees"]))
+    totals["filtered_by_cwd"] += len(candidates) - len(recovered)
+    rows.extend(recovered)
     rows = keep_largest_codex_copies(rows)
 
     antigravity = sorted(antigravity)
