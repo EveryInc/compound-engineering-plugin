@@ -169,7 +169,9 @@ does not enforce its read-only mode, so no route is a write sandbox.
 
 Before initial dispatch, capture one **repository-scope identity**: the committed
 revision plus a digest of dirty and untracked content inside the normalized
-scope. Include it in every peer payload. Revalidate it before every reconcile
+scope. Outside a Git repository there is no revision, so the identity is a
+digest of the scope's content, and the panel runs as usual. Include the identity
+in every peer payload. Revalidate it before every reconcile
 dispatch and before final fold-in. If it changed, never reconcile or fold stale
 voices into the current project: disclose the change and either restart all
 voices on the new identity or return an incomplete panel result.
