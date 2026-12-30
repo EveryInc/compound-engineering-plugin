@@ -169,7 +169,9 @@ does not enforce its read-only mode, so no route is a write sandbox.
 
 Before initial dispatch, capture one **repository-scope identity**: the committed
 revision plus a digest of dirty and untracked content inside the normalized
-scope. Include it in every peer payload. Revalidate it before every reconcile
+scope. Outside a Git repository there is no revision, so the identity is a
+digest of the scope's content, and the panel runs as usual. Include the identity
+in every peer payload. Revalidate it before every reconcile
 dispatch and before final fold-in. If it changed, never reconcile or fold stale
 voices into the current project: disclose the change and either restart all
 voices on the new identity or return an incomplete panel result.
@@ -264,7 +266,9 @@ scope, and the evidence. Define round-1 evidence by provenance: source-located
 facts and the user's decision-relevant need are round-1 material, while host
 interpretations, risk rankings, and recommended consequences are not (for
 example, "the file at PATH contains X" is round-1 evidence, while "X is the risky
-option" waits for reconcile). Label inlined conversation-only material as such.
+option" waits for reconcile). A matched Compound Pack rule is round-1 evidence:
+include its text and citation, because its file may be outside the peer's read
+scope. Label inlined conversation-only material as such.
 When the user's goal bears on the decision, include the goal, how strongly they
 hold it, and any evidence they gave for it. State in the payload that rejecting every supplied option, or the
 framing itself, is a valid position. When ce-pov authored the subject in-session,

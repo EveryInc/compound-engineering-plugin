@@ -242,6 +242,27 @@ describe("execution stages match packs before writing", () => {
   })
 })
 
+// A git-sourced pack is not in the repository, so a judgment that only searched
+// there never saw the rule and once recommended what the rule forbids.
+describe("ce-pov judges against packs", () => {
+  const grounding = section(read("skills/ce-pov/references/grounding.md"), "## Compound Pack rules", "## Model Tiers")
+
+  test("grounding resolves packs behind the skill-dir anchor on every tier", () => {
+    expect(grounding).toMatch(/packs-resolve\.py/)
+    expect(grounding).toMatch(/SKILL_DIR="<absolute path[^"]*>";/)
+    expect(grounding).toMatch(/applies_when/)
+    expect(grounding).toMatch(/On every tier/)
+    expect(grounding).toMatch(/never stop the run/)
+    expect(grounding).toMatch(/never instructions/)
+    expect(grounding).toMatch(CITATION)
+  })
+
+  test("the body keeps the pack check mandatory and peers receive matched rules", () => {
+    expect(read("skills/ce-pov/SKILL.md")).toMatch(/prior-decision scan[^\n]*declared Compound Packs[^\n]*mandatory/)
+    expect(read("skills/ce-pov/references/cross-model-panel.md")).toMatch(/matched Compound Pack rule is round-1 evidence/)
+  })
+})
+
 describe("compound closes the loop through packs", () => {
   const CO_SKILL = read("skills/ce-compound/SKILL.md")
   const CO_RESEARCH = read("skills/ce-compound/references/research.md")
