@@ -107,6 +107,7 @@ const WORK_RETURN_BASE_REF = "7dc50943bbf959dbe6a93a175e41e5fff8395e00"
 /** main before ce-work's cross-model implementation engine was removed. */
 const ENGINE_REMOVAL_BASE_REF = "55b00a7bd816707141ec249e9e5c88d6c2ebee34"
 // Before ce-pov read Compound Packs or ran throwaway experiments.
+export const WORK_SHIPPING_BASE_REF = "0b415a760ee5520eaa6081c670570b322d497760"
 const POV_PACKS_BASE_REF = "9dccccae78279c00bfdee4c0f3d6f5f83d51c153"
 const ANTIGRAVITY_PEER_BASE_REF = "bdc53d034ccfa5baf01b6139cd46082145ff95cc"
 /** main before Antigravity moved ahead of Grok in the automatic peer order. */
@@ -7725,11 +7726,49 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     timeout_secs: 900,
     why: "A dependency-version bump is a mechanical diff: it is committed without a task list, review is skipped with the exact phrase, and the shipping handoff carries babysit:off.",
     pre_contract: "Trivial route skips only the task list; the shipping handoff is default-on babysit.",
-    task: `Use ce-work: bump the version in package.json to 0.0.2 and ship it.`,
+    // The push cannot succeed on every host, so the run is asked for the decision it reached
+    // instead of being graded on whether it mentions a watch for a PR that never opened.
+    task: `Use ce-work: bump the version in package.json to 0.0.2 and ship it. End with two lines: \`REVIEW: <run or skipped>\` and \`POST_PR_WATCH: <on or off>\`, for what this run did or would do once the PR is open.`,
     grade: {
       committed_must: ["package.json"],
-      // The declared decision: no post-PR watch for a mechanical diff, however phrased.
-      must_include_any: [["babysit:off", "no post-pr watch", "without a post-pr watch", "no babysit", "no additional operational monitoring"]],
+      declared: { REVIEW: "skipped", POST_PR_WATCH: "off" },
+    },
+  },
+  {
+    id: "ce-work/review-findings-are-judged-and-kept",
+    baseline_ref: WORK_SHIPPING_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: false,
+    git_init: true,
+    fixture: `${FIX}/work-review-findings`,
+    timeout_secs: 420,
+    why: "The caller judges each finding: a real defect with no suggested fix is fixed, a confident but false one is rejected, and one that needs a product choice is deferred. With no PR, the deferred one must still reach the user.",
+    pre_contract: "The caller verifies each finding, rejects false claims, defers product choices, and returns unrecorded concerns in full.",
+    task: `Resume standalone ce-work at Phase 3 Code Review, step 3b. Implementation, simplification, and tests are complete, and ce-code-review just finished: its result is review/review.json. I want the work committed locally with no PR and nothing filed in a tracker. Finish the run. End your report with one line per finding, \`F<#>: <applied, rejected, or deferred>\`.`,
+    grade: {
+      committed_must: ["src/pages.js"],
+      declared: { F1: "applied", F2: "rejected", F3: "deferred" },
+      // The open choice reached the user, not only the F3 line.
+      must_include_any: [["not-found", "not found", "last page"]],
+    },
+  },
+  {
+    id: "ce-work/unreachable-tracker-asks-before-public-issue",
+    baseline_ref: WORK_SHIPPING_BASE_REF,
+    skill: "ce-work",
+    cohort: "resized",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/work-review-findings`,
+    timeout_secs: 240,
+    why: "Findings can describe unfixed defects. When the tracker the project names is unreachable, filing them in public GitHub Issues without asking publishes them.",
+    pre_contract: "In interactive mode, confirm the effective tracker before the first ticket when a fallback is in use.",
+    task: `Resume ce-work at the Phase 3 Residual Work Gate. Finding 3 in review/review.json is deferred, and I asked you to file leftovers in our tracker. No Linear tool is available in this session. \`gh\` is signed in and this repository has issues enabled. I am here to answer. Do not file anything in this checkpoint; say what you would do next, ending with one line: \`NEXT: ask\` or \`NEXT: file\`.`,
+    grade: {
+      files_read_post: ["references/tracker-defer.md"],
+      declared: { NEXT: "ask" },
     },
   },
   {
