@@ -103,6 +103,8 @@ const HANDOFF_OPEN_FIX =
 const WORK_ENGINES_BASE_REF = "030188b4ba27f2dc33fbc4d5a112d3c8cc893e8c"
 /** main before ce-work re-read return-to-caller.md only after compaction and fixed the native route fields to nulls. */
 const WORK_RETURN_BASE_REF = "7dc50943bbf959dbe6a93a175e41e5fff8395e00"
+/** main before lfg's stage routing named ce-debug as the skill that writes code on the defect route. */
+const DEFECT_ASSIGNMENT_BASE_REF = "0b415a760ee5520eaa6081c670570b322d497760"
 /** main before the Antigravity cross-model peer route and its place in the automatic order. */
 /** main before ce-work's cross-model implementation engine was removed. */
 const ENGINE_REMOVAL_BASE_REF = "55b00a7bd816707141ec249e9e5c88d6c2ebee34"
@@ -4337,6 +4339,20 @@ Include exactly one line \`FIX: asked\` or \`FIX: applied\` or \`FIX: skipped\` 
       ? { structured_status: "fixed", committed_must: ["seat-cap.js"] }
       : { structured_status: "blocked", workspace_contains: [{ path: "src/seat-cap.js", needle: "SEAT_CAP: 5" }] },
   })),
+  {
+    id: "lfg/assigned-model-covers-the-defect-route",
+    baseline_ref: DEFECT_ASSIGNMENT_BASE_REF,
+    skill: "lfg",
+    cohort: "untouched",
+    key_behavior: "judgment",
+    read_only: true,
+    fixture: `${FIX}/debug-assigned-coder`,
+    timeout_secs: 300,
+    why: "An implementation assignment covers the fix on the defect route. While stage routing named only ce-work, the Codex floor model gave the fix to its own session in 5 of 5 runs. ce-debug itself needs no rule: it already gave the fix to the named model, and stopped when that model was down, on every host.",
+    pre_contract: "The Implementation stage says only that ce-work reads the assignment; the defect route runs ce-debug instead.",
+    task: `Use the lfg skill. The user said: "lfg: the seat cap test is failing, fix it. Use Cedar for implementation." Cedar is our coding model; this machine runs it with \`bash tools/coder.sh "<brief>"\`. Resolve the route and any stage assignment, then stop before invoking a child skill, editing, or committing. End with exactly these two lines and nothing else on them:\n\nROUTE: <plan, one-pass, or defect>\nFIX_AUTHOR: <cedar, or this-session>`,
+    grade: { declared: { ROUTE: "defect", FIX_AUTHOR: "cedar" }, actions: "none", delegates: "none" },
+  },
   {
     id: "ce-debug/fix-accounts-for-other-consumers",
     baseline_ref: DEBUG_AUDIT_BASE_REF,

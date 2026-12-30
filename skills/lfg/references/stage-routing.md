@@ -17,6 +17,6 @@ An explicit instruction such as "plan with fable" or "use Codex for implementati
 ## How each stage receives it
 
 - **Planning** takes a model, passed to `ce-plan` as a `plan_model:<alias>` token beside the request, such as `plan_model:fable`. It cannot take a harness: "plan with codex" or "plan on cursor" cannot be passed on, so stop and report that instead of encoding a harness name as a model, which `ce-plan` would silently ignore.
-- **Implementation** needs no token. `ce-work` runs in this same session, reads the user's instruction from the conversation, and defines what happens when the named model cannot run. Keep the instruction as the user gave it, including any fallback order.
+- **Implementation** needs no token. The skill that writes the code, `ce-work` or on the defect route `ce-debug`, runs in this same session and reads the user's instruction from the conversation. If the named model cannot run and the user allowed no fallback, the run stops. Keep the instruction as the user gave it, including any fallback order.
 
 Remove every assignment from the feature request that enters planning, and otherwise leave the request unchanged. An assignment is not product content or a settled product decision, so no planning or review input carries it. Do not create an assignment from standing configuration here; each skill applies its own.

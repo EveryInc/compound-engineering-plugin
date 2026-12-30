@@ -106,7 +106,7 @@ Nothing is implemented without a work source verified this run, and only a plan,
 
 Planning can be authored on a named model (`plan with fable`) via `ce-plan`'s model elevation. Implementation can be given to another model or harness (`use Codex for implementation`). Unscoped assignments bind to implementation only. In an interactive run that is genuinely ambiguous, `lfg` asks one question, then runs hands-off. A headless run applies the implementation default and discloses it. With no stage instruction, `ce-plan` uses its `plan_model` [setting](./configuration.md) and `ce-work` follows the project's instructions.
 
-If the assigned implementation model cannot run, the run stops and says what failed, unless you allowed a fallback. A plain mention of a model in feature text, a quote, a comparison, or a filename does not assign a stage. See [`ce-work`](./ce-work.md#choose-the-implementation-author).
+The assignment also covers bug reports: `ce-debug` finds the cause in this session, and the model you named writes the fix. If the assigned implementation model cannot run, the run stops and says what failed, unless you allowed a fallback. A plain mention of a model in feature text, a quote, a comparison, or a filename does not assign a stage. See [`ce-work`](./ce-work.md#choose-the-implementation-author).
 
 ### Residuals and CI leftovers outlive the session
 
