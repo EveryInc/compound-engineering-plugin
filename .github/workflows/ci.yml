@@ -302,7 +302,7 @@ jobs:
         run: |
           $all = @(Get-CimInstance Win32_Process); $ids = @{}; foreach ($p in $all) { $ids[$p.ProcessId] = $p }
           $all | Where-Object { -not $ids[$_.ParentProcessId] } | Format-Table ProcessId, ParentProcessId, CreationDate, Name -AutoSize | Out-String -Width 200 | Write-Host
-          $n = $ids[[uint32]$PID]; while ($n) { Write-Host "ancestor: $($n.ProcessId) parent $($n.ParentProcessId) $($n.Name)"; $n = $ids[$n.ParentProcessId] }
+          $n = $ids[[uint32]$PID]; for ($i = 0; $n -and $i -lt 12; $i++) { Write-Host "ancestor: $($n.ProcessId) parent $($n.ParentProcessId) $($n.Name)"; $n = $ids[$n.ParentProcessId] }
 
       - name: Peer-job-runner Windows smoke
         # Hosted windows-latest Python intermittently fails `import ctypes`
