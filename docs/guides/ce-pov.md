@@ -23,6 +23,10 @@ Use `ce-bakeoff` when a defined brief needs concrete competing solutions develop
 
 Every judgment must rest on concrete verified project evidence. External adoption also requires a verified external source. For document takes and supplied approaches, external evidence is required when an external claim carries the conclusion. Conversation claims are hypotheses until corroborated.
 
+Rules from the [Compound Packs](./packs.md) your repo declares count as decisions the team already made. A judgment can still go against one, but it says so, gives the evidence, and counts changing the rule as part of the cost.
+
+When a quick test would settle the question, the skill runs it in private scratch and judges on the result. It changes nothing in your project or anywhere else. A test it cannot run within those limits is named as the next step.
+
 A failed evidence floor returns a Hold or explicit blocker with the missing evidence. The skill does not manufacture a confident recommendation. A valid conclusion may also be to wait, reject a candidate, or leave a choice open because either approach is viable.
 
 The question determines the content:

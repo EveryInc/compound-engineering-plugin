@@ -47,7 +47,7 @@ Every verdict preserves the grade vocabulary so decisions remain comparable and 
 - **Reject** — judged not worth it for us.
 - **Not-our-problem** — for an exposure question (CVE / deprecation) that does not reach us — avoids forcing an adopt/reject.
 
-When a test that takes a few minutes and changes no project files would settle a **Trial**, or a **Hold** that is not a gate failure, name that test as the next step, specifically enough to run. For a Trial, that test is the scoped spike.
+When a test that takes a few minutes and changes nothing outside private scratch would settle what is otherwise a **Trial**, or a **Hold** that is not a gate failure, run it and grade on the result. When it cannot run here, name it as the next step, specifically enough to run. For a Trial, that test is the scoped spike.
 
 Preserve the grade and its meaning, incumbent or integration point, verified project and external evidence, material conditions, and what would change a consequential verdict. Keep unverified conversation claims distinguishable from evidence. These are content requirements, not mandatory headings or a fixed layout. A recommended next action is useful only when the result calls for one; it is not permission to execute it.
 

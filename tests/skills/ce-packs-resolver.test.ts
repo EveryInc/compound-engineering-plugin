@@ -32,6 +32,7 @@ const COPIES = [
   "skills/ce-dogfood/scripts/packs-resolve.py",
   "skills/ce-work/scripts/packs-resolve.py",
   "skills/ce-debug/scripts/packs-resolve.py",
+  "skills/ce-pov/scripts/packs-resolve.py",
 ]
 const RESOLVER = path.join(process.cwd(), COPIES[0])
 
