@@ -28,6 +28,7 @@ Bare, one command covers first install, a re-check after an upgrade, a missing-t
 ```text
 /ce-setup
 /ce-setup pack:house-rules
+/ce-setup Help us work out our design principles and put them in a Compound Pack
 /ce-setup standards
 /ce-setup standards mode:non-interactive
 ```

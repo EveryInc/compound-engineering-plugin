@@ -14,6 +14,14 @@ Packs are **declared, never scanned**: nothing happens until the repo's `compoun
 
 The quickest path is `/ce-setup pack:house-rules`. It previews and, on your approval, writes `compound-packs/house-rules/` with a one-line `README.md` and a first rule file from a template, appends `- source: compound-packs/house-rules` under `uses:` in `compound.yaml`, and runs the health check so you see the pack resolve. Describe the pack and its first rule in the same request and the template's placeholders are filled in for you. It will not write into a non-empty directory, so an existing folder stays yours.
 
+You don't need to have your rules written down first. If your team decides things consistently but has never recorded how, ask for help working it out:
+
+```text
+/ce-setup Help us work out our design principles and put them in a Compound Pack. We've never written them down.
+```
+
+It asks why you made real decisions in your repository, turns your answers into rules, and shows you every rule before it writes anything. Correct any rule that is too narrow or leaves out an exception. `ce-plan`, `ce-code-review`, and `ce-pov` then apply those principles where they fit.
+
 The manual path is three steps and lands in the same place.
 
 **1. Write a rule file.** Anywhere in your repo — `compound-packs/house-rules/` is a fine convention:
