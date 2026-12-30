@@ -62,6 +62,8 @@ Merge what returns. Where several agents had the same idea it was an obvious one
 
 Send the candidates to one fresh subagent that has not seen how you made them (two under `go deep`). Ask it to refute each: does the cited line say that, is the prior art real and comparable, does the argument hold, does the project already do this, is it worth a team's discussion. When the user asked for small fixes, tell it to skip that last test. You make the final cut and may overrule it with a reason. Correct or drop any claim it disproves. Demand or feasibility that is only unproven is a downside to state, not a reason to cut.
 
+If agents cannot run, put the same questions to each candidate yourself, and tell the user the critique was not independent.
+
 Keep 5-7 unless the user gave a number. Rank on expected value, strength of basis, novelty, and cost, and prefer a set that covers different parts of the subject. If fewer hold up, keep fewer.
 
 ## 5. Deliver
