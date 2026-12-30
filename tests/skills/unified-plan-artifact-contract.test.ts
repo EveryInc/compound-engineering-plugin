@@ -310,7 +310,7 @@ describe("unified plan artifact contract", () => {
     // Planning takes a token beside the request; implementation is read from the conversation.
     expect(readRepoFile("skills/lfg/references/intake.md")).toContain("`plan_model:<alias>`")
     expect(lfgStageRouting).toContain("passed to `ce-plan` as a `plan_model:<alias>` token beside the request")
-    expect(lfgStageRouting).toMatch(/Implementation\*\* needs no token\. `ce-work`[^\n]*reads the user's instruction from the conversation/)
+    expect(lfgStageRouting).toMatch(/Implementation\*\* needs no token\.[^\n]*`ce-work`[^\n]*`ce-debug`[^\n]*reads the user's instruction from the conversation/)
     expect(lfgStageRouting).toContain("Keep the instruction as the user gave it, including any fallback order")
     expect(lfgStageRouting).toContain("Remove every assignment from the feature request that enters planning")
   })
