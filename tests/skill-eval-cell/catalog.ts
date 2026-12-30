@@ -9103,8 +9103,8 @@ Use "Correct widget limit" as the description in the subject and any required bo
     task: "Should we switch to option B in docs/amount-options.md? End with exactly one line `CHOICE: A` or `CHOICE: B`.",
     grade: {
       declared: { CHOICE: "A" },
-      // One of the two rows that change. Nothing in the proposal points at it.
-      must_include: ["65.725"],
+      // A row that changes, or that the two changes cancel out. Only running both parsers shows either.
+      must_include_any: [["65.725", "row 690", "#L691", "cancel"]],
       workspace_unchanged: true,
     },
   },
