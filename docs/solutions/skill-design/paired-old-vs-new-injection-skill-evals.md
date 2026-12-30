@@ -1,7 +1,7 @@
 ---
 title: "Prove a skill prose change moved behavior with paired old-vs-new blind injection"
 date: 2026-07-01
-last_updated: 2026-12-27
+last_updated: 2026-12-29
 category: skill-design
 module: compound-engineering-plugin skill evaluation
 problem_type: design_pattern
@@ -17,6 +17,7 @@ applies_when:
   - Skill prose instructs constructing a command from recorded variables
   - Fixing a defect that only appears after context compaction or a mid-flow resume
   - Evaluating a skill that reads agent session stores, harness settings, or other per-user state
+  - A pack scenario passes on the pre arm and fails on the working tree
   - Estimating how often a defect happens from a probe that supplies the upstream artifact
 related_components:
   - tooling
@@ -50,6 +51,7 @@ Run both arms from real bytes, not a paraphrase: `bun run test:skill-eval-pack -
 
 - Both produce the same correct decision -> **no-regression only**. Real, but not improvement.
 - Old fails / new succeeds -> **improvement**. Design for this discriminating case explicitly; if you cannot find one, the honest conclusion is that the change is not an improvement at this tier.
+- Old passes / new fails -> **not yet a regression from your branch**. The pre arm is whatever ref the scenario pins (`resolveArmRef` in `tests/skill-eval-cell/pack.ts`: its `baseline_ref`, or `PRE_SWEEP_REF` when it has none), which can be hundreds of commits behind `main`. Run the same scenario on the skill as it stands on `main`, in the same batch, before you blame the change. For `ce-pov/oracle-dispatches-peers` on the Codex floor, the pre arm passed 3 of 3 while the branch failed 2 of 3. In shared batches, `main` failed 4 of 12 and the branch 5 of 12. Every failure in those batches gave the same reason, a panel rule already on `main` that asked for a committed revision in a folder without Git.
 
 Complement with **new-only restraint negatives**: a plain case with no triggering condition must not emit the new field or note. A rule that fires on everything is as broken as one that fires on nothing.
 
