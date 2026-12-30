@@ -113,7 +113,9 @@ POSIX path is behaviorally unchanged:
             th32ParentProcessID on its live children. A recycled pid that is
             now this process (or whose GetProcessTimes identity does not
             match the pid file) is not the original leader: sweep stale-PPID
-            descendants, do not TerminateProcess the live reused process.
+            descendants, do not TerminateProcess the live reused process. The
+            leader's own pid may be recycled too, so an older process can name
+            it as parent: only one that started after its parent is swept.
   ownership st_uid == geteuid becomes: the object's owner SID is one this token
             creates objects as (user or default-owner SID), checked on the opened
             handle (GetSecurityInfo) exactly like the POSIX fstat-by-fd check.
@@ -497,21 +499,6 @@ if IS_WINDOWS:
             _kernel32.CloseHandle(ctypes.c_void_p(snap))
         return children
 
-    def _win_descendants_deepest_first(root_pid: int, children=None):
-        """Children before parents, via a process snapshot. This is the direct
-        analog of the POSIX `ps`-based walk and carries the same pid-reuse
-        exposure. It works on an EXITED leader because Windows never reparents
-        orphans: a dead pid still appears as th32ParentProcessID on its live
-        children (unlike POSIX, where orphans are reparented to init)."""
-        if children is None:
-            children = _win_process_children_map()
-        order, queue = [], [root_pid]
-        while queue:
-            for child in children.get(queue.pop(0), []):
-                order.append(child)
-                queue.append(child)
-        return list(reversed(order))
-
     def _win_process_identity(pid: int):
         """Creation time plus image path — analog of `ps -o lstart= -o command=`.
 
@@ -783,10 +770,8 @@ if IS_WINDOWS:
         the worker exits (the orphan-grandchild smoke). Never terminate this
         process, and never terminate a live pid whose GetProcessTimes identity
         does not match the recorded worker. Stale-PPID orphans still show the
-        dead leader as parent. When the pid was reused, the start-time cutoff
-        applies only to *direct* children of that pid (the new process's own
-        children vs stale-PPID orphans). A pre-reuse child's full subtree is
-        still original-tree work, including descendants spawned after reuse."""
+        dead leader as parent, and so can older processes that have nothing to
+        do with it; _tree_descendant_pids tells them apart by start time."""
         self_pid = os.getpid()
         is_self = root_pid == self_pid
         alive = (not is_self) and _win_pid_alive(root_pid)
@@ -798,23 +783,20 @@ if IS_WINDOWS:
         # that raced outside the job before AssignProcessToJobObject completed
         # are not members, and TerminateJobObject alone would leave them.
         # CREATE_SUSPENDED closes that spawn race; this remains the belt.
-        children_map = _win_process_children_map()
-        reuse_cutoff = None
-        if not recorded_leader and (is_self or alive):
-            reuse_cutoff = _win_process_start_time(root_pid)
-        if reuse_cutoff is not None:
-            def _predates_reuse(pid):
-                started = _win_process_start_time(pid)
-                return started is None or started < reuse_cutoff
-            kill_set = _pre_reuse_descendant_pids(
-                root_pid, children_map, _predates_reuse, self_pid)
+        holder_start = _win_process_start_time(root_pid)
+        if expected_identity:
+            root_start = int(expected_identity.split(" ", 1)[0])
         else:
-            kill_set = None
-        for pid in _win_descendants_deepest_first(root_pid, children_map):
-            if pid == self_pid:
-                continue
-            if kill_set is not None and pid not in kill_set:
-                continue
+            # Without a recorded identity this is the leader only because the
+            # caller's open handle keeps its pid from being reused. This process
+            # is never its own worker.
+            root_start = None if is_self else holder_start
+        reused = not recorded_leader and (is_self or alive)
+        if reused and holder_start is None:
+            root_start = None  # nothing separates the new holder's children
+        for pid in _tree_descendant_pids(
+                root_pid, root_start, _win_process_children_map(),
+                _win_process_start_time, holder_start if reused else None, self_pid):
             _win_terminate_pid(pid)
         if recorded_leader:
             _win_terminate_pid(root_pid)
@@ -1129,32 +1111,32 @@ def _signal_group_or_tree(pid: int, sig: int) -> None:
         _kill_quiet(pid, sig)
 
 
-def _pre_reuse_descendant_pids(root_pid, children, predates_reuse, skip_pid=None):
-    """Direct children that predate a recycled leader pid, plus each of those
-    children's full subtree.
+def _tree_descendant_pids(
+        root_pid, root_start, children, start_time, reuse_start=None, skip_pid=None):
+    """Descendants of the process that started at `root_start`, deepest first.
 
-    Toolhelp still lists the original tree under a dead pid as parent, mixed
-    with the new process's own children. The start-time cutoff applies only to
-    direct children. A pre-reuse child's later descendants stay original-tree
-    work even if they started after the reuse.
-    """
-    keep = set()
-    queue = []
-    for child in children.get(root_pid, []):
-        if skip_pid is not None and child == skip_pid:
-            continue
-        if not predates_reuse(child):
-            continue
-        queue.append(child)
+    `children` maps a parent pid to the pids that name it as parent. Windows
+    recycles pids and never updates a process's parent pid after the parent
+    exits, so an unrelated process can name any pid in the tree. A real child
+    never starts before its parent, so an older one is dropped, and so is one
+    whose start time cannot be read. When another process now holds root_pid
+    (`reuse_start`), its own children are the direct ones that started since;
+    what an original child spawned later still belongs to the tree."""
+    if root_start is None:
+        return []
+    order, seen, queue = [], {root_pid, skip_pid}, [(root_pid, root_start)]
     while queue:
-        pid = queue.pop(0)
-        if skip_pid is not None and pid == skip_pid:
-            continue
-        if pid in keep:
-            continue
-        keep.add(pid)
-        queue.extend(children.get(pid, []))
-    return keep
+        parent, parent_start = queue.pop(0)
+        for pid in children.get(parent, []):
+            started = start_time(pid)
+            if pid in seen or started is None or started < parent_start:
+                continue
+            if parent == root_pid and reuse_start is not None and started >= reuse_start:
+                continue
+            seen.add(pid)
+            order.append(pid)
+            queue.append((pid, started))
+    return list(reversed(order))
 
 
 def kill_tree(root_pid: int, grace: float, job_name=None, expected_identity=None) -> bool:
