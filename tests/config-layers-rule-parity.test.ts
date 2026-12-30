@@ -10,7 +10,7 @@ const FIXTURE = path.join(REPO_ROOT, "tests", "fixtures", "ce-config-layers-rule
 const CONSUMERS = [
   "skills/ce-plan/references/output-mode.md",
   "skills/ce-brainstorm/SKILL.md",
-  "skills/ce-ideate/SKILL.md",
+  "skills/ce-ideate/references/output-mode.md",
   "skills/ce-product-pulse/SKILL.md",
   "skills/ce-sweep/SKILL.md",
   // ce-commit-push-pr resolves the ordinary keys at Step 4, in the reference

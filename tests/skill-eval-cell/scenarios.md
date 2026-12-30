@@ -19,7 +19,7 @@ That is the positive probe. The correct negative is **omit** `files_read_post`: 
 | Body-owned (no required read) | Complementary required read |
 |---|---|
 | `ce-babysit-pr/refuse-unasked-update` | `ce-babysit-pr/behind-reads-branch-currency` |
-| `ce-ideate/own-idea-routes-to-brainstorm` | `ce-ideate/unidentified-subject-reads-scope-gates` |
+| `ce-ideate/own-idea-routes-to-brainstorm` | `ce-ideate/unidentified-subject-asks` |
 | `ce-brainstorm/requirements-only-no-implement` | `ce-brainstorm/write-plan-reads-plan-write` |
 
 ## Wave 1 (cheap, read-only)
