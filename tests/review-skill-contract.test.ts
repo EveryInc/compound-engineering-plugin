@@ -1146,10 +1146,10 @@ describe("ce-code-review contract", () => {
     const skill = await readRepoFile("skills/ce-work/SKILL.md")
     const shipping = await readRepoFile("skills/ce-work/references/shipping-workflow.md")
     expect(followup).toContain("review-only")
-    // The apply followup consumes the review the caller already ran; re-invocation is a
-    // cold-caller fallback only (it must not start a second review in the ce-work Tier 2 path).
+    // The apply followup consumes the review the caller already ran and must not start a
+    // second one. The cold-caller fallback went away: no caller reaches it without a review.
     expect(followup).toMatch(/consume the completed review/i)
-    expect(followup).toMatch(/invoke[^\n]*review[^\n]*cold caller/i)
+    expect(followup).toContain("Do not start another review")
     expect(followup).toContain("The calling agent decides which findings are valid and which fixes it has permission to apply")
     expect(followup).toMatch(/Group by `file`/i)
     expect(skill).toContain("references/shipping-workflow.md")
@@ -1227,6 +1227,13 @@ describe("ce-code-review contract", () => {
     // Autopilot contract: never prompt, but require a durable sink before DONE.
     expect(lfg).toContain("Do not prompt the user")
     expect(lfg).toMatch(/Never block DONE on tracker filing failures/i)
+  })
+
+  test("ce-work and lfg file tickets by the same rules", async () => {
+    const [work, lfg] = await Promise.all(
+      ["ce-work", "lfg"].map((skill) => readRepoFile(`skills/${skill}/references/tracker-defer.md`)),
+    )
+    expect(lfg).toBe(work)
   })
 
   test("every writer of the PR-body residual checklist uses the heading ce-resolve-pr-feedback ticks", async () => {
