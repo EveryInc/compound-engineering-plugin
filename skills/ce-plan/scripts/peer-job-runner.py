@@ -785,11 +785,12 @@ if IS_WINDOWS:
         # CREATE_SUSPENDED closes that spawn race; this remains the belt.
         holder_start = _win_process_start_time(root_pid)
         if expected_identity:
-            root_start = int(expected_identity.split(" ", 1)[0])
+            started = str(expected_identity).split(" ", 1)[0]
+            root_start = int(started) if started.isdigit() else None
         else:
-            # Without a recorded identity this is the leader only because the
-            # caller's open handle keeps its pid from being reused. This process
-            # is never its own worker.
+            # An exited leader's start time is readable only while the caller
+            # holds a handle to it; otherwise nothing is swept. This process is
+            # never its own worker.
             root_start = None if is_self else holder_start
         reused = not recorded_leader and (is_self or alive)
         if reused and holder_start is None:
