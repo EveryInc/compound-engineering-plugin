@@ -782,6 +782,86 @@ describe("the page a person reads", () => {
     expect(page.html).toContain("<td>Independent review</td><td>not done on this version</td>")
     expect(page.waiting_for).toEqual([...testReasons, "review-missing", "rule-unjudged"])
   })
+
+  const directBelowMerge = (files: Record<string, string> = { "lib/app.rb": "new\n" }, receipts = true) => {
+    const w = new World(
+      HANDS_OFF + "autonomous_landing: direct\nautonomous_ci: ignored\nautonomous_overrides:\n  - { motion: stack, max: pr }\n",
+    ).begin()
+    const id = job(w, "stack").json.job
+    w.git(w.repo, "checkout", "-q", "--detach", "origin/main")
+    for (const [p, text] of Object.entries(files)) w.write(p, text)
+    const sha = w.commit("work", Object.keys(files))
+    w.git(w.repo, "checkout", "-q", "main")
+    expect(w.run(["adopt", "--token", w.token, "--job", id, "--sha", sha]).json.reasons).toBeUndefined()
+    if (receipts) {
+      expect(w.run(["test", "--token", w.token, "--sha", sha]).json.ok).toBe(true)
+      expect(w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha)).json.ok).toBe(true)
+    }
+    return { w, id, sha }
+  }
+
+  test("a direct candidate blocked only by level-below-merge explains the authority hold without promising landing", () => {
+    const { w, id, sha } = directBelowMerge()
+    expect(w.run(["direct", "--dry-run", "--sha", sha, "--job", id]).json.reasons).toEqual(["level-below-merge"])
+
+    const page = w.run(["page", "--sha", sha, "--inline"]).json
+    expect(page.why_you).toEqual(["Its level is below merge, so the branch stays unpublished and only a person may land it."])
+    expect(page.waiting_for).toEqual([])
+    expect(page.html).toContain("Its level is below merge, so the branch stays unpublished and only a person may land it.")
+    expect(page.html).not.toContain("level-below-merge")
+    expect(page.html).not.toContain("Still missing before it can land")
+    expect(page.html).not.toContain("It is not ready yet.")
+    expect(page.html).not.toContain("Nothing needs you: it can land.")
+    expect(page.html).toContain("the branch stays unpublished, so land it yourself.")
+    expect(page.html).toContain("A yes in a session cannot raise a level; nothing here lands it for you.")
+    expect(page.html).not.toContain("say so in a session")
+    expect(page.html).not.toContain("and it lands")
+    expect(w.run(["direct", "--dry-run", "--sha", sha, "--job", id]).json.reasons).toEqual(["level-below-merge"])
+    expect(w.writes()).toEqual([])
+  })
+
+  test("a direct candidate with level-below-merge and missing receipts preserves remaining blockers and avoids promising landing", () => {
+    const { w, id, sha } = directBelowMerge({ "lib/app.rb": "new\n" }, false)
+    expect(w.run(["direct", "--dry-run", "--sha", sha, "--job", id]).json.reasons).toEqual([
+      "level-below-merge", "test-missing", "review-missing",
+    ])
+
+    const page = w.run(["page", "--sha", sha, "--inline"]).json
+    expect(page.why_you).toEqual(["Its level is below merge, so the branch stays unpublished and only a person may land it."])
+    expect(page.waiting_for).toEqual(["test-missing", "review-missing"])
+    expect(page.html).toContain("Still missing before it can land")
+    expect(page.html).toContain("test-missing")
+    expect(page.html).toContain("review-missing")
+    expect(page.html).not.toContain("level-below-merge")
+    expect(page.html).toContain("the branch stays unpublished, so land it yourself once the above is settled.")
+    expect(page.html).toContain("A yes in a session cannot raise a level; nothing here lands it for you.")
+    expect(page.html).not.toContain("and it lands")
+  })
+
+  test("a direct candidate with level-below-merge and another authority blocker preserves both reasons", () => {
+    const { w, id, sha } = directBelowMerge({ "db/migrate/1_x.rb": "add_column :a, :b, :string\n" }, false)
+    expect(w.run(["direct", "--dry-run", "--sha", sha, "--job", id]).json.reasons).toEqual([
+      "level-below-merge", "hard-limit", "test-missing", "review-missing",
+    ])
+
+    const page = w.run(["page", "--sha", sha, "--inline"]).json
+    expect(page.why_you).toEqual([
+      "Its level is below merge, so the branch stays unpublished and only a person may land it.",
+      "It touches something only a person may land.",
+    ])
+    expect(page.waiting_for).toEqual(["test-missing", "review-missing"])
+    expect(page.html).toContain("the branch stays unpublished, so land it yourself once the above is settled.")
+    expect(page.html).toContain("A yes in a session cannot raise a level; nothing here lands it for you.")
+    expect(page.html).not.toContain("and it lands")
+  })
+
+  test("a direct candidate at merge level keeps the session yes handoff", () => {
+    const { w, sha } = directReady()
+    const page = w.run(["page", "--sha", sha, "--inline"]).json
+    expect(page.why_you).toEqual([])
+    expect(page.waiting_for).toEqual([])
+    expect(page.html).toContain("Yes: say so in a session and it lands.")
+  })
 })
 
 describe("promises", () => {

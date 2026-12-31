@@ -13,6 +13,7 @@ WHY = {"contract-human": "The contract says a person looks at this kind of work.
        "not-open-to-author": "The contract does not open this work to its author.", "author-not-trusted": "Its author is not on the trusted list.",
        "origin-not-trusted": "AFG could not verify that all input to this work came from trusted sources.", "draft": "It is still a draft.",
        "guard-failed": "It loosens a check.",
+       "level-below-merge": "Its level is below merge, so the branch stays unpublished and only a person may land it.",
        "target-merge-unpinned": "It lands on the approved branch, which only a person merges: GitHub pins a merge to the head commit, not to the base."}
 PARK_WHY = {"authority": "It is parked for a person to decide.",
             "access": "It is parked because it needs access only a person has.",
@@ -42,6 +43,7 @@ def build(core, repo, policy, rows, number, sha, shots):
         subject, url, promised = f"pr:{number}", facts["url"], facts.get("promised")
         kind, hard, author = facts.get("kind"), facts["hard_limits"], facts["author"]
         by_hand = facts.get("landing_branch") if "target-merge-unpinned" in reasons else None
+        below_merge = False
     else:
         head, base, url, author, by_hand = sha, repo.tip(), None, repo.login, None
         row = next((r for r in reversed(rows) if r["event"] == "adopt" and r.get("sha") == sha), None)
@@ -53,6 +55,7 @@ def build(core, repo, policy, rows, number, sha, shots):
             return None, reasons
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
+        below_merge = "level-below-merge" in reasons
     reasons = list(dict.fromkeys(reasons))
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
     mb = core.git("merge-base", base, head).stdout.strip()
@@ -79,6 +82,7 @@ def build(core, repo, policy, rows, number, sha, shots):
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
             "why_you": why_you,
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
+            "below_merge": below_merge,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
             "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
             else "If this changes data or publishes something, reverting the code does not undo it."}, []
@@ -95,6 +99,10 @@ def render(p):
     if p.get("by_hand"):
         yes = (f"Yes: check that its base is still {e(p['by_hand'])}, then merge it yourself"
                f"{' once the above is settled' if p['waiting_for'] else ''}. Nothing here merges it for you.")
+    elif p.get("below_merge"):
+        yes = (f"Yes: the branch stays unpublished, so land it yourself"
+               f"{' once the above is settled' if p['waiting_for'] else ''}. "
+               "A yes in a session cannot raise a level; nothing here lands it for you.")
     else:
         yes = f"Yes: say so in a session{', and it lands once the above is settled' if p['waiting_for'] else ' and it lands'}."
     return f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{e(p['title'])}</title>
