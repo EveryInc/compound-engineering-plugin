@@ -102,5 +102,19 @@ describe("ce-test-browser browser-driver policy", () => {
 
       expect(run("4300")).toBe("4300")
     })
+
+    test.each([
+      ["no port on dev", { dev: "next dev", preview: "vite preview --port 4173" }, "3000"],
+      ["preview listed first", { preview: "vite preview --port 4173", dev: "vite --port 4200" }, "4200"],
+      ["start listed first", { start: "next start --port 8080", dev: "next dev --port 4200" }, "4200"],
+      ["only start has a port", { preview: "vite preview --port 4173", start: "serve --port 4200" }, "4200"],
+      ["quotes inside dev", { dev: 'NODE_OPTIONS="--inspect" next dev --port 4200' }, "4200"],
+    ])("the package.json port comes from dev/start, not other scripts: %s", (_name, scripts, port) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "ce-test-browser-port-"))
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts }))
+      const proc = Bun.spawnSync({ cmd: ["bash", path.join(process.cwd(), script)], cwd: dir })
+      expect(proc.exitCode).toBe(0)
+      expect(proc.stdout.toString().trim()).toBe(port)
+    })
   })
 })
