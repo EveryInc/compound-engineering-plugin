@@ -110,7 +110,7 @@ const prDescriptionWriting = readRepoFile(
   "skills/ce-commit-push-pr/references/pr-description-writing.md",
 )
 const proof = readRepoFile("skills/ce-proof/SKILL.md")
-const ideate = readRepoFile("skills/ce-ideate/references/post-ideation-workflow.md")
+const ideate = readRepoFile("skills/ce-ideate/references/deliver.md")
 
 describe("unified plan artifact contract", () => {
   test("plan section contract defines unified metadata, content-based execution, and section ids", () => {

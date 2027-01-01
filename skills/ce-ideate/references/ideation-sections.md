@@ -8,7 +8,7 @@ that describes *how* the resolved format presents these sections. The
 same content renders in either format; only presentation differs.
 
 Load this file at save time alongside the rendering reference matching
-`OUTPUT_FORMAT` (see `references/post-ideation-workflow.md` §4.1).
+`OUTPUT_FORMAT`.
 
 ## What the artifact contains
 
@@ -22,8 +22,6 @@ keep it about the ideas and their basis, not implementation.
 - **date** — composition date (YYYY-MM-DD).
 - **topic** — kebab-case topic slug.
 - **focus** — the focus hint, when one was given. Omit when open-ended.
-- **mode** — `repo-grounded`, `elsewhere-software`, or
-  `elsewhere-non-software`.
 
 Markdown renders metadata as YAML frontmatter at the top of the file.
 HTML renders it as visible text placed as `references/html-rendering.md`
@@ -40,17 +38,10 @@ up), so it is not duplicated here.
 
 ### Grounding Context
 
-The Phase 1 grounding summary the ideas were qualified against — labeled
-"Codebase Context" in repo mode, "Topic Context" in elsewhere mode.
-
-### Topic Axes (conditional)
-
-The 3-5 axes from Phase 1.5, one per line. When Phase 1.5 was skipped, a
-single line records why (`Decomposition skipped — atomic subject` or
-`Decomposition skipped — surprise-me mode`). On a greenfield run the line
-is `Decomposition skipped — greenfield`, followed by the trait list the
-greenfield reference describes. Omit the section entirely when not
-applicable.
+What was read and found that the ideas were qualified against, in brief:
+the subject as it is, the user's stated rules, relevant learnings, outside
+prior art, and any source that failed. When issue themes were used, include
+the coverage accounting `references/issue-intelligence.md` describes.
 
 ### Ranked Ideas
 
@@ -58,20 +49,12 @@ The surviving candidates, ranked. Each idea carries:
 
 - **title**
 - **description** — concrete explanation.
-- **axis** — the topic axis this idea targets. Omit when decomposition
-  was skipped.
 - **basis** — the evidence the idea rests on, opened by its kind in
-  words: "Quoted from <source>:" for a `direct:` basis, "Prior art:" for
-  `external:`, "Argument:" for `reasoned:`. The tags are working
-  vocabulary for generation and verification and are never printed.
+  words: "Quoted from <source>:", "Prior art:", or "Argument:".
 - **rationale** — how the basis connects to the move's significance.
-- **downsides** — tradeoffs or costs, and any weakness the verifier
+- **downsides** — tradeoffs or costs, and any weakness the critic
   found that the idea survived with.
 - **complexity** — Low / Medium / High.
-
-On a greenfield run, the Deliverable section of
-`references/greenfield-ideation.md` says what description, basis, rationale,
-downsides, and the Grounding Context and Topic Axes sections carry.
 
 **Keep idea cards expanded; add a jump-list when the section is long.**
 Unlike plan Implementation Units, ideation idea cards are meant to be read
@@ -137,9 +120,7 @@ overview as a table.
 
 ### Rejection Summary
 
-A table of considered-and-cut ideas with a one-line reason each. When an
-axis ended with zero survivors despite recovery, record it as its own
-row so the coverage gap is visible rather than silently absent.
+A table of considered-and-cut ideas with a one-line reason each.
 
 ## Markdown skeleton
 
@@ -152,25 +133,20 @@ the same sections render per `html-rendering.md`.
 date: YYYY-MM-DD
 topic: <kebab-case-topic>
 focus: <optional focus hint>
-mode: <repo-grounded | elsewhere-software | elsewhere-non-software>
 ---
 
 # Ideation: <Title>
 
 ## Grounding Context
-[Grounding summary from Phase 1 — "Codebase Context" in repo mode, "Topic Context" in elsewhere mode]
-
-## Topic Axes
-[3-5 axes from Phase 1.5, one per line, OR a single `Decomposition skipped — ...` line. Omit the section if not applicable.]
+[What was read and found, in brief]
 
 ## Ranked Ideas
 
 ### 1. <Idea Title>
 **Description:** [Concrete explanation]
-**Axis:** [Topic axis this idea targets — omit when decomposition was skipped]
 **Basis:** ["Quoted from <source>:" / "Prior art:" / "Argument:" — then the quote, the named prior art, or the written-out argument]
 **Rationale:** [How the basis connects to the move's significance]
-**Downsides:** [Tradeoffs or costs, and any weakness the verifier found that the idea survived with]
+**Downsides:** [Tradeoffs or costs, and any weakness the critic found that the idea survived with]
 **Complexity:** [Low / Medium / High]
 
 ## Rejection Summary
@@ -178,9 +154,6 @@ mode: <repo-grounded | elsewhere-software | elsewhere-non-software>
 | # | Idea | Reason Rejected |
 |---|------|-----------------|
 | 1 | <Idea> | <Reason rejected> |
-
-[When applicable, append axis-coverage gaps as their own rows so the gap is visible:]
-| - | axis: <name> | recovery skipped (cap reached) — no survivors on this axis |
 ```
 
 ## No process exhaust

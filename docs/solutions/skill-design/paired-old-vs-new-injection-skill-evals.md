@@ -1,7 +1,7 @@
 ---
 title: "Prove a skill prose change moved behavior with paired old-vs-new blind injection"
 date: 2026-07-01
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 category: skill-design
 module: compound-engineering-plugin skill evaluation
 problem_type: design_pattern
@@ -19,6 +19,7 @@ applies_when:
   - Evaluating a skill that reads agent session stores, harness settings, or other per-user state
   - A pack scenario passes on the pre arm and fails on the working tree
   - Estimating how often a defect happens from a probe that supplies the upstream artifact
+  - Comparing variants of a skill whose output is graded by preference, such as ideas or prose
 related_components:
   - tooling
   - development_workflow
@@ -111,6 +112,13 @@ For a skill whose external touchpoints are CLIs (`gh`, `git`, a peer-model CLI),
 For any persona-rubric change that outputs into discrete buckets, measure **variance reduction on ambiguous fixtures** as the first-order signal, stable disagreements on boundary cases as the second, and classification-rate shifts on textbook cases as a noise-prone third — textbook fixtures do not move on a well-tuned model. A baseline that emits three different classes across four trials on one input, paired with a tightened version that pins to one class across seven, is a win independent of *which* class was chosen: run-to-run determinism on identical inputs is what justifies the prompt's token cost.
 
 **Never trust N=1 on a synthetic fixture for a directional read.** The fixture feels deterministic, so one trial feels sufficient; it is not. In one calibration, two early N=1 reads produced two confidently-wrong conclusions in succession ("no effect," then "wrong-direction regression"), both reversed at N=3 and resolved only at N=4 to N=7 on the noisy cell — because the baseline was sampling a tri-modal distribution, and any single pair of samples tells a different story. N=3 is the floor; if three trials disagree, run more trials *before* running more fixtures (depth on the noisy cell, not breadth). Aggregate variance explicitly in the summary table (`4 trials, 3 distinct classes`). **Keep a negative-control fixture that must not move** under either version; if it moves, the rubric has a stability problem the calibration is masking. The lens applies less when you have ground-truth labels or free-text output.
+
+**Free-text output graded by preference needs its own noise check.** For a skill whose output is open-ended, such as a list of ideas, a blind win count can look decisive when the arms do not differ. During the `ce-ideate` rewrite (2026-12-30), a setup mistake gave two arms the same skill text, and the graders still preferred one of them 15 to 5. Several graders scoring the same pair of outputs are not independent samples, so the count to raise is generated outputs, not graders. Before trusting a preference count:
+
+- include an arm that is a copy of the current skill, and treat any win no larger than that arm's as noise;
+- check that each arm's files differ in the way you intended before running;
+- confirm the chosen variant on requests it was not tuned on;
+- use graders from more than one model, and never let a model grade its own output.
 
 ### 9. Name the CLI flag, not the recorded variable
 

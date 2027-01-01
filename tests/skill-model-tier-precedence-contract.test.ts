@@ -45,7 +45,6 @@ const EXPECTED_EMITTERS = [
   "skills/ce-doc-review/references/dispatch.md",
   "skills/ce-doc-review/references/subagent-model.md",
   "skills/ce-explain/references/orchestration.md",
-  "skills/ce-ideate/references/grounding.md",
   "skills/ce-plan/references/research.md",
   "skills/ce-plan/references/universal-planning.md",
   "skills/ce-pov/references/grounding.md",

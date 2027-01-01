@@ -20,9 +20,8 @@ tags:
   - cost-accounting
   - ce-ideate
 related_components:
-  - skills/ce-ideate/references/divergent-ideation.md
-  - skills/ce-ideate/references/decomposition.md
-  - tests/skills/ce-ideate-dispatch-contracts.test.ts
+  - skills/ce-ideate/SKILL.md
+  - tests/skills/ce-ideate-contract.test.ts
 ---
 
 # Pre-fetched evidence dossiers did not improve generator grounding; a read-and-cite rule did (ce-ideate scouts)
@@ -49,7 +48,7 @@ What the eval showed:
 - **Cost did.** Scouts took Claude default-scope runs from 7 to 12 subagents (10 under tactical scope) and about 4M to 10-11M tokens, and Grok runs from about $1.4 to $2.5 by its reported cost field. Codex rose from 7 to about 10 agents.
 - **The one real difference was a side effect.** Without dossiers, Claude generators at default scope made 1-3 repo reads against a 5-read budget and cited files with no line number. The mean share of citations at the stated line fell to 0.54 and 0.37 on Claude default-scope runs and 0.33 on Grok tactical runs; Claude tactical runs stayed precise. Codex generators read heavily either way and stayed precise. The dossiers were doing the reading the generators skipped.
 
-The fix that kept the benefit without the agents is one sentence in the generators' verification-read rule (`skills/ce-ideate/references/divergent-ideation.md`, "Verification reads"):
+The fix that kept the benefit without the agents is one sentence in the generators' verification-read rule, which `skills/ce-ideate/SKILL.md` now carries as "a line you read yourself and cite as `path:line`" and "The grounding summary is not a basis." As tested, it read:
 
 > A `direct:` basis must quote a line the agent read itself in this run and cite it as `path:line`, never a guessed citation. The grounding summary orients the agent but is not a citable source: when an idea's evidence comes only from the summary, spend a verification read on the line before citing it.
 
@@ -79,7 +78,7 @@ dispatch one extraction-tier sub-agent per axis (max 5) ... Write an evidence do
 to {scratch-dir}/evidence-{axis-slug}.md: at most 150 lines of verbatim quotes ...
 ```
 
-After, `skills/ce-ideate/references/decomposition.md` makes the axis pass "a single orchestrator-side pass ... no user-facing question, and no dispatch", and the contract test pins its no-dispatch clause and the read-and-cite rule (`tests/skills/ce-ideate-dispatch-contracts.test.ts`).
+After, no retrieval agent feeds the generators, and the contract test pins the read-and-cite rule (`tests/skills/ce-ideate-contract.test.ts`). The axis split was itself removed later.
 
 Citation shape the rule produces versus the one it prevents:
 

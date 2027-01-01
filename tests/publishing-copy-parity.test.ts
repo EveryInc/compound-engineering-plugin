@@ -6,7 +6,7 @@ const SKILLS_ROOT = path.join(process.cwd(), "skills")
 const ASSET = "references/publishing.md"
 
 const CONSUMERS: Record<string, string[]> = {
-  "ce-ideate": ["references/post-ideation-workflow.md", "references/universal-ideation.md"],
+  "ce-ideate": ["references/deliver.md"],
   "ce-explain": ["references/destinations.md"],
   "ce-plan": ["references/plan-handoff.md", "references/universal-planning.md"],
   "ce-brainstorm": ["references/handoff.md", "references/universal-brainstorming.md"],
