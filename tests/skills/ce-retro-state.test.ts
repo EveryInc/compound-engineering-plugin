@@ -731,6 +731,26 @@ describe("retro-state ledger", () => {
     writeFileSync(path.join(day, `rollout-${name}.jsonl`), `${JSON.stringify(meta)}\n${extra}`)
   }
 
+  test("extracts a fork and its original by their own Codex session ids", () => {
+    const { root, env: base } = sandbox()
+    const home = path.join(base.HOME as string, ".codex")
+    const env = { ...base, CODEX_HOME: home }
+    const main = repo(env, root)
+    const out = mkdtempSync(path.join(root, "run-"))
+    const source = readFileSync(path.join(__dirname, "../fixtures/session-history/codex-session.jsonl"), "utf8")
+      .replaceAll("/Users/test/Code/my-repo", main)
+    const day = path.join(home, "sessions", "2026", "12", "01")
+    mkdirSync(day, { recursive: true })
+    writeFileSync(path.join(day, "rollout-original.jsonl"), source)
+    codexRollout(home, main, "fork-2", source)
+
+    expect(run(env, main, ["sessions", "--days", "7", "--out", out]).code).toBe(0)
+    const rows = readFileSync(path.join(out, "sessions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l))
+    expect(rows).toContainEqual(expect.objectContaining({ session: "fork-2", ts: "2026-12-01T00:00:00Z" }))
+    expect(run(env, main, ["extract", "--out", out, "fork-2"]).code).toBe(0)
+    expect(run(env, main, ["extract", "--out", out, "test-codex-session-1"]).code).toBe(0)
+  })
+
   test.skipIf(process.platform === "win32")("sessions finds Orca's Codex homes unasked and lists a rollout kept in two of them once", () => {
     const { root, env: base } = sandbox()
     const home = base.HOME as string
