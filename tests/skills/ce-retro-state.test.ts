@@ -449,6 +449,43 @@ describe("retro-state ledger", () => {
     })
   })
 
+  test("sessions recover a removed sibling worktree only when Claude ties it to this checkout", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const cwd = path.join(root, "repo-feature")
+    git(env, main, "worktree", "add", "-q", "--detach", cwd)
+    const project = path.join(env.HOME!, ".claude/projects/feature")
+    mkdirSync(project, { recursive: true })
+    function transcript(sessionId: string, originalCwd: string, worktreePath = cwd, stateId = sessionId) {
+      const worktreeSession = { originalCwd, worktreePath, sessionId: stateId }
+      const state = { type: "worktree-state", sessionId: stateId, worktreeSession }
+      const user = { type: "user", gitBranch: "main", sessionId, cwd }
+      writeFileSync(path.join(project, `${sessionId}.jsonl`), JSON.stringify(state) + "\n" + JSON.stringify(user))
+    }
+    transcript("archived", main)
+    transcript("other-repo", main + "-other")
+    transcript("different-space", main + " ")
+    transcript("nested-repo", path.join(main, "nested"))
+    transcript("other-path", main, cwd + "-other")
+    transcript("other-session", main, cwd, "stale")
+    const children = path.join(project, "archived/subagents")
+    mkdirSync(children, { recursive: true })
+    const child = { type: "user", gitBranch: "main", sessionId: "archived", cwd }
+    writeFileSync(path.join(children, "agent-a.jsonl"), JSON.stringify(child))
+    writeFileSync(path.join(children, "agent-b.jsonl"), JSON.stringify({ ...child, cwd: cwd + "-other" }))
+    git(env, main, "worktree", "remove", cwd)
+
+    const out = mkdtempSync(path.join(root, "run-"))
+    const found = run({ PATH: env.PATH, HOME: env.HOME }, main, ["sessions", "--days", "7", "--out", out])
+    expect(found.code, found.stderr).toBe(0)
+    expect(found.json).toMatchObject({ files_processed: 8, filtered_by_cwd: 6, parse_errors: 0 })
+    const rows = readFileSync(path.join(out, "sessions.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    expect(rows).toMatchObject([
+      { session: "archived", cwd, subagents: 1 },
+      { parent_session: "archived", cwd, file: path.join(children, "agent-a.jsonl") },
+    ])
+  })
+
   test("sessions and extract fold subagents under their parent and extract them together", () => {
     const { root, env } = sandbox()
     const main = repo(env, root)
