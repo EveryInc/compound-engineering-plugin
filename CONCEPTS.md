@@ -167,6 +167,9 @@ The single Skill, reference, script, or host surface that is responsible for a m
 
 The same holds for a decision inside one Skill: the block that owns a verdict is the only one that states it, and a block that owns something else says the case is outside it, because a second verdict for the same case competes with the owner wherever it sits.
 
+### Standing instruction
+A directive from the user or project that persists across sessions, held in an instruction file the agent loads or in the agent's memories, rather than given in the current request. Where a Skill names one as able to decide a choice (which branch to commit on, whether to push, which tool to drive), it carries the same authority as the user saying it in the session; a Skill default gives way to it, and a Skill that bans a method must say whether a standing instruction lifts the ban.
+
 ### Subordinated shape
 A concrete failing instance kept in a skill's prose underneath the condition that decides it, phrased so it illustrates that condition rather than ruling on its own. It is what separates a permitted example from a case list: a case list carries its own decision and can therefore contradict the condition beside it, while a subordinated shape carries none and cannot.
 
