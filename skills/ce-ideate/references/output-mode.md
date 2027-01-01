@@ -1,34 +1,42 @@
-# Resolving the output mode
+# Output format, artifact root, and recent work
 
-Required read at Phase 0.0, before anything writes or resumes an ideation artifact. The ordinary-key cascade block lives in `SKILL.md` and is not repeated here.
+Read this before any grounding. It settles the format of this run's ideation file, where it goes, and whether the run continues an earlier one.
 
-#### 0.0 Resolve Output Mode
+## Resolve the format
 
-Determine `OUTPUT_FORMAT` for the ideation artifact this run might persist. Output mode is **exclusive** — the ideation doc is written as either HTML (`.html`) OR markdown (`.md`), never both. Precedence: in-prompt request > user-stated preference > config > default (`html`). There is no pipeline override: a headless or non-interactive run resolves the format by the same steps.
+A run writes HTML (`.html`) or markdown (`.md`), never both. The first of these that names a format decides `OUTPUT_FORMAT`, and a headless run resolves it the same way:
 
-Unlike `ce-plan` and `ce-brainstorm` (which default to `md`), ce-ideate defaults to **`html`** — ideation artifacts are read mainly by humans weighing candidate directions, and a rich self-contained HTML file makes the ideas easier to approach.
+1. **This request.** Either the `output:` shorthand or plain words ("give me this as markdown", "I want a webpage"), matched case-insensitively. It has to be about this document: "ideate on an HTML export feature" names the subject. A value that is neither format, such as `output:pdf`, is ignored, and the final report says `Ignored unknown output: value '<value>', using <resolved_format> instead.` with the format actually resolved.
+2. **A preference the user already stated,** earlier in the session, in memory, or in the active instructions, when it is already in your context. Do not open or search instruction files for one. It overrides the config, which is edited less often.
+3. **Config.** The first active `ideate_output:` value of `md` or `html`, read as the block below says. A line starting with `#` is a comment, and the shipped template carries a commented `# ideate_output: md` that sets nothing.
+4. **Default.** `OUTPUT_FORMAT=html`, because people read these files to choose a direction.
 
-**Read config.** Resolve `<repo-root>` with `git rev-parse --show-toplevel`, then apply the ordinary-key cascade block in `SKILL.md`. Read both files when they exist. If the root cannot be resolved, fall through to the defaults below.
+Strip only the literal-prefix tokens `output:` and `mode:` from the request. Any other `<word>:<word>`, such as `feat:`, is part of the subject.
 
-Resolution steps:
+<!-- ce-config-layers:start -->
+**Resolve ordinary CE yaml keys from the two repo files.**
 
-1. **In-prompt request.** Reason over the user's prompt for this run for a request about *this document's* output format, expressed either as the `output:` shorthand or in plain language ("give me this as markdown", "I want a webpage"). On an explicit format, match it case-insensitively to `md`/`html`, and ignore the `output:` shorthand token when reading the rest of the prompt as the focus hint. Distinguish a request about the document's format from a format named as subject matter: "ideate on an HTML export feature" is the work, not a doc-format request — do not switch on it.
-   - `output:` alone (no value) → no-op, fall through to step 2.
-   - `output:<unknown>` (e.g., `output:pdf`) → drop the token, fall through to step 2, and remember to emit a one-line note above the post-ideation menu after final resolution: `Ignored unknown output: value '<value>' — using <resolved_format> instead.` where `<resolved_format>` is the value `OUTPUT_FORMAT` actually resolved to after the remaining precedence steps. Do not hardcode a format in the note — that misleads users when config or the default differs from what you assume.
-2. **User-stated preference.** If this prompt holds no format request, honor an output-format preference (markdown vs HTML) the user established earlier — earlier in this session, in your memory, or written into their active instructions — that is already in your context (match `md`/`html` case-insensitively). A remembered preference is more current than the rarely-edited config, so it **overrides** the config in step 3. Do not open or search instruction files to find it — act only on a preference already present in your context; if none is, fall through to the config.
-3. **Config.** If steps 1-2 did not resolve, apply the ordinary-key rule: first **active (non-commented)** `ideate_output:` in `config.local.yaml` then `config.yaml` matching `md` or `html` (case-insensitive) wins. Missing, invalid, or commented values continue to the next layer, then step 4. Critical: lines starting with `#` are YAML comments and must be ignored — the shipped config template includes a commented example like `# ideate_output: md` to document the option, and matching that as an active setting would silently override the default on every run without the user having opted in.
-4. **Default.** Otherwise `OUTPUT_FORMAT=html`.
+- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
+- **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
+- **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
+<!-- ce-config-layers:end -->
 
-**Token-parsing convention:** only literal-prefix flag tokens (`output:`, `mode:` where applicable) are consumed and stripped. Other `<word>:<word>` tokens — including conventional commit prefixes like `feat:`, `fix:`, `chore:` that may appear inside a focus hint — pass through verbatim.
+Do not load the rendering references yet; `references/deliver.md` names them when the file is written.
 
-**Defer loading the format-rendering reference.** The deliverable is written at Phase 4 (after generation), so `references/ideation-sections.md` and the format-rendering references (`markdown-rendering.md` / `html-rendering.md`) are only needed then — loading them at Phase 0.0 would carry them through the entire grounding and ideation dispatch for no benefit. Resolve `OUTPUT_FORMAT` now, but load the section contract and the matching rendering reference at write time (see `references/post-ideation-workflow.md` §4.1). The `output:` preference does NOT auto-propagate to `ce-brainstorm` on handoff — see §5.2 there.
+## Resolve the artifact root
 
-#### 0.1 Check for Recent Ideation Work
+Ideation files go under `<root>/ideation/`, and learnings are read from `<root>/solutions/`. Outside a repository there is no `<root>`; skip this section and the next.
 
-Look in `<root>/ideation/` for ideation documents (`*.md` or `*.html`) created within the last 30 days. This is a repo-mode convenience: when there is no git repository or `<root>` fails to resolve, skip the scan and continue — do not fail the run before 0.3 classifies mode, since elsewhere and no-repo runs write to a temp area and never touch `<root>/ideation/`.
+<!-- ce-docs-root:start -->
+**Resolve the CE artifact root `<root>` before composing any artifact path.**
 
-A prior doc is relevant when its topic, path, or subsystem overlaps the requested focus, or the request is open-ended and one obvious recent open doc exists. Issue-grounded and non-issue ideations are distinct topics — never offer to resume across that line.
+- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
+<!-- ce-docs-root:end -->
 
-If a relevant doc exists, ask whether to continue from it or start fresh. If continuing: read it, summarize what has already been explored, preserve the previous ideas and rejection summary, and update that file rather than creating a duplicate.
+## Continue recent work
 
-**Write the update back in the existing file's format**, overriding the Phase 0.0 baseline. Resume precedence: explicit `output:` arg this run > resumed file's extension > config > default (`html`). An explicit `output:` that differs from the existing file switches format — write the new-format file and leave the original in place.
+When the subject is this repository, look in `<root>/ideation/` for `*.md` or `*.html` files from the last 30 days whose topic overlaps this request, or, for an open-ended request, one obvious recent file. A file built from tracker issues and one that was not are different topics.
+
+If one fits, ask whether to continue it or start fresh. With nobody to ask, start fresh. To continue, read it, say briefly what it already covers, and update that file, keeping its ideas and rejections. Keep the existing file's format unless this request names another one; then write a new file in that format that carries the earlier ideas and rejections over, and leave the old one in place.

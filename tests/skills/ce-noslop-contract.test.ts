@@ -29,7 +29,6 @@ const CONSOLIDATION_SET = [
   "skills/ce-code-review/references/finish-report.md",
   "skills/ce-plan/references/plan-sections.md",
   "skills/ce-brainstorm/references/brainstorm-sections.md",
-  "skills/ce-promote/SKILL.md",
   "skills/ce-resolve-pr-feedback/references/evaluation-rubric.md",
 ]
 
@@ -63,7 +62,7 @@ const REMOVED_BLOCKS: Array<{ needle: string; removedFrom: string[]; arrivedIn: 
   },
   {
     needle: "thrilled/excited to announce",
-    removedFrom: ["skills/ce-promote/SKILL.md"],
+    removedFrom: [],
     arrivedIn: "skills/ce-noslop/references/patterns.md",
     carriedBy: ['"I\'m thrilled to share"', '"Excited to announce"'],
   },

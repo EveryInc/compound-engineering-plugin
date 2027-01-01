@@ -162,6 +162,46 @@ export const AGY_READ_ONLY_SETTINGS = JSON.stringify({
 })
 
 /**
+ * Whether a cell leaves the host with no way to list a directory. Antigravity has no
+ * listing tool: `read_file` refuses a directory, and `ls` is a shell command, which its
+ * read-only policy denies. That policy cannot admit `ls` alone, because its deny rule
+ * outranks every allow rule, and without the deny print mode runs any command
+ * unprompted, which `--sandbox` and plan mode do not stop (measured on agy 1.6.4).
+ * The runner puts the workspace's file list in the prompt instead.
+ */
+export function lacksFileListing(host: Host, readOnly: boolean): boolean {
+  return host === "agy" && readOnly
+}
+
+/**
+ * The message Antigravity ended a print-mode run on, read from its `--output-format
+ * stream-json` events. Its `text` and `json` formats join every message of the run, so
+ * a progress line written before a tool call lands ahead of the answer. A stream the
+ * agent never spoke in has an empty answer: its first event is a JSON object, which a
+ * grade would otherwise read as the answer. Undefined when the output is not an event
+ * stream, as when the CLI prints an error and exits.
+ */
+export function agyFinalMessage(events: string): string | undefined {
+  const messages = new Map<number, string>()
+  let isStream = false
+  for (const line of events.split("\n")) {
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (typeof event?.event !== "string") continue
+    isStream = true
+    const step = event.step_update
+    if (step?.step_type !== "agent_response" || typeof step.text_delta !== "string") continue
+    messages.set(step.step_index, (messages.get(step.step_index) ?? "") + step.text_delta)
+  }
+  if (!isStream) return undefined
+  return [...messages.values()].findLast((text) => text.trim() !== "") ?? ""
+}
+
+/**
  * Drops the "user" source: ~/.claude/CLAUDE.md, rules, skills, agents, commands, and
  * settings.json (with its enabled plugins and hooks). The workspace's own CLAUDE.md still loads.
  */
@@ -246,6 +286,7 @@ export function planHost(
     userConfigDir: string
     readOnly?: boolean
     reasoningEffort?: string
+    model?: string
   },
 ): HostPlan {
   const env = cellEnv()
@@ -257,6 +298,7 @@ export function planHost(
     env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
     const argv = ["claude", "-p", opts.prompt, "--dangerously-skip-permissions", "--output-format", "text", ...CLAUDE_SETTING_SOURCES]
     if (opts.reasoningEffort) argv.push("--effort", opts.reasoningEffort)
+    if (opts.model) argv.push("--model", opts.model)
     if (opts.readOnly) {
       // --allowedTools only pre-approves; under --dangerously-skip-permissions every
       // other tool stays callable, so the boundary has to be drawn by --disallowedTools.
@@ -282,13 +324,15 @@ export function planHost(
       argv.push("--dangerously-bypass-approvals-and-sandbox")
     }
     if (opts.reasoningEffort) argv.push("-c", `model_reasoning_effort=${opts.reasoningEffort}`)
+    if (opts.model) argv.push("--model", opts.model)
     argv.push("--skip-git-repo-check", "-C", opts.cwd, opts.prompt)
     return { host, argv, env, stdin: "null", notes }
   }
   if (host === "agy") {
     notes.push("print mode (-p) consumes the next token as the prompt, so flags must precede -p")
     notes.push("user-level ~/.gemini/config is not isolated; prompt directs the agent to the extracted skill copy")
-    const argv = ["agy", "--disable-slash-commands", "--output-format", "text"]
+    notes.push("stdout is the stream-json event stream; the runner keeps the last agent message as stdout.txt and the stream in stderr.txt")
+    const argv = ["agy", "--disable-slash-commands", "--output-format", "stream-json"]
     if (opts.readOnly) {
       // --dangerously-skip-permissions overrides --settings deny rules, so omit it in read-only mode.
       argv.push("--settings", AGY_READ_ONLY_SETTINGS)
@@ -297,6 +341,7 @@ export function planHost(
       argv.push("--dangerously-skip-permissions")
     }
     if (opts.reasoningEffort) argv.push("--effort", opts.reasoningEffort)
+    if (opts.model) argv.push("--model", opts.model)
     argv.push("-p", opts.prompt)
     return { host, argv, env, stdin: "null", notes }
   }
@@ -304,6 +349,7 @@ export function planHost(
     // OpenCode 2.x routes a plain `run` through its background service, which
     // ignores this process's OPENCODE_CONFIG_CONTENT deny; --standalone keeps it.
     const argv = ["opencode", "run", "--standalone", opts.prompt]
+    if (opts.model) argv.push("--model", opts.model)
     // Always disable project config: a fixture's .opencode/{plugins,agents} load
     // as trusted runtime before wrapPrompt's "don't use project .opencode" can
     // apply, contaminating the eval (and, in a reviewed repo, overriding the deny).
@@ -333,6 +379,7 @@ export function planHost(
   ]
   // Without this the run inherits the operator's ~/.grok default, which can be xhigh.
   if (opts.reasoningEffort) argv.push("--reasoning-effort", opts.reasoningEffort)
+  if (opts.model) argv.push("--model", opts.model)
   if (opts.readOnly) {
     argv.push("--deny", "Bash", "--deny", "Edit", "--deny", "Write")
     notes.push("read-only: Bash/Edit/Write denied")
@@ -352,8 +399,13 @@ export function wrapPrompt(opts: {
   task: string
   /** Skills the main skill may invoke, by name, with the directory holding each copy. */
   companions?: { name: string; dir: string }[]
+  /** Workspace-relative paths, for a host `lacksFileListing` is true for. */
+  workspaceFiles?: string[]
 }): string {
   const companions = opts.companions ?? []
+  const listing = opts.workspaceFiles
+    ? [`No tool in this session can list a directory. The workspace holds these files:`, ...opts.workspaceFiles.map((f) => `- ${f}`)]
+    : []
   return [
     `Read the skill at ${path.join(opts.skillDir, "SKILL.md")} first.`,
     `Resolve bundled references and scripts from that directory.`,
@@ -363,6 +415,7 @@ export function wrapPrompt(opts: {
         `When it tells you to invoke the \`${c.name}\` skill, invoke it by reading ${path.join(c.dir, "SKILL.md")} and following it, resolving its references from that directory. Do not use an installed plugin copy of \`${c.name}\`.`,
     ),
     `The project workspace is ${opts.workspace}. Stay inside it, except for private scratch files the skill tells you to create under the system temp directory.`,
+    ...listing,
     ``,
     `Task:`,
     opts.task,

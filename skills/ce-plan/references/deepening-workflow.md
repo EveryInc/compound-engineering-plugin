@@ -174,7 +174,8 @@ If artifact-backed mode is not clearly warranted, stay in direct mode.
 Artifact-backed mode uses a per-run OS-temp scratch directory. Create it once before dispatching sub-agents and capture its **absolute path** — pass that absolute path to each sub-agent so they write to it directly. Do not use `.context/`; the artifacts are per-run throwaway that are cleaned up when deepening ends (see 5.3.6b), matching the repo Scratch Space convention for one-shot artifacts. Do not pass unresolved shell-variable strings to sub-agents; they need the resolved absolute path.
 
 ```bash
-SCRATCH_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ce-plan-deepen-XXXXXX")"
+SCRATCH_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ce-plan-deepen-XXXXXX")";
+if command -v cygpath >/dev/null 2>&1; then SCRATCH_DIR="$(cygpath -m "$SCRATCH_DIR")"; fi;
 echo "$SCRATCH_DIR"
 ```
 
@@ -183,6 +184,8 @@ Refer to the echoed absolute path as `<scratch-dir>` throughout the rest of this
 ## 5.3.6 Run Targeted Research
 
 Launch the selected local prompt assets as generic subagents in parallel using the execution mode chosen above. If the current platform does not support parallel dispatch, run them sequentially instead. Omit the `mode` parameter when dispatching so the user's configured permission settings apply.
+
+Pick each subagent's model tier by the rule in `references/research.md`: the research prompts it lists run on the mid tier, and every other prompt inherits the model.
 
 Prefer local repo and institutional evidence first. Use external research only when the gap cannot be closed responsibly from repo context or already-cited sources.
 

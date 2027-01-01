@@ -1,8 +1,9 @@
 ---
 title: Bound instruction-layer contradiction checks to guidance the learning names
 date: 2026-08-15
+last_updated: 2026-12-25
 category: skill-design
-module: ce-compound-refresh
+module: ce-compound
 problem_type: design_pattern
 component: development_workflow
 severity: medium
@@ -10,13 +11,12 @@ applies_when:
   - "designing a maintenance skill that checks a stored artifact (learning, doc, spec) against a second layer that could be arbitrarily large — skills, runbooks, root instruction files"
   - "tempted to have the skill search that layer for the file that 'owns' a procedure instead of using files the artifact itself names or links"
   - "a rule must also hold inside a fresh subagent that sees only its own prompt"
-tags: [skill-design, ce-compound-refresh, contradiction-detection, scope-control, instruction-layer, subagent-prompt-parity, mechanical-guard, eval-fixtures]
-related_components: [ce-compound, ce-compound-refresh]
+tags: [skill-design, refresh, contradiction-detection, scope-control, instruction-layer, subagent-prompt-parity, mechanical-guard, eval-fixtures]
 ---
 
 # Bound instruction-layer contradiction checks to guidance the learning names
 
-`ce-compound-refresh` compares a knowledge-track learning against guidance files the learning itself names or links, never searches the guidance layer for an owner, and never edits guidance. The rule and its subagent-prompt copy are in `skills/ce-compound-refresh/SKILL.md`; `tests/compound-support-files.test.ts` pins both. This doc keeps why the shape is what it is.
+A `ce-compound` refresh compares a knowledge-track learning against guidance files the learning itself names or links, never searches the guidance layer for an owner, and never edits guidance. The rule landed in the `ce-compound-refresh` skill, which later became the refresh job of `ce-compound`. The rule and its blockquoted subagent-prompt copy are in the Investigate section of `skills/ce-compound/references/refresh/overview.md`. The Subagent prompt section of `skills/ce-compound/references/refresh/investigate.md` carries the same clause. The `refresh named-guidance comparison` test in `tests/compound-support-files.test.ts` pins the rule and the blockquote in `overview.md`, and the never-edit boundary in its Classify section. This doc keeps why the shape is what it is.
 
 ## A search-shaped instruction has no stopping point
 
@@ -26,7 +26,7 @@ The same reasoning decided two review requests on the landed PR (#1399): restati
 
 ## The guard pins the paragraph, not the section
 
-Several clauses in the Investigate section share the vocabulary "guidance file ... names". A regex over the whole section stays green when the subagent-prompt line is deleted; the `^> ` blockquote anchor is what makes the pin falsifiable. When a bun guard covers a skill section where several clauses share words, pin the specific paragraph.
+The rule sentence and the blockquote in that Investigate section share the vocabulary "guidance file ... names". A regex over the whole section stays green when the subagent-prompt line is deleted; the `^> ` blockquote anchor is what makes the pin falsifiable. When a bun guard covers a skill section where several clauses share words, pin the specific paragraph.
 
 ## A fixture that cannot disagree proves nothing
 

@@ -14,7 +14,6 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Have a repository fix, update and land its own work on a schedule, within set tolerances; say what work other people's agents may do in it; or share a token budget over several | `afg` |
 | Capture a lesson from solved work that the final code does not show | `ce-compound` |
 | Review captured learnings: update, merge, shorten, or delete them, and keep standards current | `ce-compound` (refresh) |
-| An existing prompt or schedule uses the old refresh name, which still works but is deprecated | `ce-compound-refresh` |
 | Write or update `STRATEGY.md` | `ce-strategy` |
 | Get a report on usage, errors, and performance | `ce-product-pulse` (manual) |
 | Collect feedback from Slack or GitHub into a plan | `ce-sweep` |
@@ -28,18 +27,14 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Review code or a PR | `ce-code-review` |
 | Review a requirements doc or plan | `ce-doc-review` |
 | Simplify code, or prune low-value tests and comments | `ce-simplify-code` |
-| Commit without pushing | `ce-commit` |
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
-| Test an iOS app on the simulator | `ce-test-xcode` (manual) |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |
 | Have an agent test the branch in a browser and fix small breaks | `ce-dogfood` (manual) |
 | Share or edit markdown in Proof | `ce-proof` |
 | Continue work in another session or agent | `ce-handoff` |
-| Draft launch copy for a shipped feature | `ce-promote` (manual) |
 | Rewrite, check, or draft prose with no AI tells | `ce-noslop` |
 | Have the last message, or supplied text, explained plainly | `wtf` (manual) |
 | Turn a Riffrec recording, video, or notes into feedback | `ce-riffrec-feedback-analysis` |

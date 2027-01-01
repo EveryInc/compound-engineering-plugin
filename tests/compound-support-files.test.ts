@@ -98,24 +98,6 @@ describe("ce-compound YAML safety rule presence", () => {
       )
     }
   })
-
-  test("refresh per-action-flows reference points at YAML-safety rules in the Replace flow", async () => {
-    // The Replace Flow content lives in references/per-action-flows.md after the
-    // Phase 4 extraction; SKILL.md keeps a stub that delegates to it.
-    const raw = await readFile(
-      path.join(PLUGIN_ROOT, "ce-compound", "references", "refresh", "per-action-flows.md"),
-      "utf8",
-    )
-    // Anchor to the Replace Flow section so a drifted or deleted pointer is
-    // caught even if the phrase still appears elsewhere in the file.
-    const replaceFlowMatch = raw.match(
-      /##\s+Replace\s+Flow\b([\s\S]*?)(?=\n##\s+\w|$)/,
-    )
-    expect(replaceFlowMatch).not.toBeNull()
-    const replaceFlow = replaceFlowMatch?.[1] ?? ""
-    expect(/YAML[- ]safety/i.test(replaceFlow)).toBe(true)
-    expect(replaceFlow).toMatch(/yaml-schema\.md/)
-  })
 })
 
 // A learning whose guidance depends on something outside the repo can name what
@@ -215,42 +197,24 @@ describe("refresh named-guidance comparison", () => {
       raw.match(new RegExp(`##\\s+${name}\\b([\\s\\S]*?)(?=\\n##\\s+\\w|$)`))?.[1] ?? ""
     const investigate = section("Investigate")
     const classify = section("Classify")
-    expect(investigate).toMatch(/guidance file[^\n]*(names|links)/i)
     // The blockquoted subagent prompt is what delegated investigations see; pin it on its own.
     expect(investigate).toMatch(/^> [^\n]*guidance file[^\n]*(names|links)/im)
     expect(classify).toMatch(/never edit[^\n]*(skill|runbook|instruction file)/i)
+    // A delegated investigation is handed investigate.md's prompt, not overview.md's copy.
+    const prompt = await readFile(path.join(PLUGIN_ROOT, "ce-compound", "references", "refresh", "investigate.md"), "utf8")
+    expect(prompt).toMatch(/^> [^\n]*names or links a guidance file[^\n]*Read only guidance the learning names/im)
   })
 })
 
-describe("ce-compound job router and the ce-compound-refresh shim", () => {
+describe("ce-compound job router", () => {
   const body = () => readFile(path.join(PLUGIN_ROOT, "ce-compound", "SKILL.md"), "utf8")
-  const shim = () => readFile(path.join(PLUGIN_ROOT, "ce-compound-refresh", "SKILL.md"), "utf8")
 
   test("the router, in the always-loaded body, lets only the token or an interactive request select a refresh", async () => {
     const router = (await body()).split("## Capture")[0]
-    expect(router).toContain("`mode:refresh`")
     expect(router).toContain("references/refresh/overview.md")
     expect(router).toMatch(/non-interactive run without `mode:refresh` is always capture/)
     expect(router).toMatch(/earlier remark in the session does not count/)
     expect(router).toContain("refresh token rotation")
-  })
-
-  test("the shim forwards the token and arguments, and tells people the plain form", async () => {
-    const raw = await shim()
-    expect(raw).toMatch(/`mode:refresh` followed by every argument/)
-    expect(raw).toContain("Next time, use `/ce-compound refresh`.")
-  })
-
-  test("the shim's notice for unattended runs teaches the token, not the plain word", async () => {
-    expect(await shim()).toContain("Next time, use `/ce-compound mode:refresh mode:non-interactive`.")
-  })
-
-  test("the shim stays model-invocable so a standing instruction naming it keeps working", async () => {
-    expect(await shim()).not.toContain("disable-model-invocation")
-  })
-
-  test("the shim directory holds nothing but SKILL.md", async () => {
-    expect(await readdir(path.join(PLUGIN_ROOT, "ce-compound-refresh"))).toEqual(["SKILL.md"])
   })
 })
 

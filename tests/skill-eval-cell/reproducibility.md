@@ -90,8 +90,8 @@ against an actor replacing evidence and hashes together. Claude and Codex cells
 skip the operator's user-level instructions, skills, settings, plugins, and hooks
 (see the README); Grok and OpenCode cells still load them. Login, managed policy,
 provider state, and external resources are not frozen. CLI version probes
-are bounded; requested/observed models remain unknown when inherited from host
-configuration. No new metadata dumps credentials, but existing transcripts and
+are bounded. `--model` records the requested model per host; a host without a pin
+runs its own default, and the model a host served is never captured. No new metadata dumps credentials, but existing transcripts and
 workspace files may contain sensitive material. Host permission policies are
 unchanged. Do not edit source or evidence during collection or assessment.
 

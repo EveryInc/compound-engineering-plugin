@@ -42,12 +42,17 @@ Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> 
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
+Refreshed: <none | <learning path> (<Keep | Update | Consolidate | Replace | Delete | marked stale>): <what changed, or why nothing did>>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
 Documentation complete
 ```
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
+
+When this run's refresh covered several docs, print one `Refreshed:` line for each of them.
+
+**A widened standard** (`references/form.md`). When the run widened a rule instead of adding one, `Also written:` names the standards file, says the rule was widened, and quotes the rule's text from before the change, so a reader can see what the rule used to say without opening the diff. When the rule sits under a line that names another file as its owner, `Also written:` also names that owner, because this run left the owner's copy unchanged. When the rule to widen sits inside a block another tool manages, the run left it as written and added the case as one condition outside the block. `Also written:` lists that condition as it lists any standard, then quotes the rule in the block and says this run left it unchanged.
 
 **A lesson that came back** (`references/form.md`). When a stronger form replaced the learning, `Moved:` names the learning, what happened to it, and the path of the form that now holds the rule; `Also written:` names that form, a pack rule included; and `Overlap:` reads `high — moved up a form` even when no learning remains. When no stronger form was written and validated, `Overlap:` reads `high — existing doc updated` and `Moved:` reads `none — <why no stronger form was written>`. A rule for a pack this checkout does not own goes on `Recommended form:` as `pack rule (pack: <id>)`, followed by the whole rule file, frontmatter and body, as text its owner can paste. That text comes before the terminal signal.
 
@@ -94,11 +99,11 @@ issues occur in the Email Processing or Brief System modules.
 Refresh recommendation: none
 ```
 
-`Files written:` lists everything the run wrote: any test, lint rule, or standard with how it was proven, and the destination the assembly step settled on. That destination is a pack rule's path (`<pack dir>/<file>.md`) when the user routed the capture into a writable pack, and the `<root>/solutions/` path otherwise. Add a `Recommended form:` line when a check or owner consolidation was reported rather than written. When a lesson came back, add the `Moved:` line and, for a pack this checkout does not own, the rule text, both as the non-interactive section above defines them.
+`Files written:` lists everything the run wrote: any test, lint rule, or standard with how it was proven, and the destination the assembly step settled on. A widened standard, and a condition added because the rule to widen sits inside a managed block, are listed the way the non-interactive section above defines. That destination is a pack rule's path (`<pack dir>/<file>.md`) when the user routed the capture into a writable pack, and the `<root>/solutions/` path otherwise. Add a `Recommended form:` line when a check or owner consolidation was reported rather than written. When a lesson came back, add the `Moved:` line and, for a pack this checkout does not own, the rule text, both as the non-interactive section above defines them. When this capture started a refresh, list beside the capture's own files, in either form of this summary, every other file that refresh changed, created, or deleted, marked `(changed by refresh)`, `(created by refresh)`, or `(deleted by refresh)`. That refresh's own report gives the reasons, so this list repeats none of them.
 
 When the lesson met the standard form but the repo has no `CODING_STANDARDS.md`, add this one line and ask nothing: `This could be a coding standard if you adopt them.` Only an attended report carries it. Non-interactive reports read `Recommended form: none` for this case, so it never reaches a pull request.
 
-**The summary is the last thing this skill writes. When a caller invoked this skill, its next step follows the summary in the same session; otherwise end the turn. `ce-compound` does not present a "What's next?" menu.** The lesson is written and any cross-references the workflow found are already in it. Cross-doc maintenance (fixing references in *other* docs, consolidation) is left to a refresh, through the `Refresh recommendation` line above. It is not applied here, because that would edit tracked docs beyond this run's deliverable. If the user wants to view the file or take a follow-up action, they will ask. (Interactive mode only.)
+**The summary is the last thing this skill writes. When a caller invoked this skill, its next step follows the summary in the same session; otherwise end the turn. `ce-compound` does not present a "What's next?" menu.** The lesson is written and any cross-references the workflow found are already in it. A refresh that the refresh check started has finished by now and printed its own report. Cross-doc maintenance beyond that (fixing references in *other* docs, consolidation) is left to a later refresh, through the `Refresh recommendation` line above, and this run does none of it. If the user wants to view the file or take a follow-up action, they will ask. (Interactive mode only.)
 
 **Alternate interactive output (when updating an existing doc due to high overlap):** in non-interactive mode, this case is communicated via the `Overlap: high — existing doc updated` line of the non-interactive terminal report above, not as a separate output block.
 

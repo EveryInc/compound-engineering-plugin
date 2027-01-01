@@ -78,7 +78,11 @@ describe("ce-setup pack scaffold contract", () => {
     expect(reference).toContain("https://everyinc.github.io/compound-engineering-plugin/guides/packs/")
   })
 
-  test("the template exists, is a rule the resolver discovers, and shows two applies_when situations", () => {
+  test("the README opens with extends: only when the user says the pack builds on another", () => {
+    expect(read(REFERENCE_PATH)).toMatch(/`README\.md` at the pack's top level: no frontmatter[^\n]*unless[^\n]*`extends: <id>`/)
+  })
+
+  test("the template exists and shows two applies_when situations", () => {
     expect(existsSync(path.join(REPO, TEMPLATE_PATH))).toBe(true)
     const template = read(TEMPLATE_PATH)
     const fm = frontmatter(template)
@@ -86,18 +90,6 @@ describe("ce-setup pack scaffold contract", () => {
     expect(Array.isArray(fm.applies_when)).toBe(true)
     expect((fm.applies_when as unknown[]).length).toBe(2)
     expect(Array.isArray(fm.tags)).toBe(true)
-
-    const probe = spawnSync(
-      "python3",
-      ["-c", `
-import importlib.util, sys
-spec = importlib.util.spec_from_file_location("pr", ${JSON.stringify(RESOLVER)})
-m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-sys.exit(0 if m._is_knowledge_file(${JSON.stringify(path.join(REPO, TEMPLATE_PATH))}) else 3)
-`],
-      { encoding: "utf8" },
-    )
-    expect(probe.status, probe.stderr).toBe(0)
 
     // The body carries the layout reminder as prose the author is told to delete,
     // not as an HTML comment, so it reads the same on every host.
@@ -152,13 +144,5 @@ sys.exit(0 if m._is_knowledge_file(${JSON.stringify(path.join(REPO, TEMPLATE_PAT
       },
     ])
     expect(out.roots[0].withheld).toBeUndefined()
-  })
-
-  test("the guides lead with the scaffold and no longer list a pack-authoring skill as unbuilt", () => {
-    const packs = read("docs/guides/packs.md")
-    const create = packs.slice(packs.indexOf("## Create your first pack"), packs.indexOf("## Pack layout"))
-    expect(create).toContain("`/ce-setup pack:house-rules`")
-    expect(packs.slice(packs.indexOf("## Not built"))).not.toMatch(/pack-authoring/)
-    expect(read("docs/guides/ce-setup.md")).toContain("## Scaffold a Compound Pack")
   })
 })

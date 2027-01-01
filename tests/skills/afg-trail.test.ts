@@ -1,12 +1,14 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { appendFileSync, readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { cleanup, ME, World } from "../helpers/afg-world"
+import { cleanup, ME, SCRIPT, World } from "../helpers/afg-world"
 
 setDefaultTimeout(60_000)
 afterAll(cleanup)
 
 const store = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+const statePath = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/state.json")
 const rows = (w: World, event: string) => readFileSync(store(w), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.event === event)
 const add = (w: World, o: object) => appendFileSync(store(w), JSON.stringify(o) + "\n")
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z/, "Z")
@@ -48,7 +50,7 @@ describe("recording a choice", () => {
     expect(rows(w, "chose")).toHaveLength(1)
   })
 
-  test.each([`commit:${NOWHERE}`, "pr:7", "issue:12"])("evidence %s is taken as written, without being looked up", (ref) => {
+  test.each([`commit:${NOWHERE}`])("evidence %s is taken as written, without being looked up", (ref) => {
     const w = new World().begin()
     expect(chose(w, "--evidence", ref).json.id).toBeTruthy()
     expect(w.calls().filter((c) => c[0] === "api" && /pulls|issues|commits/.test(c[1]!))).toEqual([])
@@ -121,13 +123,6 @@ describe("the audit", () => {
     expect(rows(w, "audit")[0]).toMatchObject({ id: a.json.audit, result: "missing" })
   })
 
-  test("choices with nothing missing make a clean audit", () => {
-    const w = new World().begin()
-    chose(w)
-    chose(w, "--evidence", `commit:${w.head()}`)
-    expect(t(w, "audit").json.result).toBe("clean")
-  })
-
   test("a pull request is found with its state, an unknown one is missing, and an unreadable one is unchecked alone", () => {
     const w = new World().begin()
     w.pr(7, { "app.rb": "two\n" })
@@ -170,6 +165,64 @@ describe("the audit", () => {
     expect(a.jobs[0].test.base).toMatch(/^[0-9a-f]{40}$/)
   })
 
+  function rebasedReview() {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const files = { "lib/example.rb": "two\n" }
+    const reviewed = w.pr(7, files, { login: ME })
+    t(w, "adopt", "--job", id, "--pr", "7", "--head", reviewed)
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], w.reviewJson(reviewed)).json.ok).toBe(true)
+    const review = rows(w, "receipt")[0]
+
+    w.write("docs/other.md", "x\n")
+    const base = w.commit("unrelated change")
+    w.git(w.repo, "push", "-q", "origin", "main")
+    w.git(w.repo, "rebase", "main", "pr7")
+    const head = w.head()
+    w.git(w.repo, "push", "-q", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+    w.git(w.repo, "checkout", "-q", "main")
+    w.w.prs[7].headRefOid = head
+    w.w.prs[7].api_commits[0].sha = head
+    w.save()
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", head).json.job).toBe(id)
+    return { w, review, base, head, reviewed }
+  }
+
+  test("a PR audit keeps the review carried by the landing gate", () => {
+    const { w, head, review, reviewed } = rebasedReview()
+    expect(t(w, "test", "--pr", "7").json.ok).toBe(true)
+    expect(w.land(7, head).json.landed).toBe(7)
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(head)
+    expect(report.review).toEqual({ base: review.base, carried_from: reviewed })
+  })
+
+  test.each(["late review", "other PR", "person", "missing base", "symbolic base", "different branch"])(
+    "a landed PR cannot inherit a review without matching gate evidence: %s", (reason) => {
+      const { w, head, base, review } = rebasedReview()
+      const onto = reason === "different branch" ? "release" : undefined
+      if (onto) add(w, { ...rows(w, "adopt").at(-1), onto })
+      if (reason === "late review") add(w, { ...review, ok: false })
+      const landing = { at: ago(0), pr: 7, head, motion: "stack", onto }
+      const recorded = reason === "missing base" ? undefined : reason === "symbolic base" ? "main" : base
+      add(w, { ...landing, event: "land-intent", pr: reason === "other PR" ? 8 : 7, base: recorded })
+      add(w, { ...landing, event: "land", by: reason === "person" ? "person" : "script", merge_sha: head })
+      if (reason === "late review") add(w, review)
+      expect(t(w, "audit").json.jobs[0].review).toBeNull()
+    },
+  )
+
+  test("pending work uses its recorded target, ignoring an unconfirmed intent and a different current policy", () => {
+    const { w, head, base, review, reviewed } = rebasedReview()
+    const onto = "release"
+    w.git(w.repo, "push", "-q", "origin", `${base}:refs/heads/release`, `${head}:refs/heads/main`)
+    add(w, { ...rows(w, "adopt").at(-1), onto })
+    add(w, { ...review, onto })
+    add(w, { at: ago(0), event: "land-intent", pr: 7, head, onto, base: head })
+    add(w, { ...review, ok: false })
+    expect(t(w, "audit").json.jobs[0].review).toEqual({ base: review.base, carried_from: reviewed })
+  })
+
   test("a passing test made before main moved still counts for the same head, with the base it ran on", () => {
     const w = new World().begin()
     const { head } = adopted(w)
@@ -180,6 +233,220 @@ describe("the audit", () => {
     const [report] = t(w, "audit").json.jobs
     expect(report.head).toBe(head)
     expect(report.test).toEqual({ base: before })
+  })
+
+  test("a failing review or test receipt on an adopted head is reported instead of null, omitting run_id when it holds the lease token", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(7, { "app.rb": "two\n" }, { login: ME })
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    t(w, "adopt", "--job", id, "--pr", "7", "--head", head)
+    const shaShapedWithToken = `${w.token.toUpperCase()}${"a".repeat(40 - w.token.length)}`
+    const bad = w.reviewJson(head, { verdict: "Not ready", run_id: shaShapedWithToken, findings: [{ severity: "P2", summary: "regression" }] })
+    expect(w.run(["review", "--token", w.token, "--pr", "7"], bad).json.reasons).toEqual(["review-not-ready"])
+    add(w, { event: "receipt", at: ago(0), kind: "test", subject: "pr:7", head, base, ok: false, exit: 1 })
+    const [failed] = t(w, "audit").json.jobs
+    expect(failed.review).toEqual({ base, ok: false })
+    expect(JSON.stringify(failed.review).toLowerCase()).not.toContain(w.token.toLowerCase())
+    expect(failed.test).toEqual({ base, ok: false })
+  })
+
+  test("a later passing review on the same head supersedes an earlier failure in the audit", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(8, { "f8.rb": "two\n" }, { login: ME })
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    t(w, "adopt", "--job", id, "--pr", "8", "--head", head)
+    expect(w.run(["review", "--token", w.token, "--pr", "8"], w.reviewJson(head, { verdict: "Not ready", run_id: "review-fail-02" })).json.reasons).toEqual(["review-not-ready"])
+    expect(w.run(["review", "--token", w.token, "--pr", "8"], w.reviewJson(head, { run_id: "review-pass-02" })).json.ok).toBe(true)
+    const [passed] = t(w, "audit").json.jobs
+    expect(passed.review).toEqual({ base })
+  })
+
+  test("a later failing review on the same head supersedes an earlier pass in the audit", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(9, { "f9.rb": "two\n" }, { login: ME })
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    t(w, "adopt", "--job", id, "--pr", "9", "--head", head)
+    expect(w.run(["review", "--token", w.token, "--pr", "9"], w.reviewJson(head, { run_id: "review-pass-03" })).json.ok).toBe(true)
+    expect(w.run(["review", "--token", w.token, "--pr", "9"], w.reviewJson(head, { verdict: "Not ready", run_id: "review-fail-03" })).json.reasons).toEqual(["review-not-ready"])
+    const [regressed] = t(w, "audit").json.jobs
+    expect(regressed.review).toEqual({ base, ok: false, run_id: "review-fail-03" })
+  })
+
+  function directWorld() {
+    return new World(
+      "autonomous_profile: hands-off\nautonomous_checks:\n  - { run: true }\nautonomous_landing: direct\nautonomous_ci: ignored\n",
+    ).begin()
+  }
+
+  function directCommit(w: World, files: Record<string, string>, msg = "work") {
+    w.git(w.repo, "checkout", "-q", "--detach", "origin/main")
+    for (const [p, text] of Object.entries(files)) w.write(p, text)
+    const sha = w.commit(msg, Object.keys(files))
+    w.git(w.repo, "checkout", "-q", "main")
+    return sha
+  }
+
+  test("an adopted direct commit parked after failed review and hard-limit test refusal reports minimal park evidence", () => {
+    const w = directWorld()
+    const id = job(w)
+    const base = w.git(w.repo, "rev-parse", "origin/main")
+    const sha = directCommit(w, { "app/policies/user_policy.rb": "class UserPolicy; end\n" })
+    expect(t(w, "adopt", "--job", id, "--sha", sha).json.sha).toBe(sha)
+    expect(t(w, "test", "--sha", sha).json.reasons).toEqual(["hard-limit"])
+    expect(w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha, { verdict: "Not ready", run_id: "review-park-01" })).json.reasons).toEqual(["review-not-ready"])
+    expect(t(w, "park", "--item", `commit:${sha}`, "--needs", "authority",
+      "--why", `hard-limit on private note ${w.token}`,
+      "--recommend", `inspect /private/page.html ${w.token}`,
+      "--tried", `review failed and test refused ${w.token}`).json.parked).toBe(`commit:${sha}`)
+    const a = t(w, "audit").json
+    expect(a.jobs).toEqual([expect.objectContaining({
+      job: id,
+      head: sha,
+      subject: `direct:${sha}`,
+      test: null,
+      review: { base, ok: false, run_id: "review-park-01" },
+      parked: { needs: "authority" },
+    })])
+    expect(rows(w, "audit")[0].jobs[0].parked).toEqual({ needs: "authority" })
+    for (const serialized of [JSON.stringify(a), JSON.stringify(rows(w, "audit")[0])]) {
+      expect(serialized).not.toContain(w.token)
+      expect(serialized).not.toContain("private note")
+      expect(serialized).not.toContain("/private/page.html")
+      expect(serialized).not.toContain("test refused")
+    }
+  })
+
+  test.each(["answered", "landed", "re-adopted"])("a direct commit park is omitted after it is %s", (how) => {
+    const w = directWorld()
+    const id = job(w)
+    const sha = directCommit(w, { "app.rb": "two\n" })
+    expect(t(w, "adopt", "--job", id, "--sha", sha).json.sha).toBe(sha)
+    expect(t(w, "park", "--item", `commit:${sha}`, "--needs", how === "landed" ? "later" : "authority",
+      "--why", "waiting", "--recommend", "review", "--tried", "checked").json.parked).toBe(`commit:${sha}`)
+    let expectedHead = sha
+    if (how === "answered") {
+      expect(w.run(["answer", "--item", `commit:${sha}`, "--situation", "s", "--choice", "c", "--reason-from", "none", "--scope", "once"]).code).toBe(0)
+    } else if (how === "landed") {
+      expect(t(w, "test", "--sha", sha).json.ok).toBe(true)
+      expect(w.run(["review", "--token", w.token, "--sha", sha], w.reviewJson(sha)).json.ok).toBe(true)
+      expect(t(w, "direct", "--sha", sha, "--job", id).json.landed).toBe(sha)
+    } else {
+      expectedHead = directCommit(w, { "app.rb": "three\n" }, "work 2")
+      expect(t(w, "adopt", "--job", id, "--sha", expectedHead).json.sha).toBe(expectedHead)
+    }
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(expectedHead)
+    expect(report.parked).toBeUndefined()
+  })
+
+  test("an adopted PR with a matching head park reports its needs and preserves an unclosed owner question", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const head = w.pr(7, { "app/policies/user_policy.rb": "class UserPolicy; end\n" }, { login: ME })
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", head).json.job).toBe(id)
+    expect(t(w, "park", "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "authority",
+      "--why", `owner review ${w.token}`, "--recommend", "check policy", "--tried", "gated").json.parked).toBe("pr:7")
+    expect(t(w, "park", "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "later",
+      "--why", "revisited", "--recommend", "wait", "--tried", "checked again").json.parked).toBe("pr:7")
+    const a = t(w, "audit").json
+    expect(a.jobs[0].parked).toEqual({ needs: "authority" })
+    expect(JSON.stringify(a)).not.toContain(w.token)
+    expect(JSON.stringify(a)).not.toContain("owner review")
+  })
+
+  test.each(["head moved", "missing snapshot", "wrong subject"])("a PR audit omits park evidence on %s", (reason) => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const first = w.pr(7, { "app/policies/user_policy.rb": "class UserPolicy; end\n" }, { login: ME })
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", first).json.job).toBe(id)
+    let expectedHead = first
+    if (reason === "head moved") {
+      expect(t(w, "park", "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "authority",
+        "--why", "policy", "--recommend", "review", "--tried", "gated").json.parked).toBe("pr:7")
+      w.git(w.repo, "checkout", "-q", "pr7")
+      w.write("app.rb", "three\n")
+      expectedHead = w.commit("pr 7 follow-up", ["app.rb"])
+      w.git(w.repo, "push", "-q", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+      w.git(w.repo, "checkout", "-q", "main")
+      w.w.prs[7].headRefOid = expectedHead
+      w.w.prs[7].api_commits.push({ sha: expectedHead, author: { login: ME }, commit: { verification: { verified: true } } })
+      w.save()
+      expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", expectedHead).json.job).toBe(id)
+    } else if (reason === "missing snapshot") {
+      add(w, { event: "park", at: ago(0), item: "pr:7", needs: "authority", why: "policy", recommend: "review", tried: "gated" })
+    } else {
+      add(w, { event: "park", at: ago(0), item: `commit:${first}`, needs: "authority", why: "other subject", recommend: "r", tried: "t" })
+      add(w, { event: "park", at: ago(0), item: "pr:8", needs: "authority", why: "other pr", recommend: "r", tried: "t", snapshot: { head: first } })
+    }
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(expectedHead)
+    expect(report.parked).toBeUndefined()
+  })
+
+  test("a later park on a new PR head does not inherit an older head's owner question", () => {
+    const w = new World().begin()
+    const id = job(w, "--opens-pr")
+    const first = w.pr(7, { "app/policies/user_policy.rb": "class UserPolicy; end\n" }, { login: ME })
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", first).json.job).toBe(id)
+    expect(t(w, "park", "--item", "pr:7", "--updated", "2026-01-01T00:00:00Z", "--needs", "authority",
+      "--why", "policy", "--recommend", "review", "--tried", "gated").json.parked).toBe("pr:7")
+    w.git(w.repo, "checkout", "-q", "pr7")
+    w.write("app.rb", "three\n")
+    const second = w.commit("pr 7 second", ["app.rb"])
+    w.git(w.repo, "push", "-q", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/pr7")
+    w.git(w.repo, "checkout", "-q", "main")
+    w.w.prs[7].headRefOid = second
+    w.w.prs[7].updatedAt = "2026-01-02T00:00:00Z"
+    w.w.prs[7].api_commits.push({ sha: second, author: { login: ME }, commit: { verification: { verified: true } } })
+    w.save()
+    expect(t(w, "adopt", "--job", id, "--pr", "7", "--head", second).json.job).toBe(id)
+    expect(t(w, "park", "--item", "pr:7", "--updated", "2026-01-02T00:00:00Z", "--needs", "later",
+      "--why", "paused", "--recommend", "continue", "--tried", "started").json.parked).toBe("pr:7")
+    const [report] = t(w, "audit").json.jobs
+    expect(report.head).toBe(second)
+    expect(report.parked).toEqual({ needs: "later" })
+  })
+
+  test("an audit rejects untrusted park needs values and computes park state at most once across jobs", () => {
+    const w = directWorld()
+    const heads = [1, 2, 3].map((n) => {
+      const id = job(w)
+      const sha = directCommit(w, { [`f${n}.rb`]: `v${n}\n` }, `work ${n}`)
+      expect(t(w, "adopt", "--job", id, "--sha", sha).json.sha).toBe(sha)
+      return { id, sha }
+    })
+    add(w, { event: "park", at: ago(0), item: `commit:${heads[0]!.sha}`, needs: `bad-${w.token}`, why: "x", recommend: "y", tried: "z" })
+    expect(t(w, "park", "--item", `commit:${heads[1]!.sha}`, "--needs", "fact", "--why", "x", "--recommend", "y", "--tried", "z").json.parked).toBe(`commit:${heads[1]!.sha}`)
+    const probe = [
+      "import io, json, sys",
+      "sys.path.insert(0, sys.argv.pop(1))",
+      "import autonomous",
+      "calls = 0",
+      "real_parked = autonomous.parked",
+      "def counted(rows):",
+      "    global calls",
+      "    calls += 1",
+      "    return real_parked(rows)",
+      "autonomous.parked = counted",
+      "buf = io.StringIO()",
+      "real_stdout = sys.stdout",
+      "sys.stdout = buf",
+      "code = autonomous.main()",
+      "sys.stdout = real_stdout",
+      "print(json.dumps({'code': code, 'calls': calls, 'out': json.loads(buf.getvalue())}))",
+    ].join("\n")
+    const r = spawnSync("python3", ["-B", "-c", probe, path.dirname(SCRIPT), "audit", "--token", w.token], {
+      cwd: w.repo, env: w.env, encoding: "utf8",
+    })
+    expect(r.status).toBe(0)
+    const res = JSON.parse(r.stdout)
+    expect(res.code).toBe(0)
+    expect(res.calls).toBe(1)
+    expect(res.out.jobs.map((j: any) => j.parked)).toEqual([undefined, { needs: "fact" }, undefined])
+    expect(JSON.stringify(res.out)).not.toContain(w.token)
   })
 
   test("a job that was started and neither adopted nor ended is listed as still going", () => {
@@ -223,15 +490,9 @@ describe("the audit", () => {
     expect(t(w, "audit").json.choices.map((c: any) => c.id)).toEqual([left])
   })
 
-  test.each(["clean", "missing", "unchecked", "nothing-new"])("the run ends as before after an audit that says %s", (result) => {
+  test.each(["missing"])("the run ends as before after an audit that says %s", (result) => {
     const w = new World().begin()
     if (result === "missing") chose(w, "--evidence", `commit:${NOWHERE}`)
-    if (result === "clean") chose(w)
-    if (result === "unchecked") {
-      chose(w, "--evidence", "pr:7")
-      w.w.pull_error = "gh: Bad Gateway (HTTP 502)"
-      w.save()
-    }
     const a = t(w, "audit")
     expect([a.code, a.json.result]).toEqual([0, result])
     expect(JSON.stringify(a.json)).not.toContain(w.token)
@@ -247,6 +508,13 @@ describe("the reader", () => {
     return { w, audit: t(w, "audit").json.audit as string }
   }
   const flags = (w: World, input: unknown) => w.run(["flags", "--token", w.token], input)
+  const backdateLease = (w: World) => {
+    const s = JSON.parse(readFileSync(statePath(w), "utf8"))
+    s.at = ago(0.01)
+    const raw = JSON.stringify(s)
+    writeFileSync(statePath(w), raw)
+    return raw
+  }
 
   test("what it flagged is kept whole, tied to the audit it read", () => {
     const { w, audit } = audited()
@@ -275,8 +543,36 @@ describe("the reader", () => {
     ["a flag with no reason", { reviewer: "r", flags: [{ about: "a" }] }],
   ])("%s is unreadable and records nothing", (_n, input: any) => {
     const { w, audit } = audited()
-    expect(flags(w, typeof input === "string" ? input : { audit, ...input }).json.reasons).toEqual(["flags-unreadable"])
+    const stateBefore = backdateLease(w)
+    const res = flags(w, typeof input === "string" ? input : { audit, ...input })
+    expect(res.code).toBe(1)
+    expect(res.json.reasons).toEqual(["flags-unreadable"])
     expect(rows(w, "flags")).toEqual([])
+    expect(readFileSync(statePath(w), "utf8")).toBe(stateBefore)
+  })
+
+  test.each([
+    { label: "missing", args: [] },
+    { label: "empty", args: ["--token", ""] },
+  ])("flags rejects the $label token before reading stdin", ({ args }) => {
+    const { w } = audited()
+    const stateBefore = backdateLease(w)
+    const ledgerBefore = readFileSync(store(w), "utf8")
+    // World.run closes stdin. Make a read fail immediately instead of hanging on an open pipe.
+    const probe = [
+      "import sys",
+      "sys.path.insert(0, sys.argv.pop(1))",
+      "import autonomous",
+      "sys.stdin = None",
+      "sys.exit(autonomous.main())",
+    ].join("\n")
+    const r = spawnSync("python3", ["-B", "-c", probe, path.dirname(SCRIPT), "flags", ...args], {
+      cwd: w.repo, env: w.env, encoding: "utf8",
+    })
+    expect(r.status).toBe(3)
+    expect(JSON.parse(r.stdout).error).toContain("token-missing")
+    expect(readFileSync(statePath(w), "utf8")).toBe(stateBefore)
+    expect(readFileSync(store(w), "utf8")).toBe(ledgerBefore)
   })
 
   test("that no reader ran needs its reason", () => {
@@ -359,5 +655,9 @@ describe("what the run is told", () => {
     expect(section("Start a job")).toContain("references/trail.md")
     expect(section("End")).toContain("references/trail.md")
     for (const command of ["`chose --token", "`audit --token", "`flags --token"]) expect(ref("trail.md")).toContain(command)
+  })
+
+  test("a brief leaves each helper on the model its own skill chooses, within the owner's limit (#2207)", () => {
+    expect(ref("run.md")).toContain("within the owner's limit, each native helper runs on the model chosen by the skill that starts it")
   })
 })

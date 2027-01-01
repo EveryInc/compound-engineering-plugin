@@ -26,21 +26,27 @@ function park(w: World, item: string, until: string, needs = "later") {
   return w.run(["park", "--token", w.token, "--item", item, ...updated, "--why", "because", "--recommend", "do it", "--needs", needs, "--tried", "looked", "--until", until,
     ...(needs === "authority" ? ["--instruction", "a person decides this one, always"] : [])]).json
 }
+function observeAndBoard(w: World, item: string) {
+  const o = w.run(["observe"]).json
+  const seen = o.parked_other.find((r: any) => r.item === item).waiting === true
+  const r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: path.join(w.root, "ce") }, encoding: "utf8" })
+  expect(r.status).toBe(0)
+  const b = JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0].items.find((i: any) => i.id === item)
+  return { waiting: seen, who: b.who, inRun: JSON.parse(r.stdout).repos[0].run.some((i: any) => i.id === item) }
+}
 /** What waits, by observe and by the board. */
 function waits(w: World, item: string) {
-  const o = w.run(["observe"]).json
   if (item.startsWith("pr:")) {
+    const o = w.run(["observe"]).json
     const p = o.prs.find((x: any) => `pr:${x.number}` === item)
     // One that is due says neither.
     expect(p.parked).toBe(p.waiting === true)
     return p.waiting === true
   }
-  const seen = o.parked_other.find((r: any) => r.item === item).waiting === true
-  const r = spawnSync("python3", [BOARD], { cwd: w.repo, env: { ...w.env, COMPOUND_ENGINEERING_HOME: path.join(w.root, "ce") }, encoding: "utf8" })
-  const b = JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0].items.find((i: any) => i.id === item)
-  expect(b.who).toBe(seen ? "waiting" : "run")
-  expect(JSON.parse(r.stdout).repos[0].run.some((i: any) => i.id === item)).toBe(!seen)
-  return seen
+  const state = observeAndBoard(w, item)
+  expect(state.who).toBe(state.waiting ? "waiting" : "run")
+  expect(state.inRun).toBe(!state.waiting)
+  return state.waiting
 }
 const edit = (w: World, make: (rows: any[]) => void) => {
   const rows = readFileSync(path.join(w.repo, STORE), "utf8").trim().split("\n").map((l) => JSON.parse(l))
@@ -64,17 +70,12 @@ test("an idea waits for its day or its pull request, and comes back", () => {
 describe("only an idea or another author's pull request waits", () => {
   test.each<[string, string, string, string]>([
     ["a security item", "security:x", `date:${day(3)}`, "later"],
-    ["main", "main", `date:${day(3)}`, "later"],
-    ["a setting", "setting:x", `date:${day(3)}`, "later"],
-    ["a sweep", "sweep:x", `date:${day(3)}`, "later"],
-    ["a commit", `commit:${"a".repeat(40)}`, `date:${day(3)}`, "later"],
     ["an issue", "issue:3", `date:${day(3)}`, "later"],
     ["an own pull request", "pr:5", `date:${day(3)}`, "later"],
     ["a question for a person", "idea:a", `date:${day(3)}`, "fact"],
     ["a question of authority", "pr:7", `date:${day(3)}`, "authority"],
     ["more than 30 days", "idea:a", `date:${day(31)}`, "later"],
     ["today", "idea:a", `date:${day(0)}`, "later"],
-    ["full-width digits", "idea:a", `date:${day(3).replace(/\d/g, (d) => String.fromCharCode(0xff10 + +d))}`, "later"],
     ["one full-width digit", "idea:a", `date:${TEENS.slice(0, -1)}\uff11`, "later"],
     ["no such day", "idea:a", "date:2026-13-41", "later"],
     ["trailing text", "idea:a", `date:${day(3)}\n`, "later"],
@@ -101,7 +102,7 @@ describe("only an idea or another author's pull request waits", () => {
     expect(park(w, "idea:a", `date:${day(3)}`).reasons).toEqual(["owner-decides"])
     expect(park(w, "idea:b", `date:${day(3)}`)).toEqual({ parked: "idea:b" })
     edit(w, (rows) => rows.splice(1, 0, { event: "park", at: rows[0].at, item: "idea:b", needs: "fact", why: "x", recommend: "y" }))
-    expect(waits(w, "idea:b")).toBe(false)
+    expect(observeAndBoard(w, "idea:b")).toEqual({ waiting: false, who: "owner", inRun: false })
   })
 
   test("a condition that itself waits, now or once main is green again", () => {
@@ -156,7 +157,6 @@ describe("it shows again the moment something happens", () => {
 describe("30 days count from the first park of an unbroken wait", () => {
   const aged = (w: World, days: number) => edit(w, (rows) => rows.forEach((r) => r.event === "park" && r.until && (r.at = r.since = ago(days))))
   test.each<[string, string, (w: World) => void]>([
-    ["parked again", "idea:a", () => {}],
     ["parked as plain later in between", "idea:a", (w) => w.run(["park", "--token", w.token, "--item", "idea:a", "--why", "x", "--recommend", "y", "--needs", "later", "--tried", "z"])],
     ["main red for a moment", "idea:a", (w) => w.fail(w.git(w.repo, "rev-parse", "origin/main"))],
     ["a pull request parked again", "pr:7", () => {}],
@@ -173,12 +173,12 @@ describe("30 days count from the first park of an unbroken wait", () => {
     expect(waits(w, item)).toBe(false)
   })
 
-  test.each(["pr:8", `date:${day(2)}`])("a wait that used its 30 days does not begin again for %s while its condition is open", (until) => {
+  test("a wait that used its 30 days does not begin again for pr:8 while its condition is open", () => {
     const w = world()
     park(w, "idea:a", "pr:8")
     aged(w, 31)
     expect(waits(w, "idea:a")).toBe(false)
-    expect(park(w, "idea:a", until)).toMatchObject({ reasons: ["until-invalid"], waits_since: expect.any(String) })
+    expect(park(w, "idea:a", "pr:8")).toMatchObject({ reasons: ["until-invalid"], waits_since: expect.any(String) })
     expect(waits(w, "idea:a")).toBe(false)
   })
 

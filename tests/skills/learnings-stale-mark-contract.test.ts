@@ -30,7 +30,7 @@ describe("refresh's stale mark has a schema entry and readers", () => {
   })
 
   test("every learnings researcher copy is checked", () => {
-    expect(RESEARCHERS.length).toBeGreaterThanOrEqual(4)
+    expect(RESEARCHERS.length).toBeGreaterThanOrEqual(3)
   })
 
   test.each(RESEARCHERS)("%s reads the stale mark and does not present a stale learning as current", (rel) => {

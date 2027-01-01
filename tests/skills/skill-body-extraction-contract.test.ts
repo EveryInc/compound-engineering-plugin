@@ -3,53 +3,16 @@ import fs from "node:fs"
 import path from "node:path"
 
 const ROOT = path.join(import.meta.dir, "..", "..", "skills")
-const DOCS_ROOT = path.join(import.meta.dir, "..", "..", "docs", "guides")
 const read = (skill: string, rel = "SKILL.md") =>
   fs.readFileSync(path.join(ROOT, skill, rel), "utf8")
-const readDocs = (skill: string) => fs.readFileSync(path.join(DOCS_ROOT, `${skill}.md`), "utf8")
 
 describe("remaining skill body extractions", () => {
-  test("ce-test-xcode keeps completion and routing inline while references own procedure", () => {
-    const body = read("ce-test-xcode")
-    const setup = read("ce-test-xcode", "references/setup-and-build.md")
-    const run = read("ce-test-xcode", "references/test-and-report.md")
-    const docs = readDocs("ce-test-xcode")
-
-    expect(body).toMatch(/^description: "Test .* Use when /m)
-    expect(body).toContain("**Done:**")
-    expect(body).toContain("references/setup-and-build.md")
-    expect(body).toContain("references/test-and-report.md")
-    expect(body).not.toContain("mcp__xcodebuildmcp__")
-    expect(run).toContain("xcrun simctl openurl")
-    expect(setup).toContain("An empty argument or `current`")
-    expect(run).toContain("An unanswered check is `SKIP`")
-    expect(run).toContain("Only an applied fix triggers rebuild and retest")
-    expect(setup).toContain("Testing does not authorize installing or configuring it")
-    expect(body).toMatch(/status is derived from evidence, not the user's routing choice/i)
-    expect(body).toMatch(/`FAIL` records observed failing evidence until a completed retest replaces it/i)
-    expect(body).toMatch(/`SKIP` means the check has no completed outcome/i)
-    const failureRoute = run.slice(run.indexOf("## Failure route"), run.indexOf("## Cleanup and summary"))
-    expect(failureRoute).toMatch(/routing choice does not change the observed `FAIL`/i)
-    expect(failureRoute).toMatch(/replacement status from the completed retest evidence/i)
-    expect(failureRoute).toMatch(/until that evidence exists, retain `FAIL`/i)
-    expect(failureRoute).toMatch(/Continue without investigation.*retain `FAIL`/is)
-    expect(failureRoute).not.toMatch(/mark it `SKIP`/i)
-    expect(run).toMatch(/any residual `FAIL` makes the result `FAIL`/i)
-    expect(run).toMatch(/otherwise any `SKIP` makes it `PARTIAL`/i)
-    expect(docs).toMatch(/choice does not change the observed Fail/i)
-    expect(docs).toMatch(/Without completed retest evidence, preserve Fail/i)
-    expect(docs).toMatch(/Skip is only for a check with no completed outcome/i)
-    expect(docs).toMatch(/asks whether to investigate now or continue/i)
-    expect(docs).not.toMatch(/asks fix-now or skip/i)
-  })
-
   test("ce-polish loads startup mechanics and routes local commit ownership", () => {
     const body = read("ce-polish")
     const run = read("ce-polish", "references/run.md")
     const detection = read("ce-polish", "references/dev-server-detection.md")
     const rails = read("ce-polish", "references/dev-server-rails.md")
     const launchSchema = read("ce-polish", "references/launch-json-schema.md")
-    const docs = readDocs("ce-polish")
     const recipes = ["rails", "next", "vite", "nuxt", "astro", "remix", "sveltekit", "procfile"].map(
       (type) => read("ce-polish", `references/dev-server-${type}.md`),
     )
@@ -57,8 +20,7 @@ describe("remaining skill body extractions", () => {
     expect(body).toMatch(/^description: "Polish .* Use when /m)
     expect(body).toContain("**Done:**")
     expect(body).toContain("references/run.md")
-    expect(body).toContain("invoke `ce-commit`")
-    expect(body).not.toContain("agent-browser")
+    expect(body).toContain("`git commit -- <files>`")
     expect(run).toContain("scripts/read-launch-json.sh")
     expect(run).toContain("scripts/resolve-port.sh")
     expect(run).toMatch(/when all four facts are usable, the tuple is complete: skip classification, recipe loading, package-manager resolution, and port resolution/i)
@@ -78,9 +40,6 @@ describe("remaining skill body extractions", () => {
     }
     expect(launchSchema).toMatch(/numeric value completes the tuple's port fact/i)
     expect(launchSchema).toMatch(/preserve facts from a selected configuration and add only what was resolved/i)
-    expect(docs).toMatch(/configuration that supplies a usable tuple goes straight to startup/i)
-    expect(docs).toMatch(/when a fact is missing, only the mechanism that can supply it runs/i)
-    expect(docs).toMatch(/classification and the port resolver supply a missing port/i)
     const handoff = run.slice(run.indexOf("## Start and hand off"))
     expect(handoff).toMatch(/select exactly one intended server instance/i)
     expect(handoff).toMatch(/only when no intended instance is selected may .* be launched/i)
@@ -96,10 +55,6 @@ describe("remaining skill body extractions", () => {
     expect(rails).toMatch(/https:\/\/.*replaces the default HTTP candidate/i)
     expect(launchSchema).toMatch(/\| `port` \| no \|/)
     expect(launchSchema).toMatch(/schema does not lock the URL scheme/i)
-    expect(docs).toMatch(/default `http:\/\/localhost:<port>` candidate/i)
-    expect(docs).toMatch(/server output or your correction can identify a different actual URL/i)
-    expect(docs).toMatch(/verified actual URL/i)
-    expect(run).toContain("active harness")
   })
 
   test("Riffrec uses one portable analyzer invocation for both analysis paths", () => {

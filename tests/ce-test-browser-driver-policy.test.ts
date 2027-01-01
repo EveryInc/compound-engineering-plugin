@@ -17,10 +17,6 @@ describe("ce-test-browser browser-driver policy", () => {
     expect(content).toMatch(/fall back to `agent-browser`/i)
     expect(content).toMatch(/one driver.+entire run/is)
     expect(content).toContain("references/agent-browser-driver.md")
-
-    expect(content).not.toContain("## Use `agent-browser` Only")
-    expect(content).not.toContain("always choose `agent-browser`")
-    expect(content).not.toContain("this skill cannot function without it")
   })
 
   test("distinguishes host-native APIs from prohibited standalone substitutes", async () => {
@@ -40,7 +36,10 @@ describe("ce-test-browser browser-driver policy", () => {
     expect(fallback).toContain("command -v agent-browser")
     expect(fallback).toContain("agent-browser skills get core")
     expect(fallback).toMatch(/CLI exists but cannot launch its browser/i)
-    expect(fallback).toContain("agent-browser open <url>")
+    // The reference carries no command list: the core guide it loads is the command
+    // reference for the installed version, and a copy here can only go stale.
+    expect(fallback).not.toContain("agent-browser open <url>")
+    expect(fallback).toContain("`--headed`")
     expect(fallback).toMatch(/use the `ce-setup` skill/i)
     expect(fallback).not.toContain("/ce-setup")
   })
@@ -53,8 +52,6 @@ describe("ce-test-browser browser-driver policy", () => {
     expect(content).toMatch(/does not change browser-driver selection/i)
     expect(content).toMatch(/unattended.+does not mean hidden/is)
     expect(content).toMatch(/visible.+non-blocking/is)
-    expect(content).not.toContain("subsequent `agent-browser` command")
-    expect(content).not.toContain("never pass `--headed`")
   })
 
   // Port seeding used to cross files as a prose-emitted line ("Preferred dev server
@@ -105,18 +102,30 @@ describe("ce-test-browser browser-driver policy", () => {
 
       expect(run("4300")).toBe("4300")
     })
-  })
 
-  test("user documentation describes the same hierarchy", async () => {
-    const docs = await readRepoFile("docs/guides/ce-test-browser.md")
-    const catalog = await readRepoFile("docs/guides/README.md")
+    test.each([
+      ["no port on dev", { dev: "next dev", preview: "vite preview --port 4173" }, "3000"],
+      ["preview listed first", { preview: "vite preview --port 4173", dev: "vite --port 4200" }, "4200"],
+      ["start listed first", { start: "next start --port 8080", dev: "next dev --port 4200" }, "4200"],
+      ["only start has a port", { preview: "vite preview --port 4173", start: "serve --port 4200" }, "4200"],
+      ["quotes inside dev", { dev: 'NODE_OPTIONS="--inspect" next dev --port 4200' }, "4200"],
+    ])("the package.json port comes from dev/start, not other scripts: %s", (_name, scripts, port) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "ce-test-browser-port-"))
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts }))
+      const proc = Bun.spawnSync({ cmd: ["bash", path.join(process.cwd(), script)], cwd: dir })
+      expect(proc.exitCode).toBe(0)
+      expect(proc.stdout.toString().trim()).toBe(port)
+    })
 
-    expect(docs).toMatch(/host-native.+integrated browser/is)
-    expect(docs).toMatch(/embedded in or directly owned by the active harness/i)
-    expect(docs).toMatch(/fall back to `agent-browser`/i)
-    expect(docs).toMatch(/standalone Playwright.+Puppeteer/is)
-    expect(docs).toMatch(/separately configured browser extensions or MCPs/i)
-    expect(docs).toMatch(/visible.+non-blocking/is)
-    expect(catalog).toMatch(/host-native browser.+`agent-browser` fallback/i)
+    test("a dev value on the line after its key still gives its port", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "ce-test-browser-port-"))
+      writeFileSync(
+        path.join(dir, "package.json"),
+        '{\n  "scripts": {\n    "preview": "vite preview --port 4173",\n    "dev":\n      "next dev --port 4200"\n  }\n}\n',
+      )
+      const proc = Bun.spawnSync({ cmd: ["bash", path.join(process.cwd(), script)], cwd: dir })
+      expect(proc.exitCode).toBe(0)
+      expect(proc.stdout.toString().trim()).toBe("4200")
+    })
   })
 })

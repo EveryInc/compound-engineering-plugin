@@ -60,7 +60,8 @@ REGISTRY_PATH = os.path.join(REFERENCES, "retired-config-keys.yaml")
 TEMPLATE_LINES_PATH = os.path.join(REFERENCES, "config-template-lines.txt")
 
 LAYER_FILES = {"tracked": "config.yaml", "local": "config.local.yaml"}
-ENTRY_SOURCE = re.compile(r"""(?:^|[\s{,-])source:\s*("[^"]*"|'[^']*'|[^\s,}#][^,}#]*)""")
+FLOW_ENTRY = re.compile(r"\{([^{}]*)\}")
+QUOTED = re.compile(r"""(?<![^\s\[{,:-])("[^"]*"|'[^']*')""")
 DRAFT_PREFIX = "ce-config-refresh-"
 
 KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*)[ ]*:(?=\s|$)(.*)$")
@@ -528,10 +529,101 @@ def check_change_shapes(bundle, repo, layer, original, changes):
                 raise Refused(f"comment-move names `{change['key']}`, which is not set in the rebuilt file")
 
 
-def entry_sources(lines):
-    """The `source:` value of each list entry in `lines`, block or flow style."""
-    found = (ENTRY_SOURCE.search(line) for line in lines if not is_comment(line))
-    return [_unquote(match.group(1)) for match in found if match]
+def _mask_quoted(text):
+    """(`text` with a placeholder for each quoted value, the quoted values by placeholder).
+
+    What a quoted value holds, such as a comma or a brace, is then not read as structure.
+    """
+    held = {}
+
+    def hold(match):
+        held[f"\0{len(held)}\0"] = match.group(1)
+        return list(held)[-1]
+
+    return QUOTED.sub(hold, text), held
+
+
+def _unmask(value, held):
+    value = value.strip()
+    if value in held:
+        return _unquote(held[value])
+    for placeholder, quoted in held.items():
+        value = value.replace(placeholder, quoted)
+    return value
+
+
+def _flow_parts(text):
+    """`text` split at the commas outside any `[...]`."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        depth += (ch == "[") - (ch == "]")
+        if ch == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    return parts + [text[start:]]
+
+
+def _field(text, held):
+    """(key, value) of one `key: value`, a scalar as text and a list as a list; None when `text` is not one."""
+    key, colon, value = text.partition(":")
+    if not colon or not key.strip() or value[:1].strip():
+        return None
+    value = value.strip()
+    if value.startswith("[") and value.endswith("]"):
+        return _unmask(key, held), [_unmask(part, held) for part in value[1:-1].split(",") if part.strip()]
+    return _unmask(key, held), _unmask(value, held) if value else []
+
+
+def list_entries(lines):
+    """Each list entry of the `key:` block `lines` as {field: value}, block or flow style.
+
+    A value keeps the shape it was written in, a scalar or a sorted list, because a reader of the list can
+    accept one and reject the other. Refuses a line it cannot read, so an entry is never compared as less
+    than it says.
+    """
+    entries, current, open_key, item_indent = [], None, None, None
+    for index, line in enumerate(lines):
+        code = split_comment(line)[0]
+        text, held = _mask_quoted(code.strip())
+        if index == 0:
+            text = text.partition(":")[2].strip()
+        flow = [[_field(part, held) for part in _flow_parts(inner) if part.strip()] for inner in FLOW_ENTRY.findall(text)]
+        if flow:
+            if FLOW_ENTRY.sub("", text).strip("-[], \t") or not all(all(fields) for fields in flow):
+                raise Refused(f"cannot compare list entries: `{line.strip()}` is not one this reads")
+            entries.extend(map(dict, flow))
+            current = open_key = None
+            continue
+        if not text.strip("[], \t") or (index == 0 and text in ("~", "null")):
+            continue
+        if text.startswith("-"):
+            indent = len(code) - len(code.lstrip())
+            item_indent = indent if item_indent is None else item_indent
+            text = text[1:].strip()
+            if open_key and indent > item_indent:
+                # An item of the block list that `open_key:` opened, not a new entry.
+                current[open_key].append(_unmask(text, held))
+                continue
+            current, open_key = {}, None
+            entries.append(current)
+            if not text:
+                continue
+        field = _field(text, held) if current is not None else None
+        if not field:
+            raise Refused(f"cannot compare list entries: `{line.strip()}` is not one this reads")
+        current[field[0]] = field[1]
+        open_key = field[0] if field[1] == [] else None
+    return [{key: sorted(value) if isinstance(value, list) else value for key, value in entry.items()}
+            for entry in entries if entry]
+
+
+def entry_label(entry):
+    """A list entry as one phrase: its source, then every other field it sets."""
+    def shown(value):
+        return f"[{', '.join(value)}]" if isinstance(value, list) else value
+    rest = ", ".join(f"{key}: {shown(value)}" for key, value in sorted(entry.items()) if key != "source")
+    source = shown(entry.get("source", "an entry with no source"))
+    return f"{source} ({rest})" if rest else source
 
 
 def top_level_block(path, key):
@@ -558,11 +650,12 @@ def unmoved_entries(bundle, repo, original, changes):
         entry = bundle.registry.get(change.get("key"), {})
         if change["type"] != "remove" or entry.get("kind") != "relocate":
             continue
-        moved = entry_sources(top_level_block(os.path.join(repo, entry["file"]), entry["target"]))
-        missing = [s for s in entry_sources(original.block(change["key"]).lines) if s not in moved]
+        moved = list_entries(top_level_block(os.path.join(repo, entry["file"]), entry["target"]))
+        missing = [e for e in list_entries(original.block(change["key"]).lines) if e not in moved]
         if missing:
-            return (f"`{change['key']}` still lists {', '.join(missing)}, which `{entry['target']}:` in "
-                    f"{entry['file']} at the repository root does not; move the entries there first")
+            return (f"`{change['key']}` still lists {'; '.join(map(entry_label, missing))}, which "
+                    f"`{entry['target']}:` in {entry['file']} at the repository root does not list with the "
+                    f"same fields; move the entries there unchanged first")
     return None
 
 

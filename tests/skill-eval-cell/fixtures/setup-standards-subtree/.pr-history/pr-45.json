@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 45,
+  "title": "Sync carrier events nightly",
+  "body": "",
+  "merged_at": "2026-10-01T18:30:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000002d",
+  "head": "000000000000000000000000000000000000022d",
+  "user": "maya"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 4500,
+   "in_reply_to_id": null,
+   "user": "ana",
+   "path": "src/workers/sync.js",
+   "original_line": 4,
+   "original_commit_id": "000000000000000000000000000000000000022d",
+   "body": "The cutoff is local midnight, so events from the hours between UTC midnight and local midnight are fetched twice. Use the UTC day.",
+   "created_at": "2026-10-01T15:00:00Z"
+  },
+  {
+   "id": 4501,
+   "in_reply_to_id": 4500,
+   "user": "maya",
+   "path": "src/workers/sync.js",
+   "original_line": 4,
+   "original_commit_id": "000000000000000000000000000000000000022d",
+   "body": "Fixed, the cutoff is built with Date.UTC.",
+   "created_at": "2026-10-01T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

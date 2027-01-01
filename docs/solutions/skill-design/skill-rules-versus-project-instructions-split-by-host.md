@@ -36,7 +36,7 @@ Issue #2071 reported that five skills (ce-commit, ce-debug, ce-worktree, ce-test
 
 After the fix, every cell followed the project instruction, and a ce-commit control with no policy still branched on all three hosts.
 
-ce-worktree's defect was mechanical rather than a precedence question. Its new-work base was `origin/<from-branch>`, which drops unpushed local commits. All three hosts produced that command before the fix and the local ref after it.
+ce-worktree's defect was mechanical rather than a precedence question. Its new-work base was `origin/<from-branch>`, which drops unpushed local commits. All three hosts produced that command before the fix and the local ref after it. Both ce-commit and ce-worktree were later retired (#2284): the calling skills now commit themselves, and ce-work's workspace setup already bases a new branch on `HEAD` when local commits exist. The ce-commit evidence still stands for what it shows about Grok.
 
 ## Guidance
 
@@ -46,15 +46,15 @@ ce-worktree's defect was mechanical rather than a precedence question. Its new-w
 
 **Grok followed the skill in both shapes.** It created a feature branch against an explicit "do not create feature branches", and it chose `agent-browser` over the named MCP.
 
-So the explicit exception does change behavior, just not on every host. Without the Grok cells this fix looked like it only made the contract explicit for ce-commit. It fixes a reproduced defect there. The exceptions are at `skills/ce-commit/SKILL.md:36`, at `skills/ce-debug/SKILL.md:84` for the branch, at `skills/ce-debug/references/post-fix-handoff.md:44` for pushing, and at `skills/ce-test-browser/SKILL.md:20` for the driver.
+So the explicit exception does change behavior, just not on every host. Without the Grok cells this fix looked like it only made the contract explicit for ce-commit. It fixes a reproduced defect there. The exceptions live in `skills/ce-debug/SKILL.md` (the Phase 3 **Branch** rule), in `skills/ce-debug/references/post-fix-handoff.md` ("Contextual overrides come first") for pushing, in `skills/ce-work/references/workspace-setup.md` for the branch, and in `skills/ce-test-browser/SKILL.md` (Browser Driver Policy) and `skills/ce-dogfood/SKILL.md` (Boundaries) for the driver.
 
-Where the exception sits matters for a ban. `skills/ce-test-browser/SKILL.md:20` states the standing-instruction case before the list that holds the ban, and says the list applies only otherwise. A literal reader still obeys a "never" that follows an exception. The ce-dogfood edit therefore says the third-stack ban applies "only when none does".
+Where the exception sits matters for a ban. `skills/ce-test-browser/SKILL.md`'s Browser Driver Policy states the standing-instruction case before the list that holds the ban, and says the list applies only otherwise. A literal reader still obeys a "never" that follows an exception. The ce-dogfood edit therefore says the third-stack ban applies "only when none does".
 
 So when a user reports a skill overriding their instructions:
 
 1. Run the pre-change skill with their instruction in a fixture `AGENTS.md` on every host CLI available. A rule that yields on two hosts can still win on the third.
 2. Write the exception into the skill wherever a skill default or ban could decide against a standing instruction, and place it before any ban it qualifies.
-3. Make every always-loaded copy of the rule agree. The ce-work exception went into `skills/ce-work/references/workspace-setup.md` first. `skills/ce-work/SKILL.md:34` still said "unless the user explicitly directed that in this session", and a fresh reader flagged that a literal reader obeys the body over a reference it may never load.
+3. Make every always-loaded copy of the rule agree. The ce-work exception went into `skills/ce-work/references/workspace-setup.md` first. `skills/ce-work/SKILL.md`'s Phase 1 workspace step still said "unless the user explicitly directed that in this session", and a fresh reader flagged that a literal reader obeys the body over a reference it may never load.
 
 ## Why This Matters
 

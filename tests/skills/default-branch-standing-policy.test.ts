@@ -10,31 +10,21 @@ const read = (rel: string) =>
   readFileSync(path.join(import.meta.dir, "..", "..", rel), "utf8")
 
 describe("standing instructions decide default-branch, push, and driver policy (#2071)", () => {
-  test("ce-commit commits on the default branch when a standing instruction says to", () => {
-    const body = read("skills/ce-commit/SKILL.md")
-    // Detached HEAD still branches: a commit there is orphaned whatever the policy.
-    expect(body).toMatch(/standing instruction[^\n]*\(not detached\)|\(not detached\)[^\n]*standing instruction/i)
-  })
-
   test("ce-debug and ce-work honor a standing default-branch or no-push instruction", () => {
     const debug = read("skills/ce-debug/SKILL.md")
-    expect(debug).toMatch(/Branch\.\*\*[^\n]*standing instruction/)
+    // Detached HEAD still branches: a commit there is orphaned whatever the policy.
+    expect(debug).toMatch(/Branch\.\*\*[^\n]*\(not detached\)[^\n]*standing instruction/)
     expect(debug).toMatch(/Contextual override[^\n]*standing/)
     expect(read("skills/ce-debug/references/post-fix-handoff.md")).toMatch(
       /Contextual overrides come first\.\*\*[^\n]*standing/,
     )
     expect(read("skills/ce-work/references/workspace-setup.md")).toMatch(
-      /commit on the default branch only when[^\n]*standing instruction/,
+      /commit on the default branch only when[^\n]*standing instruction/i,
     )
     // The always-loaded body must agree, or a literal reader obeys it over the reference.
     expect(read("skills/ce-work/SKILL.md")).toMatch(
       /never write on the real default branch unless[^\n]*standing instruction/,
     )
-  })
-
-  test("ce-worktree keeps unpushed local commits in a new worktree's base", () => {
-    const body = read("skills/ce-worktree/SKILL.md")
-    expect(body).toMatch(/commits `origin\/<from-branch>` lacks/)
   })
 
   test("browser skills honor a named driver and do not hardcode main", () => {

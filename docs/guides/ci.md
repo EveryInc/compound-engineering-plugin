@@ -1,8 +1,8 @@
 # CI coverage and efficiency
 
-CI protects the distributable plugin and converter. Release automation does not provide a second validation gate, so platform-specific regressions still belong before merge.
+CI protects the distributable plugin. Release automation does not provide a second validation gate, so platform-specific regressions still belong before merge.
 
-The `test` job always runs release metadata validation, strict plugin schema validation, baseline Linux tests, and typecheck. PR title validation and the docs audit retain their existing coverage. Ordinary `bun run test`, main pushes, and manual dispatches run the full suite.
+The `test` job is the merge gate. It passes only when `validate` (release metadata, strict plugin schema, and typecheck) and every `linux-tests` shard pass. PR title validation and the docs audit retain their existing coverage. Ordinary `bun run test`, main pushes, and manual dispatches run the full suite.
 
 ## Linux test selection
 
@@ -10,19 +10,19 @@ PRs pass `--changed-since=<base SHA>` to the same test runner. `scripts/test-sco
 
 | Group | Inputs selecting it |
 |---|---|
-| Cross-model routes and integration | Any file under `skills/ce-work/`, `ce-code-review/`, `ce-doc-review/`, or `ce-pov/` |
-| Work workspace | Any file under `skills/ce-work/` |
+| Cross-model routes and integration | Any file under `skills/ce-code-review/`, `ce-doc-review/`, or `ce-pov/` |
 | PR babysitting snapshots | Any file under `skills/ce-babysit-pr/` |
-| Setup health | `skills/ce-setup/`, `skills/ce-polish/`, `docs/guides/`, root `README.md`, or `.compound-engineering/config.example.yaml` |
+| Setup health | `skills/ce-setup/`, `skills/ce-polish/`, `docs/guides/`, root `README.md` or `AGENTS.md`, `.compound-engineering/config.example.yaml`, or the config fixtures |
 | Prototype server | Any file under `skills/ce-prototype/` |
 | Polish live sessions | Any file under `skills/ce-polish/` |
-| Autonomous mode (`afg`) | Any file under `skills/afg/` |
+| Autonomous mode (`afg`) | Any file under `skills/afg/`, or `tests/helpers/afg-*.ts` |
+| Test runner | None of its own; the runner is a shared input and selects full coverage |
 
-Changing a grouped test selects its entire group. Shared helpers and fixtures, runner/CI/dependency/configuration changes, unknown paths, and unavailable or empty comparisons run full coverage. Inputs inside an owning directory include prose and resources: the subprocess tests read these files as well as executing scripts. Outside those owners, converter source, ordinary documentation, ungrouped tests, and skill Markdown need only baseline coverage. Unrecognized skill executables run the full suite.
+Changing a grouped test selects its entire group. Shared helpers and fixtures, runner/CI/dependency/configuration changes, unknown paths, and unavailable or empty comparisons run full coverage. Inputs inside an owning directory include prose and resources: the subprocess tests read these files as well as executing scripts. Outside those owners, the paths in `BASELINE_INPUTS`, ungrouped tests, and any file of a skill no group owns need only baseline coverage. That is safe only while no grouped test reads them. `tests/test-scope.test.ts` fails when a grouped test names a skill or eval file its group does not own, but does not check the other paths: a grouped test that starts reading the repository's own `src/`, `docs/`, `.agents/`, or plugin manifests must add that path to its group.
 
 The polish live-session group covers the endpoint, smoke, loop, and recovery suites. Its fake-agent/page helpers and recorded fixtures remain shared inputs that force full coverage. Other polish tests remain in baseline; a new test does not become skippable merely because its name starts with `ce-polish`.
 
-The `afg` group covers the script and reference suites it lists, which read only `skills/afg/`. Their shared helper `tests/helpers/afg-world.ts` remains a shared input that forces full coverage. A new test does not become skippable merely because its name starts with `afg-`.
+The `afg` group covers the script and reference suites it lists, which read only `skills/afg/`. Their helpers belong to the group. A new test does not become skippable merely because its name starts with `afg-`.
 
 For local pre-push validation, use the intended PR base SHA on a clean, committed candidate:
 
@@ -30,15 +30,26 @@ For local pre-push validation, use the intended PR base SHA on a clean, committe
 bun run test --changed-since=<40-character-base-SHA>
 ```
 
-This compares the base to `HEAD`. If tracked or untracked changes are present, or Git cannot establish a clean checkout, the runner falls back to full coverage so uncommitted inputs cannot escape selection. Selected mode accepts only the optional `--timings=<path>` and `--update-timings` Bun flags; other arguments are rejected so a caller cannot accidentally narrow the baseline. An ordinary `bun run test` always runs full coverage.
+This compares the base to `HEAD`. If tracked or untracked changes are present, or Git cannot establish a clean checkout, the runner falls back to full coverage so uncommitted inputs cannot escape selection. Selected mode accepts only the optional `--timings=<path>`, `--update-timings`, and `--shard=<x/y>` Bun flags; other arguments are rejected so a caller cannot accidentally narrow the baseline. An ordinary `bun run test` always runs full coverage.
 
 During implementation, use focused tests and skill guards for feedback. Before publishing, the shared selection (or a full run), typecheck, release validation, and strict plugin validation must pass. Skill behavior changes also need the fresh-agent evals required by the repository instructions. CI remains the merge gate, including platform checks that were not run locally.
 
 Carry successful verification evidence through review and shipping while its inputs, selection base, and relevant environment remain unchanged. Record the command, result, and tested state; rerun checks whose evidence was invalidated by later changes. A commit-message-only amendment preserves evidence for checks that do not inspect commit metadata. Capture the runner's actual exit status before formatting its output: a successful `tail` is not a successful test run. Missing or failing required checks block publication.
 
-The runner prints selection mode, file counts, groups, and fallback reason, and copies them to the Actions summary. Linux starts independently of the specialized-job selector. Actions uploads Bun's per-file timing data as `linux-test-timings`, including on test failure when available; a missing timing artifact does not turn a failing test green.
+The runner prints selection mode, file counts, groups, and fallback reason, and copies them to the Actions summary. Linux starts independently of the specialized-job selector. Each shard uploads Bun's per-file timing data as `linux-test-timings-<shard>`, including on test failure when available; a missing timing artifact does not turn a failing test green.
 
-Typecheck runs before the test suite, after metadata and schema validation. A failing validation prevents the expensive test step and keeps the same required `test` job red. Successful jobs still require every validation and every selected test; reordering does not shorten a successful run by itself.
+`validate` runs beside the shards. A failing validation keeps `test` red but does not stop the shards, because waiting for it would lengthen every green run.
+
+## Test shards
+
+`linux-tests` runs the selected files in three jobs. Bun divides the files by the times in `tests/timings.json`, so every shard must read the same copy: the file is committed, not cached. A file missing from it still runs; stale times only make the shards uneven. When one shard takes much longer than the others, refresh it from a full run on main:
+
+```bash
+gh run download <run-id> --pattern 'linux-test-timings-*' --dir /tmp/timings
+jq -S -s '{version: 1, files: (map(.files) | add)}' /tmp/timings/*/test-timings.json > tests/timings.json
+```
+
+A file never splits across shards or workers, so the slowest file is the floor for the whole run. A timeout-only re-run drops `--shard`, because sharding the short list of failed files again could skip one.
 
 ## Specialized job selection
 
@@ -59,6 +70,10 @@ When the acpx job runs on a pull request, it tests only the supported range's mi
 The selector publishes its decision in the workflow summary. If the selector job fails or produces no output, specialized jobs run. The Linux gate starts independently, so classification adds no dependency to its critical path. Specialized jobs retain their names for existing required-check configuration.
 
 New commits cancel older CI runs for the same PR. Main pushes and manual dispatches have unique concurrency groups and are never coalesced. All jobs run on main, providing an ongoing check of the selection boundary, and manual dispatch is the full-coverage escape hatch.
+
+## Bun version
+
+Every workflow installs the exact version in `.bun-version`. It used to install the latest release, so a new Bun could turn main and unrelated PRs red. `.github/workflows/bun-bump.yml` opens a PR each week when a newer release exists; a release that breaks the suite is fixed there.
 
 ## Measuring further changes
 

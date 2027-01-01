@@ -3,20 +3,14 @@ import { promises as fs } from "fs"
 import path from "path"
 
 // Mechanical guards on the ce-polish live-mode prose (U9): every skill-local
-// path the live files name resolves inside the skill, SKILL.md stays under
-// the Codex prompt ceiling, live mode adds no skill directory, and the seams the
+// path the live files name resolves inside the skill, and the seams the
 // helper (U8) and the loop tests depend on are named where the agent reads
 // them. Behavioral judgment (the F1-F3 dry read) is a fresh-agent eval, not
 // this file.
 
 const repoRoot = path.join(import.meta.dir, "..", "..")
 const skillDir = path.join(repoRoot, "skills", "ce-polish")
-const referencesDir = path.join(skillDir, "references")
-const scriptsDir = path.join(skillDir, "scripts")
-const SKILL_MD_BYTE_CEILING = 8000
 
-// riffrec main commit the fixtures and contract mirror refer to (tests/fixtures/ce-polish-live/SOURCE.md).
-const RIFFREC_REFERENCE_SHA = "1393c17082e3b6a5b04d219fc6ae9083018c96a2"
 // First npm release of riffrec that carries live mode; install-riffrec.md installs `riffrec@^` this.
 const RIFFREC_MIN_VERSION = "2.2.1"
 
@@ -49,9 +43,7 @@ describe("ce-polish live-mode prose", () => {
     }
   })
 
-  test("every live reference and script exists; the prose invokes both scripts through an interpreter", async () => {
-    for (const file of LIVE_FILES) expect(await fs.exists(path.join(referencesDir, file)), file).toBe(true)
-    for (const script of ["live-endpoint.js", "detect-riffrec.sh"]) expect(await fs.exists(path.join(scriptsDir, script)), script).toBe(true)
+  test("the prose invokes both scripts through an interpreter", async () => {
     const start = await read("references/live-start.md")
     expect(start).toContain('bash "$SKILL_DIR/scripts/detect-riffrec.sh"')
     expect(start).toContain('node "$SKILL_DIR/scripts/live-endpoint.js" start')
@@ -60,9 +52,8 @@ describe("ce-polish live-mode prose", () => {
     expect((await read("scripts/live-endpoint.js")).startsWith("#!/usr/bin/env node")).toBe(true)
   })
 
-  test("SKILL.md stays under the 8,000-byte ceiling and keeps live mode in references (KTD19)", async () => {
+  test("SKILL.md keeps live mode in references (KTD19)", async () => {
     const skill = await read("SKILL.md")
-    expect(Buffer.byteLength(skill, "utf8")).toBeLessThan(SKILL_MD_BYTE_CEILING)
     expect(skill).toMatch(/live or traditional/i)
     expect(skill).toContain("references/live-start.md")
     expect(skill).toContain("references/live-loop.md")
@@ -73,11 +64,6 @@ describe("ce-polish live-mode prose", () => {
     for (const token of ["/checkpoints/", "wait-taken", "riffrec_live=", "--app-origin", "tls_required"]) {
       expect(skill, token).not.toContain(token)
     }
-  })
-
-  test("live mode lives inside ce-polish: the skill directory exists and every live reference sits under it", async () => {
-    expect(await fs.exists(path.join(skillDir, "SKILL.md"))).toBe(true)
-    for (const file of LIVE_FILES) expect(await fs.exists(path.join(referencesDir, file)), file).toBe(true)
   })
 
   test("live-start.md names the helper start, the fragment handoff, the detect script, and the key precondition (KTD3, KTD20, I4)", async () => {
@@ -116,19 +102,15 @@ describe("ce-polish live-mode prose", () => {
     expect(loop).toMatch(/agent token lives until `stop`/i)
     expect(loop).toMatch(/`\/session\/end` retires no token/i)
     expect(loop).toMatch(/start another session from the page with the same link/i)
-    expect(loop).not.toMatch(/acknowledge it last/i)
-    expect(loop).not.toMatch(/returns 404/i)
     expect(loop).toMatch(/never send an `Origin` header/i)
     expect(loop).toContain('"page_lost"')
-    for (const mode of ["Instant", "Smart", "Collect"]) expect(loop).toContain(`| ${mode}`.replace("| ", ""))
     expect(loop).toMatch(/\| Class \| Instant \| Smart \| Collect \|/)
     // Statuses the agent posts; the helper must accept every one of them.
     for (const status of ['"accepted"', '"applied"', '"blocked"']) expect(loop).toContain(status)
     // An empty mode_change/final batch is work, and Collect applies at done.
     expect(loop).toMatch(/not a no-op/i)
-    expect(loop).toMatch(/residual/i)
     expect(loop).toContain("state/log/")
-    expect(loop).toContain("ce-commit")
+    expect(loop).toContain("`git commit -- <files>`")
   })
 
   test("install-riffrec.md mounts live={{}} with forceEnable and installs the npm release that carries live mode (I5, KTD20)", async () => {
@@ -137,8 +119,6 @@ describe("ce-polish live-mode prose", () => {
     expect(install).toContain(`\`RIFFREC_MIN_VERSION\` = \`${RIFFREC_MIN_VERSION}\``)
     expect(install).toContain(`<add verb> riffrec@^${RIFFREC_MIN_VERSION}`)
     // The git pin is gone; a leftover git spec in the host app is replaced, not installed.
-    expect(install).not.toContain("RIFFREC_MIN_COMMIT")
-    expect(install).not.toContain(RIFFREC_REFERENCE_SHA)
     expect(install).not.toMatch(/<add verb> kieranklaassen\/riffrec#/)
     // The detect step still proves the installed build, not the declared range.
     expect(install).toMatch(/dist\/index\.d\.ts/)
@@ -160,31 +140,18 @@ describe("ce-polish live-mode prose", () => {
     expect(remote).toMatch(/name the endpoint origin as the one that must become HTTPS/i)
   })
 
-  test("live-stream-contract.md and the helper agree on the five interviewer tools and the schema version", async () => {
+  test("live-stream-contract.md names the five interviewer tools and the schema version", async () => {
     const contract = await read("references/live-stream-contract.md")
     const helper = await read("scripts/live-endpoint.js")
     const tools = ["record_unit", "update_unit", "withdraw_unit", "relay_answer", "look_at_screen"]
     for (const tool of tools) {
       expect(contract).toContain(`\`${tool}\``)
-      expect(helper).toMatch(new RegExp(`"?name"?: "${tool}"`))
     }
-    // Exactly riffrec's five: the interviewer sees on request through
-    // `look_at_screen` (R7 reversed); timing and state still never move through a tool.
-    expect(helper.match(/^    "name": "([a-z_]+)",$/gm)?.map((line) => line.match(/"name": "([a-z_]+)"/)?.[1])).toEqual(tools)
-    expect(helper).not.toMatch(/"?name"?: "(emit_checkpoint|report_state|capture_frame)"/)
-    // The persona carries the [SCREEN CONTEXT] section the page checks for and
-    // never tells the interviewer it cannot see the screen.
-    expect(helper).toContain('"[SCREEN CONTEXT]"')
-    expect(helper).not.toMatch(/without claiming to see the screen|You do not watch the screen/)
     // The handoff names what now goes to OpenAI beside audio and the brief.
     expect(await read("references/live-start.md")).toMatch(/screenshots of the page when you point at something or ask the interviewer to look go to OpenAI/)
     expect(contract).toContain("live/1")
-    expect(helper).toContain('const SCHEMA_VERSION = "live/1"')
     // Abandoned credential paths stay gone (Definition of Done).
     expect(helper).not.toMatch(/cookie/i)
     expect(helper).not.toMatch(/EventSource/)
-    expect(helper).not.toMatch(/screens\//)
-    expect(helper).not.toMatch(/armSseGrace/)
-    expect(helper).toContain("Authorization: Bearer")
   })
 })

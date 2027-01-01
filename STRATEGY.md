@@ -52,7 +52,7 @@ otherwise.
 - **Community feedback** — issues, discussions, and PRs from people who aren't maintainers, plus what
   people say publicly. GitHub and social; the only outside signal we have.
 - **Our own compounding** — learnings written in this repo and, more importantly, reused by later
-  runs. `docs/solutions/` and `ce-compound-refresh` audits.
+  runs. `docs/solutions/` and `ce-compound` refresh audits.
 - **Frontier currency** — whether the skills still work well on the newest models and harnesses, and
   how fast they get there after a release. Release dates against the PRs that land support.
 
@@ -82,5 +82,5 @@ store itself, not the skills that fill it.
 _Why it serves the approach:_ Compounding is the commitment, and the substrate is where it either
 happens or quietly doesn't.
 
-<!-- Host reach — native manifests, the converter CLI, per-host specs — is maintenance the three
+<!-- Host reach — native manifests, per-host specs — is maintenance the three
      tracks depend on, not a fourth track. -->

@@ -1,7 +1,6 @@
 import { readFile } from "fs/promises"
 import path from "path"
 import { describe, expect, test } from "bun:test"
-import { ACPX_PIN, ACPX_MIN_VERSION } from "./helpers/acpx-pin"
 
 const PLUGIN_ROOT = path.join(process.cwd(), "skills")
 
@@ -13,7 +12,6 @@ const MIGRATED_WORKERS = [
   "ce-pov/scripts/cross-model-pov.sh",
   "ce-doc-review/scripts/cross-model-doc-review.sh",
   "ce-code-review/scripts/cross-model-adversarial-review.sh",
-  "ce-work/scripts/cross-model-work.sh",
 ]
 
 const BEGIN_MARKER = "# --- acpx transport (keep byte-identical across migrated peer workers)"
@@ -33,13 +31,5 @@ describe("acpx transport parity", () => {
       MIGRATED_WORKERS.map(async (rel) => transportBlock(await readFile(path.join(PLUGIN_ROOT, rel), "utf8"), rel)),
     )
     for (let i = 1; i < blocks.length; i++) expect(blocks[i]).toBe(blocks[0])
-  })
-
-  test("every migrated worker uses the acpx bounds the contract suite tests", async () => {
-    for (const rel of MIGRATED_WORKERS) {
-      const block = transportBlock(await readFile(path.join(PLUGIN_ROOT, rel), "utf8"), rel)
-      expect(block, rel).toContain(`ACPX_VERSION="${ACPX_PIN}"`)
-      expect(block, rel).toContain(`ACPX_MIN_VERSION="${ACPX_MIN_VERSION}"`)
-    }
   })
 })

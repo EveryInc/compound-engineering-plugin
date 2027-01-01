@@ -459,12 +459,12 @@ class PopenArgvBranch(unittest.TestCase):
     SYSNATIVE_BASH = r"C:\Windows\Sysnative\bash.exe"
 
     def test_posix_passthrough(self):
-        argv = ["/tmp/cross-model-work.sh", "a", "b"]
+        argv = ["/tmp/cross-model-pov.sh", "a", "b"]
         with mock.patch.object(MOD, "IS_WINDOWS", False):
             self.assertEqual(MOD._popen_argv(argv), argv)
 
     def test_windows_wraps_bare_shell_script(self):
-        argv = [r"C:\skills\ce-work\scripts\cross-model-work.sh", "a", "b"]
+        argv = [r"C:\skills\ce-pov\scripts\cross-model-pov.sh", "a", "b"]
         with windows_platform():
             with mock.patch.object(
                 MOD, "_resolve_windows_posix_shell", return_value=self.GIT_BASH
@@ -488,7 +488,7 @@ class PopenArgvBranch(unittest.TestCase):
                 )
 
     def test_windows_missing_shell_raises(self):
-        argv = [r"C:\skills\ce-work\scripts\cross-model-work.sh"]
+        argv = [r"C:\skills\ce-pov\scripts\cross-model-pov.sh"]
         with windows_platform():
             with mock.patch.object(
                 MOD,
@@ -1217,26 +1217,35 @@ class HardDefaultFromCrossModel(unittest.TestCase):
             self.assertEqual(MOD.cfg()["hard"], 2030.0)
 
 
-class PreReuseDescendantPids(unittest.TestCase):
-    """Cutoff on a recycled leader pid applies only to its direct children."""
+class TreeDescendantPids(unittest.TestCase):
+    """The snapshot walk sweeps only processes the worker's tree started."""
+
+    def _sweep(self, children, starts, **kwargs):
+        return MOD._tree_descendant_pids(10, 100, children, starts.get, **kwargs)
+
+    def test_drops_an_older_process_that_names_the_leader_pid(self):
+        # 40 outlived an earlier process that had pid 10; 41 is its child.
+        children = {10: [20, 40], 20: [21], 40: [41]}
+        starts = {20: 110, 21: 120, 40: 50, 41: 130}
+        self.assertEqual(self._sweep(children, starts), [21, 20])
+
+    def test_drops_an_older_process_that_names_a_descendant_pid(self):
+        self.assertEqual(self._sweep({10: [20], 20: [40]}, {20: 110, 40: 105}), [20])
 
     def test_keeps_late_descendants_of_a_pre_reuse_child(self):
-        # root 10 was recycled. 20 is an original-tree child; 21 is spawned by
-        # 20 after reuse; 30/31 belong to the new process at pid 10.
+        # Pid 10 was recycled at 200. 20 is an original-tree child; 21 is spawned
+        # by 20 after reuse; 30/31 belong to the new process at pid 10.
         children = {10: [20, 30], 20: [21], 30: [31]}
-        keep = MOD._pre_reuse_descendant_pids(10, children, lambda pid: pid == 20)
-        self.assertEqual(keep, {20, 21})
+        starts = {20: 110, 21: 210, 30: 220, 31: 230}
+        self.assertEqual(self._sweep(children, starts, reuse_start=200), [21, 20])
 
-    def test_unproven_start_keeps_the_direct_child_and_subtree(self):
-        children = {1: [2], 2: [3]}
-        keep = MOD._pre_reuse_descendant_pids(1, children, lambda _pid: True)
-        self.assertEqual(keep, {2, 3})
+    def test_an_unreadable_start_time_is_never_swept(self):
+        self.assertEqual(self._sweep({10: [20], 20: [21]}, {21: 120}), [])
+        self.assertEqual(MOD._tree_descendant_pids(10, None, {10: [20]}, {20: 110}.get), [])
 
-    def test_skips_self_in_a_pre_reuse_subtree(self):
-        children = {1: [2], 2: [99]}
-        keep = MOD._pre_reuse_descendant_pids(
-            1, children, lambda _pid: True, skip_pid=99)
-        self.assertEqual(keep, {2})
+    def test_skips_self(self):
+        self.assertEqual(
+            self._sweep({10: [20], 20: [99]}, {20: 110, 99: 120}, skip_pid=99), [20])
 
 
 class WindowsKillTreePidReuse(unittest.TestCase):

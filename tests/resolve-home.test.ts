@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import os from "os"
 import path from "path"
-import { expandHome } from "../src/utils/resolve-home"
+import { expandHome, resolveCodexHome } from "../src/utils/resolve-home"
 
 describe("expandHome", () => {
   test("expands a bare tilde to the home directory", () => {
@@ -28,5 +28,29 @@ describe("expandHome", () => {
     expect(expandHome("relative/path")).toBe("relative/path")
     const abs = path.join(os.homedir(), "abs")
     expect(expandHome(abs)).toBe(abs)
+  })
+})
+
+describe("resolveCodexHome", () => {
+  const originalCodexHome = process.env.CODEX_HOME
+
+  afterEach(() => {
+    if (originalCodexHome === undefined) {
+      delete process.env.CODEX_HOME
+    } else {
+      process.env.CODEX_HOME = originalCodexHome
+    }
+  })
+
+  test("uses CODEX_HOME when no explicit --codex-home is provided", () => {
+    process.env.CODEX_HOME = "/tmp/custom-codex-profile"
+
+    expect(resolveCodexHome(undefined)).toBe("/tmp/custom-codex-profile")
+  })
+
+  test("lets explicit --codex-home override CODEX_HOME", () => {
+    process.env.CODEX_HOME = "/tmp/custom-codex-profile"
+
+    expect(resolveCodexHome("/tmp/explicit-codex")).toBe("/tmp/explicit-codex")
   })
 })

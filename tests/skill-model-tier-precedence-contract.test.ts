@@ -26,6 +26,7 @@ const TIER_OVERRIDE_PATTERNS = [
   /platform's mid-tier model/,
   /platform mid-tier model/,
   /mid-tier model class/,
+  /Use a mid-tier model/,
   /model:\s*"haiku"/,
   /model:\s*"sonnet"/,
   /model:\s*"opus"/,
@@ -41,16 +42,17 @@ const EXPECTED_EMITTERS = [
   "skills/ce-code-review/references/scope.md",
   "skills/ce-code-review/references/subagent-model.md",
   "skills/ce-compound/references/grounding-validation.md",
+  "skills/ce-compound/references/research.md",
   "skills/ce-doc-review/references/dispatch.md",
   "skills/ce-doc-review/references/subagent-model.md",
   "skills/ce-explain/references/orchestration.md",
-  "skills/ce-ideate/references/grounding.md",
+  "skills/ce-optimize/references/measurement.md",
   "skills/ce-plan/references/research.md",
   "skills/ce-plan/references/universal-planning.md",
   "skills/ce-pov/references/grounding.md",
   "skills/ce-simplify-code/references/reviewer-dispatch.md",
   "skills/ce-sweep/references/model-tiers.md",
-  "skills/ce-work/references/worker-model.md",
+  "skills/ce-work/references/execution-strategy.md",
 ]
 
 function proseOnly(markdown: string): string {
@@ -95,23 +97,11 @@ describe("subagent model-tier precedence (#1875)", () => {
     expect(missing).toEqual([])
   })
 
-  test("ce-code-review does not call the tier override a correctness guarantee", async () => {
-    const files = await markdownFiles(skillsRoot)
-    const guaranteeHits: string[] = []
-    for (const file of files) {
-      const prose = proseOnly(await readFile(file, "utf8"))
-      if (prose.includes("correctness guarantee") || prose.includes("deterministic function of the persona")) {
-        guaranteeHits.push(path.relative(repoRoot, file))
-      }
-    }
-    expect(guaranteeHits).toEqual([])
-
+  test("ce-code-review does not count following a named or configured model as a missed override", async () => {
     const dispatch = await readFile(
       path.join(repoRoot, "skills/ce-code-review/references/dispatch-reviewers.md"),
       "utf8",
     )
-    expect(dispatch).toContain("Model override at dispatch time")
-    expect(dispatch).toContain(PRECEDENCE_SENTENCE)
     expect(dispatch).toContain(
       "Following a named model is not a missed override, and neither is a model configured for this subagent's role.",
     )

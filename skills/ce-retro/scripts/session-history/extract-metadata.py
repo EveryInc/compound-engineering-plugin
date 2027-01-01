@@ -19,6 +19,9 @@ Filters (batch mode):
   --no-ancestor      Drop a session whose cwd is only an ancestor of the
                      absolute roots unless its content names one of the roots
                      or a path inside one.
+  --defer-claude-worktrees
+                     Return unmatched Claude worktree and child metadata separately
+                     for ce-retro to reconcile across batches.
   --keyword K1,K2    Keep only sessions whose conversation text names a keyword.
 
 Child sessions (a Claude subagent transcript, a Codex thread_spawn rollout)
@@ -35,11 +38,14 @@ MAX_LINES = 200  # Resumed Claude sessions front-load dozens of non-message reco
 def try_claude(lines):
     result = None
     cwd = ""
+    state = None
     for line in lines:
         try:
             obj = json.loads(line.strip())
         except (json.JSONDecodeError, KeyError):
             continue
+        if obj.get("type") == "worktree-state":
+            state = obj
         if not cwd and obj.get("cwd"):
             cwd = obj["cwd"]
         if result is None and obj.get("type") == "user" and "gitBranch" in obj:
@@ -55,7 +61,25 @@ def try_claude(lines):
             break
     if result is not None and cwd:
         result["cwd"] = cwd
+        if defer_claude_worktrees and state:
+            result["worktree_origin"] = worktree_origin(state, result["session"], cwd)
     return result
+
+
+def worktree_origin(state, session, cwd):
+    # Git forgets removed worktrees. Only trust a launch record for this
+    # session and its actual cwd, never the encoded project folder name.
+    tree = state.get("worktreeSession")
+    if not isinstance(tree, dict) or not isinstance(session, str) or not session:
+        return None
+    if state.get("sessionId") != session or tree.get("sessionId") != session:
+        return None
+    path, origin = tree.get("worktreePath"), tree.get("originalCwd")
+    if not isinstance(path, str) or not isinstance(origin, str):
+        return None
+    if os.path.isabs(path) and os.path.normcase(path) == os.path.normcase(cwd):
+        return origin
+    return None
 
 
 def try_codex(lines):
@@ -524,6 +548,7 @@ def content_names_root(filepath, patterns):
 files = []
 cwd_filters = []
 no_ancestor = False
+defer_claude_worktrees = False
 keywords = None
 args = sys.argv[1:]
 i = 0
@@ -533,6 +558,9 @@ while i < len(args):
         i += 2
     elif args[i] == "--no-ancestor":
         no_ancestor = True
+        i += 1
+    elif args[i] == "--defer-claude-worktrees":
+        defer_claude_worktrees = True
         i += 1
     elif args[i] == "--keyword" and i + 1 < len(args):
         keywords = [k for k in args[i + 1].split(",") if k]
@@ -544,6 +572,7 @@ while i < len(args):
         i += 1
 
 cwd_patterns = root_patterns(cwd_filters)
+defer_claude_worktrees = bool(defer_claude_worktrees and files and cwd_filters and not keywords)
 
 if files:
     # Batch mode: process all files
@@ -567,7 +596,13 @@ if files:
                 session_cwd = result.get("cwd")
                 if session_cwd:
                     kinds = {cwd_match_kind(session_cwd, f) for f in cwd_filters}
+                    child = result.get("parent_session") and "worktree_origin" not in result
+                    origin = result.pop("worktree_origin", None)
                     if kinds == {None}:
+                        if defer_claude_worktrees and result["platform"] == "claude" and (origin or child):
+                            _attach_timestamps(result, filepath)
+                            print(json.dumps({"_worktree_candidate": result, "origin": origin}))
+                            continue
                         filtered += 1
                         continue
                     if (

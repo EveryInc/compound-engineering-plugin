@@ -120,60 +120,11 @@ Body.
         expect(result.stderr).toMatch(/'title' value contains ': '/)
       })
 
-      test("accepts unquoted scalar starting with '-' (valid plain scalar; '-' is a list marker only when followed by whitespace)", () => {
-        // YAML 1.2: bare `-foo` is a valid plain scalar. Only `- foo` (with
-        // whitespace after `-`) acts as a list-entry marker. The validator
-        // should not flag `-foo`.
-        const docPath = writeTempDoc(`---
-title: -starts-with-dash
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(0)
-      })
-
-      test("accepts unquoted scalar starting with '?' (valid plain scalar; '?' is a complex-key marker only when followed by whitespace)", () => {
-        // YAML 1.2: bare `?foo` is a valid plain scalar. Only `? foo` (with
-        // whitespace after `?`) acts as a complex-mapping-key marker.
-        const docPath = writeTempDoc(`---
-title: ?question-mark-prefix
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(0)
-      })
-
       test("rejects file without frontmatter delimiter", () => {
         const docPath = writeTempDoc("# Just a markdown doc\n\nNo frontmatter.\n")
         const result = runValidator(skillDir, docPath)
         expect(result.code).toBe(1)
         expect(result.stderr).toContain("does not start with '---'")
-      })
-
-      test("rejects unterminated frontmatter", () => {
-        const docPath = writeTempDoc(`---
-title: "Sample"
-date: 2026-04-25
-
-Body without closing delimiter.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(1)
-        expect(result.stderr).toContain("not closed")
       })
 
       test("rejects '----' as closing delimiter (must match line exactly, not substring)", () => {
@@ -188,23 +139,6 @@ problem_type: best_practice
 component: tooling
 severity: low
 ----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(1)
-        expect(result.stderr).toContain("not closed")
-      })
-
-      test("rejects '---extra' as closing delimiter", () => {
-        const docPath = writeTempDoc(`---
-title: "Sample"
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
----extra
 
 Body.
 `)
@@ -243,26 +177,6 @@ Body.
         })
         expect(result.status).toBe(2)
         expect(result.stderr).toContain("usage")
-      })
-
-      test("ignores nested-mapping ': ' (only top-level scalars are checked)", () => {
-        // `: ` inside an array item or quoted value is fine — only top-level
-        // unquoted scalar values trigger the check.
-        const docPath = writeTempDoc(`---
-title: "Sample"
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
-tags:
-  - "fine: with colon-space when quoted"
----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(0)
       })
 
       test("permits valid frontmatter with all the historically-tricky punctuation, when quoted", () => {

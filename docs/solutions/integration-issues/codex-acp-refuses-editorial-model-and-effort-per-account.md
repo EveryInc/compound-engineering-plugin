@@ -45,7 +45,7 @@ The `codex` route of the ce-doc-review and ce-code-review cross-model peer alway
 
 ## Solution
 
-Each editorial value gets one retry before egress, on the same deadline. A value the user configured stays exact and fails with a clear reason. This is the same shape as the Antigravity Argon -> Flash fallback.
+Each editorial value gets one retry before egress, on the same deadline. A value the user configured stays exact and fails with a clear reason. This is the same shape as the Antigravity model fallback.
 
 - **Model.** When acpx reports `did not advertise` for the default `M_CODEX`, the worker retries once with `M_CODEX_FALLBACK` (`gpt-6.1-sol`), unless `cross_model_model` targets codex (`skills/ce-doc-review/scripts/cross-model-doc-review.sh:1252`).
 - **Effort.** When the adapter refused `reasoning_effort` and no `cross_model_effort` is set, the worker retries once without that option, so the account's default effort applies (`skills/ce-doc-review/scripts/cross-model-doc-review.sh:513`). The receipt then records `effort_requested: "unverified"` (`:118`). ce-pov does the same for its fixed `high` (`skills/ce-pov/scripts/cross-model-pov.sh:1069`).
@@ -66,7 +66,7 @@ A retry that drops only an editorial value keeps the review running at the accou
 - Before changing an `M_*` default, run it live on an account tier other than your own, or rely on the fallback. A green run on the author's account says nothing about other tiers.
 - To reproduce an account-dependent refusal on an account that has the default, ask for a value it does not list: an unadvertised model id, or an advertised model with an effort it lacks.
 - Stub tests must include a refusal path. The `refuse-effort` stub mode exists for this.
-- Still open: ce-work's codex route sends the effort the user authorized (`skills/ce-work/scripts/cross-model-work.sh:425`), and the claude `effort`, grok `reasoning_effort`, and antigravity `thinking_level` options are sent unconditionally on the review routes. No account is known to refuse them today; when one does, the same retry applies to editorial values only.
+- Still open: the claude `effort`, grok `reasoning_effort`, and antigravity `thinking_level` options are sent unconditionally on the review routes. No account is known to refuse them today; when one does, the same retry applies to editorial values only.
 
 ## Related Issues
 

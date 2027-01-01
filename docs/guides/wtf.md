@@ -16,7 +16,7 @@ It is not `ce-explain` (which investigates the code and its history to show how 
 |----------|--------|
 | What does it do? | Explains the last message, or a supplied file, link, or passage, in plain language |
 | When to use it | You read something and did not follow it |
-| What it produces | A short explanation in chat: the point, what it means for you, and anything you need to decide or do |
+| What it produces | A short explanation in chat: the point, what it means for you, and anything you need to decide or do. A small table or plain-text diagram when the structure is what is hard to follow |
 | What's next | Nothing. It explains and stops |
 
 ---
@@ -48,6 +48,8 @@ Manual invoke only. In Codex use `$wtf`; in oh-my-pi use `/skill:wtf`.
 **No new claims.** It explains what the source says. When the source is vague or contradicts itself, it says so. When re-reading its own last message shows that message was wrong, it says that and corrects it.
 
 **Terms are explained, not banned.** A technical term that matters stays, with its meaning given once. Exact file names, commands, and values you will need stay as written.
+
+**Shows structure when structure is the problem.** When the source is hard to follow because of its shape (steps that branch or loop, parts that hand work to each other, several options compared on the same details), the answer adds a small table or a plain-text diagram in a code block, so it reads the same in a terminal as in a rendered chat. The point stays in prose, and the diagram draws only connections and order the source states. A plain status update rarely needs one; at most it gets a small table of the choices.
 
 **One question at most.** When it cannot tell what you want explained, it asks once instead of guessing.
 

@@ -36,6 +36,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -428,6 +429,61 @@ HOST_APPS = (
 )
 # Keeps each extract-metadata.py call well under the OS argument-length limit.
 METADATA_CHUNK = 400
+METADATA_ARG_BUDGET = 29_000
+IS_WINDOWS = os.name == "nt"
+
+
+def metadata_batches(files, command):
+    """Yield extract-metadata.py path batches bounded by count and command-line length.
+
+    Windows caps a command line at about 32,767 characters, so 400 long profile paths
+    can exceed it even though the count limit is respected. Leave room for the
+    interpreter, fixed options, quoting, and the NUL terminator.
+    """
+    base = len(sys.executable) + 1 + sum(len(arg) + 1 for arg in command) + 256
+    batch, used = [], base
+    for path in files:
+        cost = len(path) + 3  # separator plus quoting
+        if batch and (len(batch) >= METADATA_CHUNK or used + cost > METADATA_ARG_BUDGET):
+            yield batch
+            batch, used = [], base
+        batch.append(path)
+        used += cost
+    if batch:
+        yield batch
+
+
+def windows_bash():
+    # Windows searches System32 before PATH, so a bare "bash" runs the WSL launcher, which
+    # cannot see the host's session stores. Take an explicit setting, then a standard Git for
+    # Windows install, then any other bash on PATH, and never System32's.
+    env = os.environ
+    system_root = env.get("SystemRoot") or r"C:\Windows"
+    wsl_dirs = {os.path.normcase(os.path.join(system_root, d)) for d in ("System32", "Sysnative")}
+    candidates = [env.get(key, "").strip() for key in ("CE_PEER_BASH", "CLAUDE_CODE_GIT_BASH_PATH")]
+    local = env.get("LOCALAPPDATA")
+    git_roots = (env.get("ProgramW6432"), env.get("ProgramFiles") or r"C:\Program Files",
+                 env.get("ProgramFiles(x86)") or r"C:\Program Files (x86)", local and os.path.join(local, "Programs"))
+    for root in filter(None, git_roots):
+        candidates += [os.path.join(root, "Git", "bin", "bash.exe"), os.path.join(root, "Git", "usr", "bin", "bash.exe")]
+    for directory in filter(None, env.get("PATH", "").split(os.pathsep)):
+        candidates += [os.path.join(directory, "bash.exe"), os.path.join(directory, "bash")]
+    for path in filter(None, candidates):
+        path = os.path.abspath(path)
+        if os.path.isfile(path) and os.path.normcase(os.path.dirname(path)) not in wsl_dirs:
+            return path
+    raise Failure(EXIT_INVALID, "invalid-input",
+                  "session discovery needs Git Bash on Windows and System32's bash (WSL) is not used; "
+                  "install Git for Windows or set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe")
+
+
+def discovery_path(path):
+    if not IS_WINDOWS:
+        return path
+    # Git Bash translates arguments to native programs, but not paths printed to stdout.
+    if re.match(r"^/[A-Za-z]/", path):
+        path = path[1].upper() + ":" + path[2:]
+    return os.path.normpath(path)
 
 
 def run_dir(path):
@@ -488,6 +544,25 @@ def keep_largest_codex_copies(rows):
     return [row for row in rows if not rollout(row) or best[rollout(row)] is row]
 
 
+def recovered_worktrees(candidates, worktrees):
+    """Match launch records to Git checkouts before joining child transcripts across batches."""
+    roots = {os.path.normcase(p) for p in worktrees}
+    parents = set()
+    for candidate in candidates:
+        row, origin = candidate["_worktree_candidate"], candidate["origin"]
+        if not row.get("parent_session") and origin and os.path.normcase(origin) in roots:
+            parents.add((os.path.splitext(row["file"])[0], row["session"], row["cwd"]))
+            yield row
+    for candidate in candidates:
+        row = candidate["_worktree_candidate"]
+        if row.get("parent_session") and row["session"] == row["parent_session"]:
+            if candidate["origin"] and os.path.normcase(candidate["origin"]) not in roots:
+                continue
+            folder = os.path.dirname(os.path.dirname(row["file"]))
+            if (folder, row["session"], row["cwd"]) in parents:
+                yield row
+
+
 def cmd_sessions(args):
     if args.days < 1:
         raise Failure(EXIT_INVALID, "invalid-input", "--days must be at least 1")
@@ -518,13 +593,16 @@ def cmd_sessions(args):
     cutoff = time.time() - args.days * 86400
     active = {("antigravity", s) for s in antigravity
               if any(modified_since(os.path.join(s, "conversation_summaries.db" + end), cutoff) for end in ("", "-wal"))}
-    discover = ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
+    discover = [windows_bash() if IS_WINDOWS else "bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
     files, seen, warnings = [], set(), []
     for harness, store in [(None, None), *stores]:
         # An inherited session-dir override would win over the home passed here; empty counts as unset.
         env = dict(os.environ, **({HOME_VARS[harness]: store, "PI_CODING_AGENT_SESSION_DIR": ""} if harness else {}))
-        found = subprocess.run(discover + (["--platform", harness] if harness else []), capture_output=True, text=True, env=env)
-        got = [f for f in found.stdout.splitlines() if f]
+        found = subprocess.run(
+            discover + (["--platform", harness] if harness else []),
+            capture_output=True, encoding="utf-8", errors="surrogateescape", env=env,
+        )
+        got = [discovery_path(f) for f in found.stdout.splitlines() if f]
         if found.returncode != 0:
             if not harness and not got:
                 raise Failure(EXIT_INVALID, "invalid-input", f"session discovery failed: {found.stderr.strip()}")
@@ -547,20 +625,31 @@ def cmd_sessions(args):
 
     rows, totals = [], {"files_processed": 0, "parse_errors": 0, "files_without_metadata": 0, "filtered_by_cwd": 0}
     filters = flags("--cwd-filter")
-    for i in range(0, len(files), METADATA_CHUNK):
+    candidates = []
+    metadata_command = ["-I", os.path.join(HISTORY, "extract-metadata.py"), "--no-ancestor", *filters]
+    if r["worktrees"]:
+        metadata_command.append("--defer-claude-worktrees")
+    offset = 0
+    for batch in metadata_batches(files, metadata_command):
         meta = subprocess.run(
-            [sys.executable, "-I", os.path.join(HISTORY, "extract-metadata.py"), "--no-ancestor", *filters, *files[i:i + METADATA_CHUNK]],
+            [sys.executable, *metadata_command, *batch],
             capture_output=True, text=True,
         )
         if meta.returncode != 0:
-            warnings.append(f"metadata failed on files {i + 1}-{i + len(files[i:i + METADATA_CHUNK])}: {meta.stderr.strip()[-300:]}")
+            warnings.append(f"metadata failed on files {offset + 1}-{offset + len(batch)}: {meta.stderr.strip()[-300:]}")
+        offset += len(batch)
         for obj in parse_lines(meta.stdout.splitlines())[0]:
             if obj.get("_meta"):
                 for k in totals:
                     totals[k] += obj.get(k, 0)
+            elif "_worktree_candidate" in obj:
+                candidates.append(obj)
             else:
                 rows.append(obj)
 
+    recovered = list(recovered_worktrees(candidates, r["worktrees"]))
+    totals["filtered_by_cwd"] += len(candidates) - len(recovered)
+    rows.extend(recovered)
     rows = keep_largest_codex_copies(rows)
 
     antigravity = sorted(antigravity)

@@ -289,14 +289,18 @@ def _iso(dt):
     return dt.isoformat()
 
 
-def _run(cmd):
+def _gh_env():
     # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output, and a host that exports them
     # (observed under orca) makes every JSON read unparsable. Pin plain output regardless of caller env.
     env = os.environ.copy()
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
+    return env
+
+
+def _run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=_gh_env())
 
 
 def _run_git(cmd):
@@ -2938,6 +2942,126 @@ def _downstack_sig(args):
     return frozenset(sig)
 
 
+# Accelerator: the watcher also listens to GitHub's pull request event stream (`gh event listen`, a
+# github.com preview) and polls as soon as an event arrives. Whether gh, the account, and the PR
+# support it is learned by trying: a listener that cannot start leaves ordinary polling. Setting this
+# variable to 0 turns it off; a fixture run (--fetch-file) is not a live PR and needs it set to 1. An
+# event only moves the next poll earlier; the snapshot still decides every wake, and the interval and
+# every clock are unchanged, because conversation-tab comments and REST commit statuses never produce
+# events. The subscription is left in place on exit: gh reuses it for the same PR and event types,
+# another listener may share it, and GitHub expires it after 24 hours.
+EVENT_STREAM_ENV = "CE_BABYSIT_EVENT_STREAM"
+PR_EVENT_TYPES = (
+    "com.github.pull_request.review.submitted.v1",
+    "com.github.pull_request.state.changed.v1",
+    "com.github.pull_request.head.changed.v1",
+    "com.github.pull_request.merge_conflict.v1",
+    "com.github.pull_request.check_suite.status.changed.v1",
+)
+EVENT_DEBOUNCE_SECONDS = 5.0
+# Several check suites often finish seconds apart; without a floor each would cost a full snapshot.
+EVENT_MIN_GAP_SECONDS = 30.0
+# Bounds how long a listener orphaned by a hard-killed watcher can live. A listener that reaches it
+# (exit 8) restarts at once; one that failed for another reason retries after the backoff.
+EVENT_LISTEN_TIMEOUT = "30m"
+EVENT_LISTEN_TIMEOUT_EXIT = 8
+EVENT_RESTART_BACKOFF_SECONDS = 300.0
+
+
+class _PrEventListener:
+    def __init__(self, url):
+        self.url = url
+        self.poke = threading.Event()
+        self.proc = None
+        self.started_at = None
+        self.attached = False
+        self.last_early_poll = float("-inf")
+
+    @classmethod
+    def for_watch(cls, args, snapshot):
+        setting = os.environ.get(EVENT_STREAM_ENV)
+        url = snapshot.get("url")
+        if setting == "0" or (getattr(args, "fetch_file", None) and setting != "1") or not url:
+            return None
+        if (urlsplit(url).hostname or "").lower() != "github.com":
+            return None  # event streams exist only on github.com
+        return cls(url)
+
+    def ensure(self):
+        code = self.proc.poll() if self.proc is not None else None
+        if self.proc is not None and code is None:
+            return
+        if (self.started_at is not None and code != EVENT_LISTEN_TIMEOUT_EXIT
+                and time.monotonic() - self.started_at < EVENT_RESTART_BACKOFF_SECONDS):
+            return
+        self.started_at = time.monotonic()
+        self.attached = False
+        try:
+            self.proc = subprocess.Popen(
+                ["gh", "event", "listen", "--resource", self.url, "--event", ",".join(PR_EVENT_TYPES),
+                 "--follow", "--timeout", EVENT_LISTEN_TIMEOUT],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", env=_gh_env())
+        except OSError:
+            self.proc = None
+            return
+        # Each event, and each (re)attach of the stream, asks for a poll. Events are not replayed, so
+        # the state must be read again after every attach, including reconnects.
+        threading.Thread(target=self._pump, args=(self.proc.stdout, None), daemon=True).start()
+        threading.Thread(target=self._pump, args=(self.proc.stderr, "Listening for events"),
+                         daemon=True).start()
+
+    def _pump(self, stream, prefix):
+        try:
+            for line in stream:
+                if line.strip() and (prefix is None or line.startswith(prefix)):
+                    if prefix is not None:
+                        self.attached = True
+                    self.poke.set()
+        except (OSError, ValueError):
+            pass
+
+    def status(self):
+        if self.started_at is None:
+            return "not-started"
+        if self.attached and self.proc is not None and self.proc.poll() is None:
+            return "live"
+        return "polling"
+
+    def close(self):
+        proc, self.proc = self.proc, None
+        if proc is None or proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def _stop_requested_during_wait(stop_requested, listener, seconds):
+    if listener is None:
+        return stop_requested.wait(seconds)
+    listener.ensure()
+    deadline = time.monotonic() + seconds
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return stop_requested.is_set()
+        if stop_requested.wait(min(remaining, 0.5)):
+            return True
+        if listener.poke.is_set():
+            now = time.monotonic()
+            poll_at = min(deadline, max(now + EVENT_DEBOUNCE_SECONDS,
+                                        listener.last_early_poll + EVENT_MIN_GAP_SECONDS))
+            if stop_requested.wait(max(0.0, poll_at - now)):
+                return True
+            listener.poke.clear()
+            listener.last_early_poll = time.monotonic()
+            return False
+
+
 def cmd_watch(args):
     """Deterministic background change-detector (no agent tokens between changes): poll on an
     interval, print one wake sentinel line and exit when there is something for the agent to do
@@ -2949,6 +3073,7 @@ def cmd_watch(args):
     interrupt_immediately = True
     superseded = False
     generation = uuid.uuid4().hex
+    listener = None
 
     # An already-requested stop is authoritative before this invocation becomes a candidate. Use
     # current ownership for the wake when one exists, but do not fetch, reserve, mutate watch state,
@@ -2993,6 +3118,12 @@ def cmd_watch(args):
         armed = _blocker_sig(actionable)  # blockers already surfaced when this generation armed
         downstack_targets = _downstack_targets(args)
         downstack_armed = _downstack_sig(args) if downstack_targets else frozenset()
+        listener = _PrEventListener.for_watch(args, actionable)
+
+        def wake(reason, **fields):
+            status = listener.status() if listener is not None else "off"
+            _emit_wake_if_current(args, generation, reason, event_stream=status, **fields)
+
         while True:
             if stop_requested.is_set():
                 return
@@ -3000,7 +3131,7 @@ def cmd_watch(args):
                 superseded = True
                 return
             if args.stop_file and os.path.exists(args.stop_file):
-                _emit_wake_if_current(args, generation, "stop-signal")
+                wake("stop-signal")
                 return
             now = _now()
             # Active elapsed = raw wall-clock minus accumulated suspended time (dead_time was
@@ -3020,14 +3151,14 @@ def cmd_watch(args):
                 actionable, args.settle_seconds,
                 getattr(args, "feedback_coalesce_seconds", FEEDBACK_COALESCE_SECONDS))
             if reason in ("terminal", "merge-ready"):
-                _emit_wake_if_current(args, generation, reason, url=actionable.get("url"),
-                                      pr_state=actionable.get("pr_state"), counts=actionable.get("counts"))
+                wake(reason, url=actionable.get("url"), pr_state=actionable.get("pr_state"),
+                     counts=actionable.get("counts"))
                 return
             active_cap_hit = bool(budget) and invocation_elapsed >= budget
             backstop_hit = bool(backstop) and wall_elapsed >= backstop
             if active_cap_hit or backstop_hit:
-                _emit_wake_if_current(
-                    args, generation, "max-runtime", url=actionable.get("url"),
+                wake(
+                    "max-runtime", url=actionable.get("url"),
                     invocation_id=actionable.get("invocation_id"),
                     invocation_started_at=actionable.get("invocation_started_at"),
                     invocation_elapsed_seconds=actionable.get("invocation_elapsed_seconds"),
@@ -3043,8 +3174,8 @@ def cmd_watch(args):
             drain_quiet = actionable.get("blocked_external_review_quiet_seconds", 0)
             if (drain_seconds is not None and actionable.get("blocked_external")
                     and drain_quiet >= drain_seconds):
-                _emit_wake_if_current(
-                    args, generation, "blocked-external-drained", url=actionable.get("url"),
+                wake(
+                    "blocked-external-drained", url=actionable.get("url"),
                     pr_state=actionable.get("pr_state"), counts=actionable.get("counts"),
                     blocked_external_review_quiet_seconds=drain_quiet,
                     blocked_external_drain_seconds=drain_seconds,
@@ -3058,20 +3189,20 @@ def cmd_watch(args):
                     and not approval_review_moved and _blocker_sig(actionable) <= armed):
                 reason = None   # already-surfaced residual — keep watching, do not re-wake or terminate
             if reason:
-                _emit_wake_if_current(args, generation, reason, url=actionable.get("url"),
-                                      pr_state=actionable.get("pr_state"), counts=actionable.get("counts"))
+                wake(reason, url=actionable.get("url"), pr_state=actionable.get("pr_state"),
+                     counts=actionable.get("counts"))
                 return
             if downstack_targets:
                 grown = _downstack_sig(args) - downstack_armed
                 if grown:
-                    _emit_wake_if_current(
-                        args, generation, "downstack-actionable", url=actionable.get("url"),
+                    wake(
+                        "downstack-actionable", url=actionable.get("url"),
                         pr_state=actionable.get("pr_state"), counts=actionable.get("counts"),
                         downstack_prs=sorted({item[0] for item in grown}))
                     return
             remaining = max(0, budget - invocation_elapsed) if budget else args.interval
             wait_seconds = min(args.interval, remaining)
-            if stop_requested.wait(wait_seconds):
+            if _stop_requested_during_wait(stop_requested, listener, wait_seconds):
                 return
             if not _watch_is_current(args, generation):
                 superseded = True
@@ -3091,6 +3222,8 @@ def cmd_watch(args):
         return
     finally:
         interrupt_immediately = False
+        if listener is not None:
+            listener.close()
         _clear_watch_candidate(args, generation)
         # A newer owner can still signal our recorded PID after observing us stale but before this
         # process has exited. Keep that late takeover signal harmless; ordinary wake/timeout/stop

@@ -32,6 +32,17 @@ describe("hostTurnArgv", () => {
   test("hosts without a scriptable resume are rejected", () => {
     expect(() => hostTurnArgv("grok", { ...base, first: true })).toThrow(/claude, codex only/)
   })
+
+  test("a pinned model is named on the first turn and on every resumed turn", () => {
+    for (const host of ["claude", "codex"] as const) {
+      for (const first of [true, false]) {
+        const argv = hostTurnArgv(host, { ...base, first, model: "some-model" })
+        expect(argv[argv.indexOf("--model") + 1], `${host} first=${first}`).toBe("some-model")
+        expect(hostTurnArgv(host, { ...base, first })).not.toContain("--model")
+      }
+    }
+    expect(hostTurnArgv("codex", { ...base, first: false, model: "m" }).at(-1)).toBe("hi")
+  })
 })
 
 describe("conversation control", () => {

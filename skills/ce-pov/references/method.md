@@ -22,6 +22,8 @@ A call to another function establishes that the call occurs, not how that functi
 
 A recommended change is also a claim about the project. Before recommending one, find what already does that job (a skill, script, setting, or recorded decision) and name it, or say that nothing does. This applies to every recommendation, including ones added after the main verdict.
 
+When a test that takes a few minutes and changes nothing outside private scratch would settle what the POV turns on, run it and judge on the result. When it cannot run here, name it, specifically enough to run.
+
 ### External-adoption questions: the two-floor Invalid-Verdict gate
 
 The verdict must clear **two absolute floors**. They are independent: strong external evidence never compensates for thin project evidence, and vice versa. This is a pass/fail checklist, **not** a comparison of how much evidence each side has.
@@ -47,7 +49,7 @@ Every verdict preserves the grade vocabulary so decisions remain comparable and 
 - **Reject** — judged not worth it for us.
 - **Not-our-problem** — for an exposure question (CVE / deprecation) that does not reach us — avoids forcing an adopt/reject.
 
-When a test that takes a few minutes and changes no project files would settle a **Trial**, or a **Hold** that is not a gate failure, name that test as the next step, specifically enough to run. For a Trial, that test is the scoped spike.
+When the grade is a **Trial**, or a **Hold** that is not a gate failure, and an unrun test would settle it, that test is the next step. For a Trial, it is the scoped spike.
 
 Preserve the grade and its meaning, incumbent or integration point, verified project and external evidence, material conditions, and what would change a consequential verdict. Keep unverified conversation claims distinguishable from evidence. These are content requirements, not mandatory headings or a fixed layout. A recommended next action is useful only when the result calls for one; it is not permission to execute it.
 

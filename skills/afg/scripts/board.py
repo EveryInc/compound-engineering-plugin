@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Everything in flight, in every repository afg has run in on this machine.
 
-Derived each time from GitHub and each repository's ledger, so nothing has to be
-remembered to be found. With each repository comes its trail of the last week: what its
-runs chose, what no audit covered, what an audit led a run to correct, and what a reader
-flagged. Reads only; writes the registry and the board:
+Derived from GitHub and each repository's ledger when refreshed, carrying prior
+snapshots with their observation time for repositories not refreshed in this run.
+With each repository comes its trail of the last week: what its runs chose, what no
+audit covered, what an audit led a run to correct, and what a reader flagged. Reads
+only; writes the registry and the board:
   ~/.compound-engineering/afg/repos.json   where afg has run
   ~/.compound-engineering/afg/board.json   the board
   ~/.compound-engineering/afg/board.md     the same, for a person
 
-  board.py              register this repository, rebuild, print what needs a next step here
-  board.py --all        rebuild and print every repository
+  board.py              register and refresh this repository, carry other snapshots, print this repository
+  board.py --all        refresh and print every registered repository
   board.py --forget P   stop following a repository
 Python 3.9, no dependencies.
 """
@@ -64,6 +65,23 @@ def origin(path):
     url = (run(["git", "config", "--get", "remote.origin.url"], path) or "").strip()
     name = url.split("github.com", 1)[-1].lstrip(":/") if "github.com" in url else ""
     return name[:-4] if name.endswith(".git") else name.rstrip("/") or None
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def timestamp(value):
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if not s or "\n" in s or "\r" in s:
+        return None
+    try:
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return s if t.tzinfo is not None else None
 
 
 def hours(iso):
@@ -152,16 +170,36 @@ def waiting(path, rows):
         os.chdir(here)
 
 
+def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):
+    """Hide a deferred step only if its job replaced that head after it was parked."""
+    if not sha or park.get("needs") != "later":
+        return False
+    park_idx = row_pos.get(id(park))
+    owners = sha_jobs.get(sha)
+    if park_idx is None or not owners or len(owners) != 1:
+        return False
+    heads = active_heads.get(next(iter(owners)))
+    if not heads:
+        return False
+    head_idx = row_pos.get(id(heads[-1]))
+    if head_idx is None or head_idx <= park_idx or heads[-1].get("sha") == sha:
+        return False
+    # An explicit re-park of an already replaced attempt is still actionable.
+    prior = next((r for r in reversed(heads) if row_pos[id(r)] < park_idx), None)
+    return prior is not None and prior.get("sha") == sha
+
+
 def look(path):
     name, rows = origin(path), [r for r in ledger(path) if isinstance(r, dict) and "event" in r]
-    out = {"path": path, "repo": name, "items": [], "unreadable": []}
+    out = {"path": path, "repo": name, "observed_at": None, "freshness": "current", "items": [], "unreadable": []}
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():
-        if item.startswith("pr:") and park.get("needs") == "later":
+        if park.get("needs") == "later":
             parks[item] = autonomous.owner_question(rows, item) or park
-    waits, jobs = waiting(path, rows), {}
-    for r in rows:
+    waits, jobs, row_pos, sha_jobs = waiting(path, rows), {}, {}, {}
+    for idx, r in enumerate(rows):
+        row_pos[id(r)] = idx
         e = r.get("event")
         if e in ("land", "rejected"):
             landed.add(r.get("sha") or r.get("pr"))
@@ -170,7 +208,11 @@ def look(path):
         elif e == "job-end":
             ended.add(r["job"])
         elif e == "adopt":
-            adopted.setdefault(r["job"], []).append(r)
+            job_id = r["job"]
+            adopted.setdefault(job_id, []).append(r)
+            for sha in (r.get("sha"), r.get("head")):
+                if isinstance(sha, str) and sha:
+                    sha_jobs.setdefault(sha, set()).add(job_id)
     me = (run(["gh", "api", "user", "--jq", ".login"], path) or "").strip()
     fields = "number,title,url,isDraft,headRefName,baseRefName,mergeable,reviewDecision,statusCheckRollup,createdAt,updatedAt"
     raw = run(["gh", "pr", "list", "-R", name, "--author", me, "--state", "open", "--limit", "100", "--json", fields], path) if name and me else None
@@ -187,6 +229,7 @@ def look(path):
         out["items"].append({"kind": "pr", "id": f"#{pr['number']}", "title": pr["title"], "url": pr["url"], "by": "afg" if pr["number"] in ours else "owner",
                              "who": who if pr["number"] in ours or f"pr:{pr['number']}" in parks else "owner",
                              "step": step, "idle_hours": hours(pr["updatedAt"])})
+    shown_commits, active_heads = set(), {}
     for job, j in jobs.items():
         heads = adopted.get(job, [])
         if job in ended or any((r.get("sha") or r.get("pr")) in landed for r in heads):
@@ -195,6 +238,8 @@ def look(path):
             continue
         if heads:
             sha = heads[-1]["sha"]
+            shown_commits.add(sha)
+            active_heads[job] = heads
             p = parks.get(f"commit:{sha}")
             owner = p and p.get("needs") in ("authority", "access", "fact")
             out["items"].append({"kind": "commit", "id": sha[:10], "title": j["what"], "by": "afg", "who": "owner" if owner else "run",
@@ -213,10 +258,10 @@ def look(path):
         else:
             open_parked = unlisted.intersection(f"pr:{n}" for n in numbers.splitlines())
     for item, p in parks.items():
-        kind = item.partition(":")[0]
+        kind, _, rest = item.partition(":")
         if kind == "pr" and item not in open_parked:
             continue
-        if kind == "commit" and any(i["id"] == item[7:17] for i in out["items"]):
+        if kind == "commit" and (rest in shown_commits or superseded_later_park(rest, p, active_heads, sha_jobs, row_pos)):
             continue
         out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
@@ -226,6 +271,31 @@ def look(path):
     out["running"] = bool(state.get("token")) and age is not None and age < 3
     seen = autonomous.trail(rows)
     out["trail"] = {k: seen[k] for k in ("choices", "unchecked", "unchecked_jobs", "corrected", "audit", "flags")}
+    out["observed_at"] = now_iso()
+    return out
+
+
+def unavailable_entry(path):
+    return {"path": path, "repo": None, "observed_at": None, "freshness": "unavailable",
+            "items": [], "unreadable": ["the checkout"], "running": False}
+
+
+def carry(prev, path):
+    observed = timestamp(prev.get("observed_at"))
+    was_unavailable = prev.get("freshness") == "unavailable" or (
+        observed is None and prev.get("repo") is None and not prev.get("items")
+        and prev.get("unreadable") == ["the checkout"] and not prev.get("trail")
+    )
+    if was_unavailable:
+        return unavailable_entry(path)
+    out = dict(prev)
+    out["path"] = path
+    out.setdefault("repo", None)
+    out.setdefault("items", [])
+    out.setdefault("unreadable", [])
+    out.setdefault("running", False)
+    out["observed_at"] = observed
+    out["freshness"] = "cached"
     return out
 
 
@@ -257,30 +327,78 @@ def trail_lines(t):
     return "\n".join(out) + "\n"
 
 
-def line(i):
-    late = "" if i["who"] != "run" or (i["idle_hours"] or 0) < STALE_HOURS else f" **idle {i['idle_hours']:.0f} h**"
+def line(i, cached=False):
+    late = "" if i["who"] != "run" or (i["idle_hours"] or 0) < STALE_HOURS else f" **idle {i['idle_hours']:.0f} h{' at snapshot' if cached else ''}**"
     label = f"[{i['id']}]({i['url']})" if i.get("url") else f"`{i['id']}`"
     return f"- {label} {' '.join(i['title'].split())[:110]}: {' '.join(i['step'].split())[:200]}{late}"
 
 
 def render(board):
-    out = [f"# In flight\n\nRebuilt {board['at']} from GitHub and each repository's ledger.\n"]
-    for r in board["repos"]:
-        mine = [i for i in r["items"] if i["who"] == "run"]
-        owner = [i for i in r["items"] if i["who"] == "owner" and i["by"] == "afg"]
-        yours = [i for i in r["items"] if i["by"] == "owner"]
-        out.append(f"\n## {r['repo'] or r['path']}{'' if r['running'] else ' (no run now)'}\n")
-        for title, items in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours),
-                             ("Waiting (by main as last fetched)", [i for i in r["items"] if i["who"] == "waiting"])):
-            if items:
-                out.append(f"\n{title}:\n" + "\n".join(line(i) for i in items) + "\n")
-        for u in r["unreadable"]:
+    repos = board["repos"]
+    refreshed = sum(r.get("freshness") == "current" for r in repos)
+    if refreshed == len(repos):
+        header = f"Rebuilt {board['at']} from GitHub and each repository's ledger."
+    elif refreshed == 0:
+        header = f"Updated {board['at']} (no repositories refreshed; entries keep prior snapshots or are unavailable)."
+    else:
+        header = f"Updated {board['at']} ({refreshed} of {len(repos)} repositories refreshed; others keep prior snapshots or are unavailable)."
+    out = [f"# In flight\n\n{header}\n"]
+    for r in repos:
+        items = r.get("items") or []
+        unreadable = r.get("unreadable") or []
+        freshness = r.get("freshness")
+        observed = timestamp(r.get("observed_at"))
+        cached = freshness not in ("current", "unavailable")
+        mine = [i for i in items if i["who"] == "run"]
+        owner = [i for i in items if i["who"] == "owner" and i["by"] == "afg"]
+        yours = [i for i in items if i["by"] == "owner"]
+        if freshness == "current":
+            suffix = "" if r.get("running") else " (no run now)"
+            note = ""
+        elif freshness == "unavailable":
+            suffix = " (unavailable; not observed)"
+            note = ""
+        else:
+            run_state = "was running" if r.get("running") else "no run then"
+            if observed:
+                suffix = f" (cached from {observed}; {run_state})"
+                note = f"\nCached snapshot from {observed}; not refreshed in this build (run state and idle times are from then).\n"
+            else:
+                suffix = f" (cached, observation time unknown; {run_state})"
+                note = "\nCached snapshot from an earlier board; observation time unknown (run state and idle times may be stale).\n"
+        out.append(f"\n## {r.get('repo') or r['path']}{suffix}\n{note}")
+        for title, group in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours),
+                             ("Waiting (by main as last fetched)", [i for i in items if i["who"] == "waiting"])):
+            if group:
+                out.append(f"\n{title}:\n" + "\n".join(line(i, cached=cached) for i in group) + "\n")
+        for u in unreadable:
             out.append(f"\nCould not read {u}.\n")
         # An entry kept from a board written before there was a trail has none.
         out.append(trail_lines(r.get("trail") or {}))
-        if not r["items"] and not r["unreadable"]:
+        if not items and not unreadable:
             out.append("\nNothing in flight.\n")
     return "".join(out)
+
+
+def emit_stdout(text):
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return 0
+    except BrokenPipeError:
+        # Redirect stdout before exit so Python's shutdown flush does not emit an ignored BrokenPipeError (exit 120).
+        try:
+            fd = sys.stdout.fileno()
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            try:
+                if devnull != fd:
+                    os.dup2(devnull, fd)
+            finally:
+                if devnull != fd:
+                    os.close(devnull)
+        except (OSError, ValueError):
+            pass
+        return 1
 
 
 def main():
@@ -296,18 +414,21 @@ def main():
     elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "compound-engineering", "afg")):
         repos.append(here)
     write(registry, json.dumps(repos, indent=1) + "\n")
-    old = {r["path"]: r for r in read(os.path.join(HOME, "board.json"), {}).get("repos", [])}
+    prev_board = read(os.path.join(HOME, "board.json"), {})
+    prev_repos = prev_board.get("repos") if isinstance(prev_board, dict) else []
+    old = {r["path"]: r for r in (prev_repos or []) if isinstance(r, dict) and isinstance(r.get("path"), str)}
     wanted = [p for p in repos if a.all or p == here]
     seen = {p: look(p) for p in wanted if os.path.isdir(p)}
-    board = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-             "repos": [seen.get(p) or old.get(p) or {"path": p, "repo": None, "items": [], "unreadable": ["the checkout"], "running": False} for p in repos]}
+    board = {"at": now_iso(),
+             "repos": [seen[p] if p in seen else carry(old[p], p) if p in old else unavailable_entry(p) for p in repos]}
     write(os.path.join(HOME, "board.json"), json.dumps(board, indent=1) + "\n")
     write(os.path.join(HOME, "board.md"), render(board))
     shown = board["repos"] if a.all else [r for r in board["repos"] if r["path"] == here]
-    print(json.dumps({"board": os.path.join(HOME, "board.md"), "repos": [
-        {"repo": r["repo"], "running": r["running"], "unreadable": r["unreadable"], "run": [i for i in r["items"] if i["who"] == "run"],
-         "owner": sum(i["who"] == "owner" for i in r["items"]), "trail": r.get("trail")} for r in shown]}))
-    return 0
+    payload = json.dumps({"board": os.path.join(HOME, "board.md"), "repos": [
+        {"repo": r["repo"], "freshness": r["freshness"], "observed_at": r["observed_at"], "running": r["running"],
+         "unreadable": r["unreadable"], "run": [i for i in r["items"] if i["who"] == "run"],
+         "owner": sum(i["who"] == "owner" for i in r["items"]), "trail": r.get("trail")} for r in shown]}) + "\n"
+    return emit_stdout(payload)
 
 
 if __name__ == "__main__":

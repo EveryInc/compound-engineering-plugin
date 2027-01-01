@@ -2,9 +2,9 @@
 
 > When you don't have an idea yet, get a ranked set of grounded directions you can pick from, discuss, or discard.
 
-`ce-ideate` is the optional discovery step. Use it when the question is "which directions are worth exploring?" rather than "help me refine this one I already have." It grounds first (the repo, past learnings, prior art on the web, and optionally Slack or your issue tracker), generates candidates from six thinking frames, and keeps only the ones that survive an adversarial cut. Every survivor cites a basis you can check. Rejected ideas come with reasons.
+`ce-ideate` is the optional discovery step. Use it when the question is "which directions are worth exploring?" rather than "help me refine this one I already have." It grounds first (the repo, past learnings, prior art on the web, and your issue tracker when you ask for it), has four agents generate candidates independently, and keeps only the ones that survive a critic trying to refute them. Every survivor cites a basis you can check. Rejected ideas come with reasons.
 
-It works on software in this repo, on a product outside the repo, and on topics with no software at all: names, narrative, personal decisions, business strategy. The generate-then-critique engine and the basis rule stay the same.
+It works on software in this repo, on a product outside the repo, and on topics with no software at all: names, narrative, personal decisions, business strategy. The method and the basis rule are the same for all of them.
 
 This is the first step in the compound-engineering ideation chain. Skip it when you already know what to explore:
 
@@ -25,7 +25,7 @@ If the options are already on the table and you need a verdict, use `ce-pov` ins
 
 | Question | Answer |
 |----------|--------|
-| What does it do? | Grounds in real material, splits the topic into axes, generates candidates across six frames, critiques them all, and presents 5-7 survivors, each with a cited basis |
+| What does it do? | Grounds in real material, sends four agents to generate ideas independently, critiques them all, and presents 5-7 survivors, each with a cited basis |
 | When to use it | You don't have a specific idea yet: greenfield, a codebase audit, issue-tracker mining, surprise-me, naming, a decision, a strategy question |
 | What it produces | A ranked ideation file, HTML by default. `output:md` writes markdown. Lands in `docs/ideation/` when that tree exists, otherwise a temp path under `/tmp/compound-engineering-<effective-uid>/` |
 | What's next | `ce-brainstorm` on one survivor, stay here and discuss or refine the set, or keep the file and stop |
@@ -69,13 +69,12 @@ If the options are already on the table and you need a verdict, use `ce-pov` ins
 
 Because one "give me ideas" prompt returns plausible bullets with no grounding in the actual subject. They come from the model's most-trained directions, ranked by nothing, with no record of what was considered and cut. `ce-ideate` separates grounding, generation, critique, and selection, and gets its quality from explicit rejection with reasons.
 
-- Grounding agents go first: codebase scan (in a repo), past learnings, web prior art, optional Slack and issue intelligence
-- The topic splits into 3-5 axes from that grounding: what to cover, separate from how to think
-- Six frames generate in parallel, each spreading ideas across those axes
-- Every idea carries a tagged basis: `direct:`, `external:`, or `reasoned:`
+- It reads the subject and looks for outside prior art before having any idea
+- Four agents generate at once, each from a different starting lens, and none sees the others' work
+- Every idea carries a basis: a line of code it cites, named prior art, or a written-out argument
 - Ideas without a basis are dropped
-- Survivors are ranked and shown with their downsides
-- A rejection summary shows what was cut and why
+- A fresh critic tries to refute every candidate
+- Survivors are ranked and shown with their downsides, and a rejection summary shows what was cut and why
 
 ---
 
@@ -83,68 +82,59 @@ Because one "give me ideas" prompt returns plausible bullets with no grounding i
 
 ### Grounding before any idea is generated
 
-Every run starts with parallel grounding: the codebase (in repo mode), `docs/solutions/`, web prior art, and optional Slack or issue intelligence. In a repo, each ideation agent then reads the code its ideas rest on and cites the exact `path:line` it read, so ideas point at real code. The web pass is what stops the run from remixing only what's already in the repo or in your head.
+The skill reads the subject itself first: the code, docs, strategy, and `docs/solutions/` in a repo, or what you supplied for anything else. One agent looks outside for prior art and for how other fields solve the same problem. That pass stops the run from remixing only what is already in the repo or in your head. Say `no external research` to skip it.
 
-You can also point the prompt at your own research (a survey export, an analytics dump, a social-listening report). A cheap agent distills it into a citable dossier. It adds sources web research can't reach; it doesn't replace the web pass.
+You can also point the prompt at your own research (a survey export, an analytics dump, a social-listening report). It informs the ideas; it does not replace the outside search. A file of rules or requests binds them instead.
 
 ### Every idea cites its evidence
 
-Each idea is generated and verified with one tagged basis:
+Each idea rests on one of three things:
 
-- `direct:` quoted evidence
-- `external:` named prior art
-- `reasoned:` a written-out first-principles argument, not a gesture
+- a line of code or text the agent read itself, cited as `path:line`
+- named prior art with its source
+- an argument written out, not a gesture
 
-The card states the kind in words ("Quoted from", "Prior art", "Argument") and does not print the tag. A greenfield card drops the kind, because rank does not depend on it there, and gives the support in one field, "Why it could work".
+Plausible speculation with no basis is dropped. An idea that is only unproven, with untested demand or uncertain feasibility, stays in and says so on its card.
 
-Plausible speculation with no basis is rejected. Grounding without a basis is well-informed speculation; a basis without grounding is clever-sounding rationalization. The skill requires both.
+### Four independent agents, then a cut
 
-### Six frames, then a cut
+One prompt gives you the ideas a model reaches for first. Four agents working alone give you a wider set, and each starts somewhere different:
 
-The frames are pain and friction; inversion, removal, or automation; assumption-breaking; leverage and compounding; cross-domain analogy; and constraint-flipping. Separate frames, especially analogy and constraint-flipping, produce a wider set than one prompt would.
+- pain and friction, and what could be inverted, removed, or automated
+- leverage: a choice that makes later ones cheaper or stronger
+- analogy from another field, past the obvious one
+- breaking assumptions and flipping constraints
 
-Default software and product runs use five agents to cover all six frames. `go deep` puts the whole fleet on the conversation's top-tier model, doubles verification, and adds a second critic. A tactical ask (`quick wins`, `polish`, `cleanup`) keeps every frame and shrinks volume: fewer ideas per frame, fewer verification reads, at most 3 axes. Issue-tracker runs replace the six frames with the tracker's highest-leverage themes (up to four) when the scan returns usable themes.
+A lens is a starting point an agent may leave. On Claude Code the agents read your project but do not search the web: they share the one outside search, and the critic checks anything they add from memory. On other hosts they may search for themselves, because results there were weaker without it. Each agent is told that others are answering the same request and will reach for the same first ideas, and that one great idea is worth more than the rest of its list. When several return the same idea, it was an obvious one and has to be strong to stay. The main thread then adds combinations and anything the agents missed.
 
-Critique runs in two layers. A verifier that never saw generation tries to refute each candidate: do the quotes exist, is the prior art real, does the argument hold? Then the orchestrator makes the final cut. Every rejection gets a one-line reason.
+A critic that never saw the generation tries to refute each candidate: does the cited line say that, is the prior art real, does the argument hold, does the project already do this? When your session runs on a larger Claude model, the outside search and the critic run on Sonnet: it costs less, and the final ideas were no worse in testing. Every other agent runs on your session's model, and so does every agent on other models, unless you name one. The main thread makes the final cut, and every rejection gets a one-line reason.
 
-### Axes so six frames don't all land on the same slice
+### What changes the run
 
-Frames decide how to think; axes decide what part of the topic to think on. Before dispatch, the orchestrator derives 3-5 orthogonal axes from grounding. For social sharing those might be send, discovery, arrival, compounding, and actor types. Each frame spreads ideas across them, and if an axis ends up with zero ideas, one bounded recovery dispatch fills it. Atomic topics (a name, a tagline) and surprise-me runs skip this.
+- `go deep` sends six agents and two critics.
+- `quick wins`, `polish`, or `small fixes` tells the agents and the critic that small ideas are wanted.
+- `surprise me` skips naming a subject. Each agent picks its own from the grounding.
+- Phrases like "what users are reporting" or "biggest issue patterns" read GitHub, Linear, or Jira, whichever is reachable, and the strongest themes replace the lenses. The skill asks at most one question, and only when the tracker is genuinely split. It says what it did and did not analyze.
 
-### Three modes, plus surprise-me and the issue tracker
-
-The same engine runs on things in this codebase, a software product outside this repo, or a topic with no software at all.
-
-Non-software mode uses a facilitator in the topic's own language. Same six frames, same basis rule, same critique. Depth is Quick (3-5 survivors, one inline round), Standard (5-7, still inline), or Full (5-7, frames dispatched as agents). `ce-brainstorm` on a non-software survivor develops that idea further (a name into a brand brief, a plot into an outline); it is not the first step of a build chain.
-
-### Inventing something new
-
-Most runs improve a thing that exists. When you ask for something that does not exist and that you have not yet defined (a new game, a new product, a venture, a story), the run is greenfield, in a repo or out of one. A name for something already decided is not. What decides it is what you are choosing, not bold wording: "ambitious ideas for our search page" is still an improvement run.
-
-A greenfield run changes how ideas are made and judged. The main thread writes every idea itself, one frame at a time, because each new concept has to differ from the ones already listed and separate generators cannot see each other's lists. It writes no topic axes first. After each pass it names what most of the ideas have in common that you did not ask for, and gives part of each later pass to ideas that reverse it. Three of the six frames start from a defined thing to change, so pain, inversion, and leverage give way to desired experience, unique capability, and human behavior. Grounding is sorted into requirements, preferences, capabilities, openings, and unknowns, and only requirements bind the ideas. Each idea has to describe a concrete moment someone would want, the mechanism behind it, and its boldest assumption. Before the critique, up to three promising but thin concepts get developed. Survivors are ranked on the strength and distinctiveness of what they promise; an idea that is unproven, with untested demand or uncertain feasibility, stays in and carries that on its card, while an idea that evidence contradicts or that breaks a requirement is still cut. A request for ambition does not change the depth; say `go deep` to add two independent generators that have not seen the main thread's list.
-
-`/ce-ideate surprise me` skips naming a subject. Each frame picks its own from the grounding, and combinations across those subjects are expected.
-
-Phrases like "what users are reporting" or "biggest issue patterns" start an issue-intelligence pass against GitHub, Linear, or Jira, whichever is reachable. Large trackers are scoped by the tracker's own structure. The skill asks at most one question, and only when the tracker is genuinely split. It says what it did and did not analyze.
+The method is the same for improving something, inventing something new, and topics with no software in them.
 
 ---
 
 ## Quick example
 
-You invoke `ce-ideate "DX improvements"` from inside a repo. The agent names the grounding and ideation agents it will dispatch and lists the skip phrases (`no external research`, `no slack`).
+You invoke `ce-ideate "DX improvements"` from inside a repo. The skill names the agents it will send and reminds you that `no external research` skips the outside search.
 
-Grounding returns a codebase summary, relevant learnings, and prior art on developer-experience patterns. The orchestrator splits the topic into axes (feedback loops, environment friction, tooling, knowledge access, automation), and five agents covering six frames generate candidates across those axes, reading the code they cite. The orchestrator merges the list, synthesizes combinations, checks axis coverage, and runs the two-layer critique.
+It reads the code and past learnings, and one agent returns prior art on developer-experience patterns. Four agents then generate about ten ideas each, reading the code they cite. The main thread merges the list, adds combinations, and has a fresh critic try to refute it.
 
-A default run generates on the order of 36-48 raw ideas and keeps 5-7. The session summary looks like `Wrote 7 ranked ideas (36 raw, 13 cut) across 5 axes`.
+A default run keeps 5-7 ideas out of about 40. The session summary looks like `Wrote 6 ranked ideas (38 candidates) -> <path>`.
 
-The full cards (basis, rationale, downsides, complexity) plus the rejection summary land in a self-contained HTML file that opens in the browser. A card carries a sketch wherever two readers would picture the idea differently from its prose, and a set of five or more opens with one view that places the ideas against each other. The session shows a one-line count, a ranked one-liner per survivor, and the path. Then a menu of up to four options:
+The full cards (basis, rationale, downsides, complexity) plus the rejection summary land in a self-contained HTML file that opens in the browser. A card carries a sketch wherever two readers would picture the idea differently from its prose, and a set of five or more opens with one view that places the ideas against each other. The session shows a one-line count, a ranked one-liner per survivor, and the path. Then a menu:
 
 1. Open in browser, or publish a copy to the publisher you named or the host's artifact tool (omitted on a markdown run with neither)
 2. Brainstorm one idea with `ce-brainstorm`
 3. Discuss or refine the ideas first
-4. Done: keep the file and stop
 
-Say `discard` if you don't want a file kept this run. Discard does not delete a resumed existing doc.
+You can also stop there; the file is already saved. Say `discard` if you don't want a file kept this run. Discard does not delete a resumed existing doc.
 
 ---
 
@@ -226,12 +216,12 @@ The file is written every run. Say `discard` to delete a file created this run. 
 | `<path>` | a directory or file to focus on |
 | `<constraint>` | e.g., `low-complexity quick wins`, `polish-only` |
 | `surprise me` | Surprise-me mode |
-| `go deep` | Maximum depth: every ideation agent on the top-tier model, doubled verification, a second critic |
+| `go deep` | Six idea agents and two critics |
 | `top issue themes in <area>` | Triggers issue-tracker intent |
-| `top 3` / `100 ideas` / `raise the bar` | Volume override: survivor count, raw total, or a higher bar |
+| `top 3` / `100 ideas` | How many ideas to keep, or how many to generate |
 | `output:md` | Write the artifact as markdown instead of the default self-contained HTML (`output:html` forces HTML). Also settable per-project via `ideate_output` in CE config (`config.local.yaml` then `config.yaml`); see the [configuration reference](./configuration.md). A headless or pipeline run resolves the format the same way; nothing forces markdown. |
 
-Skip phrases supported anywhere in the prompt: `no external research`, `no slack`.
+Say `no external research` anywhere in the prompt to skip the outside search.
 
 ---
 
@@ -247,7 +237,7 @@ Not from inside a repo. Acting on an idea loads `ce-brainstorm` with a substance
 Pick "Discuss or refine the ideas first." Stay in `ce-ideate` and work across the set: adjust or interrogate one idea, compare several, or combine them. Adjustments and merges update the saved file; pure Q&A and comparison do not. The file is written automatically, so if you didn't want a new one kept, say `discard`.
 
 **What if my prompt is ambiguous?**
-A subject-identification gate asks one scope question when the prompt names only a quality (`improvements`, `quick wins`) rather than a specific thing. "Surprise me" is a real option, not a fallback.
+The skill asks what to ideate on when the prompt names only a quality (`improvements`, `quick wins`) rather than a specific thing. "Surprise me" is a real option, not a fallback.
 
 ---
 

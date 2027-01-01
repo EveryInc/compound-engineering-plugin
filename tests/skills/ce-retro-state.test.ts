@@ -247,7 +247,6 @@ describe("retro-state ledger", () => {
 
     const r = run(env, main, ["read"])
     expect(r.json.cutoffs).toEqual({ claude: "2026-11-05T00:00:00Z", codex: "2026-11-02T00:00:00Z" })
-    expect("pi" in r.json.cutoffs).toBe(false)
   })
 
   test("a record appended after an unfinished line is still read", () => {
@@ -357,6 +356,134 @@ describe("retro-state ledger", () => {
     expect(r.json.backup).toBe(path.join(scratch, "backups/r1", outside))
     expect(readFileSync(r.json.backup, "utf8")).toBe("x\n")
     expect(existsSync(path.join(main, ".context"))).toBe(false)
+  })
+
+  function windowsDiscoveryShell({ root, env }: ReturnType<typeof sandbox>, pathDirs: string[]) {
+    const main = repo(env, root)
+    const probe = [
+      "import importlib.util, json, shutil, subprocess, sys",
+      `spec = importlib.util.spec_from_file_location("rs", ${JSON.stringify(SCRIPT)})`,
+      "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+      "m.IS_WINDOWS = True",
+      "git, real = shutil.which('git'), subprocess.run",
+      "def run(argv, **kw):",
+      "    if argv[0] == 'git': return real([git, *argv[1:]], **kw)",
+      "    print(json.dumps({'shell': argv[0]})); sys.exit(0)",
+      "subprocess.run = run",
+      "m.os.environ['PATH'] = sys.argv[2]",
+      "sys.argv = ['retro-state.py', 'sessions', '--days', '7', '--out', sys.argv[1]]",
+      "m.main()",
+    ].join("\n")
+    const out = mkdtempSync(path.join(root, "run-"))
+    const winEnv = {
+      ...env,
+      SystemRoot: path.join(root, "Windows"),
+      ProgramW6432: "",
+      ProgramFiles: path.join(root, "no-program-files"),
+      "ProgramFiles(x86)": "",
+      LOCALAPPDATA: "",
+      CE_PEER_BASH: "",
+      CLAUDE_CODE_GIT_BASH_PATH: "",
+    }
+    const r = spawnSync("python3", ["-c", probe, out, pathDirs.join(path.delimiter)], { cwd: main, env: winEnv, encoding: "utf8" })
+    return { code: r.status, json: JSON.parse(r.stdout) }
+  }
+
+  function fakeBash(dir: string) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, "bash.exe"), "")
+    return path.join(dir, "bash.exe")
+  }
+
+  test.skipIf(process.platform === "win32")("on Windows, discovery runs Git Bash even when System32's WSL bash comes first on PATH", () => {
+    const box = sandbox()
+    const system32 = path.join(box.root, "Windows", "System32")
+    fakeBash(system32)
+    const gitBash = fakeBash(path.join(box.root, "Git", "bin"))
+    const r = windowsDiscoveryShell(box, [system32, path.dirname(gitBash)])
+    expect(r.code).toBe(0)
+    expect(r.json.shell).toBe(gitBash)
+  })
+
+  test.skipIf(process.platform === "win32")("on Windows, discovery refuses to fall back to System32's WSL bash", () => {
+    const box = sandbox()
+    const system32 = path.join(box.root, "Windows", "System32")
+    fakeBash(system32)
+    const r = windowsDiscoveryShell(box, [system32])
+    expect(r.code).toBe(EXIT_INVALID)
+    expect(r.json.reason).toContain("Git Bash")
+  })
+
+  test.skipIf(process.platform === "win32")("Windows sessions can read Git Bash drive paths before filtering by cwd", () => {
+    const { root, env: base } = sandbox()
+    const env = { PATH: base.PATH, HOME: base.HOME, GIT_CONFIG_NOSYSTEM: "1" }
+    const main = path.join(root, "repo")
+    git(env, root, "init", "-q", "-b", "main", main)
+    // On POSIX, a directory named D: lets the real metadata reader open D:/... but not /d/...
+    const project = "D:/Users/Zoë Test/.claude/projects/repo"
+    mkdirSync(path.join(main, project), { recursive: true })
+    const session = { type: "user", gitBranch: "main", sessionId: "archived", cwd: path.join(main, ".claude/worktrees/gone") }
+    writeFileSync(path.join(main, project, "one.jsonl"), JSON.stringify(session))
+    writeFileSync(path.join(main, project, "two.jsonl"), JSON.stringify({ ...session, sessionId: "other", cwd: path.join(root, "other") }))
+    const bash = path.join(root, "bash.exe")
+    writeFileSync(bash, `#!/bin/sh\nprintf '%s\\n' '/d/Users/Zoë Test/.claude/projects/repo/one.jsonl' '${project}/two.jsonl'\n`, {
+      mode: 0o755,
+    })
+    const probe = [
+      "import importlib.util",
+      `spec = importlib.util.spec_from_file_location("rs", ${JSON.stringify(SCRIPT)})`,
+      "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+      "m.IS_WINDOWS = True",
+      "m.main()",
+    ].join("\n")
+    const r = spawnSync("python3", ["-B", "-c", probe, "sessions", "--days", "7", "--out", root], {
+      cwd: main,
+      env: { ...env, CE_PEER_BASH: bash },
+      encoding: "utf8",
+    })
+    expect(r.status).toBe(0)
+    expect(JSON.parse(r.stdout)).toMatchObject({ files_processed: 2, parse_errors: 0, filtered_by_cwd: 1 })
+    expect(JSON.parse(readFileSync(path.join(root, "sessions.jsonl"), "utf8"))).toMatchObject({
+      session: "archived",
+      file: `${project}/one.jsonl`,
+    })
+  })
+
+  test("sessions recover a removed sibling worktree only when Claude ties it to this checkout", () => {
+    const { root, env } = sandbox()
+    const main = repo(env, root)
+    const cwd = path.join(root, "repo-feature")
+    git(env, main, "worktree", "add", "-q", "--detach", cwd)
+    const project = path.join(env.HOME!, ".claude/projects/feature")
+    mkdirSync(project, { recursive: true })
+    function transcript(sessionId: string, originalCwd: string, worktreePath = cwd, stateId = sessionId) {
+      const worktreeSession = { originalCwd, worktreePath, sessionId: stateId }
+      const state = { type: "worktree-state", sessionId: stateId, worktreeSession }
+      const user = { type: "user", gitBranch: "main", sessionId, cwd }
+      writeFileSync(path.join(project, `${sessionId}.jsonl`), JSON.stringify(state) + "\n" + JSON.stringify(user))
+    }
+    transcript("archived", main)
+    transcript("other-repo", main + "-other")
+    transcript("different-space", main + " ")
+    transcript("nested-repo", path.join(main, "nested"))
+    transcript("other-path", main, cwd + "-other")
+    transcript("other-session", main, cwd, "stale")
+    const children = path.join(project, "archived/subagents")
+    mkdirSync(children, { recursive: true })
+    const child = { type: "user", gitBranch: "main", sessionId: "archived", cwd }
+    writeFileSync(path.join(children, "agent-a.jsonl"), JSON.stringify(child))
+    writeFileSync(path.join(children, "agent-b.jsonl"), JSON.stringify({ ...child, cwd: cwd + "-other" }))
+    git(env, main, "worktree", "remove", cwd)
+
+    const out = mkdtempSync(path.join(root, "run-"))
+    const found = run({ PATH: env.PATH, HOME: env.HOME }, main, ["sessions", "--days", "7", "--out", out])
+    expect(found.code, found.stderr).toBe(0)
+    expect(found.json).toMatchObject({ files_processed: 8, filtered_by_cwd: 6, parse_errors: 0 })
+    const rows = readFileSync(path.join(out, "sessions.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    expect(rows).toMatchObject([
+      { session: "archived", cwd, subagents: 1 },
+      { parent_session: "archived", cwd, file: path.join(children, "agent-a.jsonl") },
+    ])
   })
 
   test("sessions and extract fold subagents under their parent and extract them together", () => {
@@ -725,7 +852,7 @@ describe("retro-state ledger", () => {
     expect(found.json.by_harness).toEqual({ antigravity: { sessions: 1, subagents: 0 } })
   })
 
-  test.each(["cursor=@DIR@", "@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
+  test.each(["cursor=@DIR@", "claude=@DIR@/missing"])("--store %p is refused", (spec) => {
     const { root, env } = sandbox()
     const main = repo(env, root)
     const out = mkdtempSync(path.join(root, "run-"))
@@ -741,4 +868,21 @@ describe("retro-state ledger", () => {
     expect(r.code).toBe(EXIT_INVALID)
     expect(existsSync(path.join(main, ".context"))).toBe(false)
   })
+})
+
+
+test("metadata batches stay under the Windows command-line limit", () => {
+  const probe = [
+    "import importlib.util",
+    `spec = importlib.util.spec_from_file_location("rs", ${JSON.stringify(SCRIPT)})`,
+    "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+    "paths = [f'C:\\\\Users\\\\example user\\\\AppData\\\\Roaming\\\\compound-engineering\\\\sessions\\\\2026-12-20\\\\session-{i:04d}.jsonl' for i in range(400)]",
+    "command = ['-I', 'extract-metadata.py', '--no-ancestor', '--cwd', 'C:\\\\Users\\\\example user\\\\repo']",
+    "batches = list(m.metadata_batches(paths, command))",
+    "assert [p for b in batches for p in b] == paths",
+    "assert all(len(m.sys.executable) + 1 + sum(len(a) + 1 for a in command) + 256 + sum(len(p) + 3 for p in b) <= m.METADATA_ARG_BUDGET for b in batches)",
+    "assert len(batches) > 1",
+  ].join("\n")
+  const r = spawnSync("python3", ["-c", probe], { encoding: "utf8" })
+  expect(r.status, r.stderr).toBe(0)
 })

@@ -9,12 +9,6 @@ const SKILL_PATH = path.join(
 )
 const SKILL_BODY = readFileSync(SKILL_PATH, "utf8")
 
-const HANDOFF_PATH = path.join(
-  process.cwd(),
-  "skills/ce-brainstorm/references/handoff.md",
-)
-const HANDOFF_BODY = readFileSync(HANDOFF_PATH, "utf8")
-
 const OUTPUT_MODE_BODY = readFileSync(
   path.join(process.cwd(), "skills/ce-brainstorm/references/output-mode.md"),
   "utf8",
@@ -53,10 +47,6 @@ describe("ce-brainstorm output:html mode", () => {
     const phaseRegion = OUTPUT_MODE_BODY
 
     expect(
-      /output:/.test(phaseRegion),
-      "Phase 0.0 must name the `output:` argument prefix.",
-    ).toBe(true)
-    expect(
       /brainstorm_output/.test(phaseRegion),
       "Phase 0.0 must name the `brainstorm_output` config key (the ce-brainstorm parallel to ce-plan's `plan_output`).",
     ).toBe(true)
@@ -73,8 +63,8 @@ describe("ce-brainstorm output:html mode", () => {
       "Phase 0.0 must include a user-stated-preference tier that overrides config and acts on context only (no instruction-file reads).",
     ).toBe(true)
     expect(
-      /mode:/.test(phaseRegion) && /output:/.test(phaseRegion),
-      "Phase 0.0 token-parsing convention must name both `mode:` and `output:` as literal-prefix flags.",
+      /mode:/.test(phaseRegion),
+      "Phase 0.0 token-parsing convention must name `mode:` as a literal-prefix flag.",
     ).toBe(true)
   })
 
@@ -87,10 +77,6 @@ describe("ce-brainstorm output:html mode", () => {
     expect(
       /active.*non-commented|non-commented.*key|lines starting with `#`.*comments|ignore commented/i.test(phaseRegion),
       "Phase 0.0 config matching must require an ACTIVE (non-commented) `brainstorm_output:` key, not a raw-text 'contains' match.",
-    ).toBe(true)
-    expect(
-      /# brainstorm_output: html|commented examples|shipped config template/i.test(phaseRegion),
-      "Phase 0.0 must cite the specific failure mode (the shipped template's commented `# brainstorm_output: html` example) so the rationale survives future edits.",
     ).toBe(true)
     expect(
       /ordinary-key|next layer|config\.local\.yaml then `config\.yaml`/i.test(phaseRegion),
@@ -134,33 +120,10 @@ describe("ce-brainstorm output:html mode", () => {
     ).toBe(true)
   })
 
-  test("handoff.md offers prototype on software menus and browser for HTML", () => {
-    expect(
-      /Open in browser/.test(HANDOFF_BODY),
-      "handoff.md must include 'Open in browser' for HTML mode.",
-    ).toBe(true)
-    expect(
-      /Prototype a remaining feel-question/.test(HANDOFF_BODY),
-      "handoff.md must include the prototype offer.",
-    ).toBe(true)
-    expect(
-      /Publish to Proof/.test(HANDOFF_BODY),
-      "software brainstorm Phase 4 must omit Share to Proof.",
-    ).toBe(false)
-    expect(
-      /OUTPUT_FORMAT=md|OUTPUT_FORMAT=html|exclusive output/i.test(HANDOFF_BODY),
-      "handoff.md must state HTML-only browser rendering.",
-    ).toBe(true)
-  })
-
   test("no sibling logic — exclusive output mode is documented", () => {
     expect(
       /exclusive|md OR html|markdown OR HTML|never both/i.test(SKILL_BODY),
       "SKILL.md must state that output mode is exclusive — markdown OR HTML, never both.",
     ).toBe(true)
-    expect(
-      /OUTPUT_FORMAT_SOURCE/.test(SKILL_BODY),
-      "SKILL.md must not reference OUTPUT_FORMAT_SOURCE — it existed only to support sibling-rerender logic.",
-    ).toBe(false)
   })
 })

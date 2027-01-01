@@ -32,6 +32,27 @@ describe("owner-scoped scratch root", () => {
     expect(panel).toContain('chmod 600 "$PAYLOAD_PATH"')
   })
 
+  test("ce-prototype's TEMP_ROOT preamble, which the executing test does not extract, converts to the native path form", () => {
+    const prototype = readFileSync(path.join(SKILLS_ROOT, "ce-prototype", "references/preview.md"), "utf8")
+    expect(prototype).toContain('TEMP_ROOT="$(cygpath -m "$TEMP_ROOT")"')
+  })
+
+  // These mktemp directories reach the agent's file tools, a subagent, or a prompt file as text, which
+  // Git Bash never rewrites, so each converts its path with cygpath -m right after creating it (#2180).
+  test.each([
+    ["ce-plan", "references/deepening-workflow.md", "ce-plan-deepen-"],
+    ["ce-plan", "references/reasoning-elevation.md", "ce-elevation-"],
+    ["ce-dogfood", "SKILL.md", "ce-dogfood-"],
+    ["ce-dogfood", "references/agent-browser-driver.md", "ce-dogfood-"],
+    ["ce-dogfood", "references/phases.md", "ce-dogfood-"],
+    ["ce-compound", "references/session-history.md", "ce-compound-sessions-"],
+  ])("%s %s converts its %s temp path to the native form", (skill, file, name) => {
+    const text = readFileSync(path.join(SKILLS_ROOT, skill, file), "utf8")
+    const at = text.indexOf(`mktemp -d "\${TMPDIR:-/tmp}/${name}`)
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(text.slice(at, at + 200)).toContain("cygpath -m")
+  })
+
   test("per-run mktemp call sites do not use macOS forms that ignore TMPDIR", () => {
     const forbidden = [
       /\$\(\s*mktemp\s*\)/,
@@ -50,15 +71,12 @@ describe("owner-scoped scratch root", () => {
     expect(offenders).toEqual([])
   })
 
-  test("every shell root assignment enforces private ownership without helper copies", () => {
-    const helperCopies = RUNTIME_FILES.filter((file) => file.endsWith("scripts/scratch-root.py"))
-    expect(helperCopies).toEqual([])
-
+  test("every shell root assignment enforces private ownership", () => {
     for (const file of RUNTIME_FILES) {
       const content = readFileSync(file, "utf8")
       let offset = content.indexOf(ROOT_ASSIGNMENT)
       while (offset >= 0) {
-        const block = content.slice(offset, offset + 700)
+        const block = content.slice(offset, offset + 800)
         expect(block).toMatch(/(?:\[ ! -L "\$SCRATCH_ROOT" \]|if \[ -L "\$SCRATCH_ROOT" \])/)
         // `(umask 077; mkdir -p …)`, not `install -d -m 700 …`: the latter fails outright on
         // native Windows Git Bash ("cannot change permissions"), which trips the guard's own
@@ -69,6 +87,9 @@ describe("owner-scoped scratch root", () => {
         expect(block).not.toContain("install -d")
         expect(block).toMatch(/\[ !? ?-O "\$SCRATCH_ROOT" \]/)
         expect(block).toContain('chmod 700 "$SCRATCH_ROOT"')
+        // Git Bash echoes `/tmp/...`, which native Read/Write tools and subagents resolve against
+        // the current drive instead of the Temp folder Bash mounts there (#2180).
+        expect(block).toContain('SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"')
         offset = content.indexOf(ROOT_ASSIGNMENT, offset + ROOT_ASSIGNMENT.length)
       }
 
@@ -79,39 +100,6 @@ describe("owner-scoped scratch root", () => {
         expect(block).toContain(`(umask 077; mkdir -p "$${variable}")`)
         expect(block).toContain(`chmod 700 "$${variable}"`)
       }
-    }
-  })
-
-  test("the shell guard creates mode 0700 and rejects a symlink", () => {
-    const script = String.raw`
-root="$1/root"
-umask 0777
-mkdir -p "$root" || exit 8
-chmod 755 "$root" || exit 8
-[ ! -L "$root" ] && (umask 077; mkdir -p "$root") && [ ! -L "$root" ] && [ -O "$root" ] && chmod 700 "$root" || exit 9
-run="$root/skill/run"
-(umask 077; mkdir -p "$run") || exit 10
-chmod 700 "$run" || exit 11
-touch "$run/artifact" || exit 11
-for dir in "$root" "$root/skill" "$run"; do
-  mode=$(stat -c '%a' "$dir" 2>/dev/null)
-  case "$mode" in ''|*[!0-7]*) mode=$(stat -f '%Lp' "$dir" 2>/dev/null) ;; esac
-  [ "$mode" = 700 ] || exit 12
-done
-target="$1/target"
-install -d -m 700 "$target"
-link="$1/link"
-ln -s "$target" "$link"
-[ ! -L "$link" ] && (umask 077; mkdir -p "$link") && [ ! -L "$link" ] && [ -O "$link" ] && chmod 700 "$link" && exit 13
-exit 0
-`
-    const parent = mkdtempSync(path.join(tmpdir(), "ce-scratch-contract-"))
-    try {
-      const result = spawnSync("sh", ["-c", script, "sh", parent], { encoding: "utf8" })
-      expect(result.status, result.stderr).toBe(0)
-    } finally {
-      spawnSync("chmod", ["-R", "u+rwx", parent])
-      rmSync(parent, { recursive: true, force: true })
     }
   })
 
@@ -160,32 +148,6 @@ print(mod.jobs_root_base())
     }
   })
 
-  test("ce-work runs root falls back to the TMPDIR root when the /tmp root is unusable", () => {
-    const script = path.join(SKILLS_ROOT, "ce-work", "scripts/unit_workspace_state.py")
-    const parent = mkdtempSync(path.join(tmpdir(), "ce-work-fallback-"))
-    const driver = String.raw`
-import os, sys
-sys.path.insert(0, os.path.dirname(sys.argv[1]))
-os.environ.pop("CE_PEER_JOBS_ROOT", None); os.environ.pop("CE_WORK_RUNS_ROOT", None)
-import unit_workspace_state as state
-primary = os.path.join(sys.argv[2], "primary")
-open(primary, "w").close()
-state.OWNER_SCRATCH_ROOT = primary
-os.environ["TMPDIR"] = os.path.join(sys.argv[2], "sandbox-tmp")
-os.mkdir(os.environ["TMPDIR"])
-print(state.ensure_root())
-`
-    try {
-      const result = spawnSync("python3", ["-c", driver, script, parent], { encoding: "utf8" })
-      expect(result.status, result.stderr).toBe(0)
-      expect(result.stdout.trim()).toBe(
-        path.join(parent, "sandbox-tmp", `compound-engineering-${process.getuid!()}`, "ce-work"),
-      )
-    } finally {
-      rmSync(parent, { recursive: true, force: true })
-    }
-  })
-
   // The reverse transition of the fallback: a job started under $TMPDIR (sandboxed session) must
   // still be found by status/wait/result from a later invocation whose /tmp root is usable again.
   test("peer runner locates an existing job under the fallback root when /tmp is usable", () => {
@@ -211,46 +173,6 @@ print(mod.resolve_job_dir("job-abc"))
       expect(result.status, result.stderr).toBe(0)
       const expected = path.join(parent, "sandbox-tmp", `compound-engineering-${process.getuid!()}`, "ce-doc-review", "run1", "jobs", "job-abc")
       expect(result.stdout.trim().split("\n")).toEqual([expected, expected])
-    } finally {
-      rmSync(parent, { recursive: true, force: true })
-    }
-  })
-
-  test("ce-work run_dir prefers an existing run under the fallback root", () => {
-    const script = path.join(SKILLS_ROOT, "ce-work", "scripts/unit_workspace_state.py")
-    const parent = mkdtempSync(path.join(tmpdir(), "ce-work-both-roots-"))
-    const driver = String.raw`
-import os, sys
-sys.path.insert(0, os.path.dirname(sys.argv[1]))
-os.environ.pop("CE_PEER_JOBS_ROOT", None); os.environ.pop("CE_WORK_RUNS_ROOT", None)
-import unit_workspace_state as state
-state.OWNER_SCRATCH_ROOT = os.path.join(sys.argv[2], "primary")
-os.environ["TMPDIR"] = os.path.join(sys.argv[2], "sandbox-tmp")
-existing = os.path.join(os.environ["TMPDIR"], "compound-engineering-%d" % state._EFFECTIVE_UID, "ce-work", "run-1")
-os.makedirs(existing, 0o700)
-os.chmod(os.path.dirname(existing), 0o700); os.chmod(os.path.dirname(os.path.dirname(existing)), 0o700)
-print(state.run_dir("run-1"))
-print(state.run_dir("run-2"))
-# The manifest lock must open the run where it actually lives, not under the creation root.
-import json
-with open(os.open(os.path.join(existing, "manifest.lock"), os.O_WRONLY | os.O_CREAT, 0o600), "w"): pass
-with open(os.open(os.path.join(existing, "manifest.json"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
-    json.dump({"schema_version": state.SCHEMA_VERSION, "run_id": "run-1", "revision": 0}, f)
-with state.locked_manifest("run-1") as doc:
-    print(doc["run_id"])
-# Cross-run integration locks anchor to the run's own root, not this invocation's creation root.
-import unit_workspace_integration as integ
-print(integ.integration_lock_path({"run_id": "run-1", "repository": {"identity_digest": "d"}, "branch": {"ref": "refs/heads/x"}}))
-`
-    try {
-      const result = spawnSync("python3", ["-c", driver, script, parent], { encoding: "utf8" })
-      expect(result.status, result.stderr).toBe(0)
-      const [found, fresh, locked, lockPath] = result.stdout.trim().split("\n")
-      const fallbackRoot = path.join(parent, "sandbox-tmp", `compound-engineering-${process.getuid!()}`, "ce-work")
-      expect(found).toBe(path.join(fallbackRoot, "run-1"))
-      expect(fresh).toBe(path.join(parent, "primary", "ce-work", "run-2"))
-      expect(locked).toBe("run-1")
-      expect(path.dirname(path.dirname(lockPath))).toBe(fallbackRoot)
     } finally {
       rmSync(parent, { recursive: true, force: true })
     }

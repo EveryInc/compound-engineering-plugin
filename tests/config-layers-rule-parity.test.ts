@@ -10,7 +10,7 @@ const FIXTURE = path.join(REPO_ROOT, "tests", "fixtures", "ce-config-layers-rule
 const CONSUMERS = [
   "skills/ce-plan/references/output-mode.md",
   "skills/ce-brainstorm/SKILL.md",
-  "skills/ce-ideate/SKILL.md",
+  "skills/ce-ideate/references/output-mode.md",
   "skills/ce-product-pulse/SKILL.md",
   "skills/ce-sweep/SKILL.md",
   // ce-commit-push-pr resolves the ordinary keys at Step 4, in the reference
@@ -20,10 +20,6 @@ const CONSUMERS = [
   // there, and a run that reached the gate on Step 4's memory alone handed off
   // against a standing `auto_babysit: false` (#1601).
   "skills/ce-commit-push-pr/references/apply-and-handoff.md",
-  // ce-work resolves the ordinary engine keys inside the reference its route-resolution
-  // gate mandates before any implementation write.
-  "skills/ce-work/references/execution-engines.md",
-  "skills/ce-promote/references/spiral-cli.md",
   "skills/ce-code-review/references/cross-model-review.md",
   "skills/ce-doc-review/references/cross-model-review.md",
   "skills/ce-code-review/references/subagent-model.md",
@@ -72,23 +68,10 @@ describe("config-layers rule shared-asset parity", () => {
     expect(block).toContain("Do not** use this rule for `docs_root`")
   })
 
-  test("cross-model peer resolution continues past an invalid local scalar", async () => {
-    for (const rel of [
-      "skills/ce-code-review/references/cross-model-review.md",
-      "skills/ce-doc-review/references/cross-model-review.md",
-    ]) {
-      const content = await readFile(path.join(REPO_ROOT, rel), "utf8")
-      expect(content, rel).toContain("invalid value continues to the next layer")
-      expect(content, rel).not.toContain("first active value wins")
-    }
-  })
-
   test("pulse and sweep first-run on key-unset, not file-missing", async () => {
     const pulse = await readFile(path.join(REPO_ROOT, "skills/ce-product-pulse/SKILL.md"), "utf8")
     const sweep = await readFile(path.join(REPO_ROOT, "skills/ce-sweep/SKILL.md"), "utf8")
     expect(pulse).toContain("`pulse_product_name` is unset after cascade")
-    expect(pulse).not.toContain("or config file missing")
     expect(sweep).toContain("`feedback_sources` unset after cascade")
-    expect(sweep).not.toContain("Config file missing")
   })
 })

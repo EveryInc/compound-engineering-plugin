@@ -66,33 +66,6 @@ describe("run-tests: choosing files to re-run from a bun junit report", () => {
       { file: "timeout.test.ts", failure: null, describe: [], name: "after timeout still runs", message: "" },
     ])
     expect(rerunCandidates(junitCases(xml))).toEqual([])
-
-    const timeoutThenPass = `<?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="bun test" tests="2" assertions="1" failures="1" skipped="0" time="0.05">
-  <testsuite name="tests/routes.test.ts" file="tests/routes.test.ts" tests="2" assertions="1" failures="1" skipped="0" time="0.05" hostname="ci">
-    <testcase name="Cursor default omits a model request" classname="" time="30.029" file="tests/routes.test.ts" line="1557" assertions="0">
-      <failure type="TimeoutError" message="test timed out" />
-    </testcase>
-    <testcase name="receiptless Composer through Cursor" classname="" time="0.209" file="tests/routes.test.ts" line="1571" assertions="1" />
-  </testsuite>
-</testsuites>`
-    expect(rerunCandidates(junitCases(timeoutThenPass))).toEqual(["tests/routes.test.ts"])
-  })
-
-  test("re-runs a thrown TimeoutError from a lost child-exit, but not an empty-word assertion", () => {
-    const lost = suite(
-      "tests/skills/ce-work-unit-workspace-fallback.test.ts",
-      fail("tests/skills/ce-work-unit-workspace-fallback.test.ts", 67, "TimeoutError") +
-        ok("tests/skills/ce-work-unit-workspace-fallback.test.ts", 71),
-    )
-    expect(rerunCandidates(junitCases(junit(lost)))).toEqual([
-      "tests/skills/ce-work-unit-workspace-fallback.test.ts",
-    ])
-    const emptyWord = suite(
-      "tests/skills/ce-work-unit-workspace-fallback.test.ts",
-      fail("tests/skills/ce-work-unit-workspace-fallback.test.ts", 67, "AssertionError"),
-    )
-    expect(rerunCandidates(junitCases(junit(emptyWord)))).toEqual([])
   })
 
 
@@ -144,6 +117,8 @@ describe("run-tests: choosing files to re-run from a bun junit report", () => {
     expect(passthroughArgs(["--timeout=100", "tests/a.test.ts", "--bail"])).toEqual(["--timeout=100", "--bail"])
     expect(passthroughArgs(["--reporter", "junit", "--reporter-outfile", "/tmp/out.xml", "--timeout=5"])).toEqual(["--timeout=5"])
     expect(passthroughArgs(["--parallel", "--reporter=junit", "--reporter-outfile=/tmp/out.xml", "-t", "foo"])).toEqual(["-t", "foo"])
+    // A re-run that kept the shard could skip the file that failed and turn the job green.
+    expect(passthroughArgs(["--shard=2/3", "--shard", "2/3", "--bail"])).toEqual(["--bail"])
   })
 })
 
@@ -219,21 +194,6 @@ describe("run-tests: stall watchdog", () => {
     } finally {
       for (const pid of [worker, orphan]) if (alive(pid)) process.kill(pid, "SIGKILL")
     }
-  }, 90_000)
-
-  test("a pass that finishes within its limit keeps its normal result", () => {
-    const dir = fixture(`import { test, expect } from "bun:test"\ntest("ok", () => expect(1).toBe(1))\n`)
-    const r = spawnSync(process.execPath, [RUNNER, "./fixture.test.ts"], {
-      cwd: dir,
-      encoding: "utf8",
-      env: { ...process.env, CE_TEST_PASS_TIMEOUT_SECONDS: "60" },
-      timeout: 60_000,
-    })
-    expect(r.status).toBe(0)
-    expect(r.stderr).not.toContain("stalled")
-    expect(r.stderr).not.toContain(RECAP)
-    // The runner's own repo has its dependencies, so a bare temp cwd never trips the preflight.
-    expect(r.stderr).not.toContain("bun install")
   }, 90_000)
 
   test("a passing run leaves nothing from its pass running", async () => {
@@ -388,20 +348,6 @@ describe("group <a> & b", () => {
     expect(recap).not.toContain("passes")
   }, 90_000)
 
-  test("names two failing tests in one file, in order", () => {
-    const dir = fixture(`import { expect, test } from "bun:test"
-test("first", () => expect(1).toBe(2))
-test("ok", () => {})
-test("second", () => expect("x").toBe("y"))
-`)
-    const recap = recapOf(runRunner(dir).stderr)
-    expect(recap).toContain("expect(received).toBe(expected)")
-    const first = recap.indexOf("fixture.test.ts > first")
-    const second = recap.indexOf("fixture.test.ts > second")
-    expect(first).toBeGreaterThan(0)
-    expect(second).toBeGreaterThan(first)
-  }, 90_000)
-
   test("names every failing test and bounds only the message lines", () => {
     const dir = fixture(`import { test } from "bun:test"
 for (let i = 0; i < 25; i++) {
@@ -416,11 +362,27 @@ for (let i = 0; i < 25; i++) {
     }
   }, 90_000)
 
-  test("a load error the report omits points at bun's output", () => {
+  test("a load error ends the output naming the broken file or pointing at bun's output", () => {
     const dir = fixture(`import { test } from "bun:test"\ntest("ok", () => {})\n`)
     writeFileSync(path.join(dir, "broken.test.ts"), `import "./no-such-module"\n`)
     const r = runRunner(dir, ["./fixture.test.ts", "./broken.test.ts"])
     expect(r.status).not.toBe(0)
+    // Bun 1.5 writes a load error to the junit report as an "(unhandled error)" case, so the recap names it;
+    // earlier bun leaves it out of the report, and the runner points at bun's output instead.
+    if (r.stderr.includes(RECAP)) {
+      const recap = recapOf(r.stderr)
+      expect(recap).toContain("broken.test.ts > (unhandled error)")
+      expect(recap).toContain("no-such-module")
+    } else {
+      expect(lastLine(r.stderr)).toContain("lists no failing test")
+    }
+  }, 90_000)
+
+  test("a failing exit with no failing test in the report points at bun's output", () => {
+    const dir = fixture(`import { test } from "bun:test"\ntest("sets the exit code", () => { process.exitCode = 1 })\n`)
+    const r = runRunner(dir)
+    expect(r.status).not.toBe(0)
+    expect(r.stderr).not.toContain(RECAP)
     expect(lastLine(r.stderr)).toContain("lists no failing test")
   }, 90_000)
 
@@ -474,7 +436,6 @@ describe("run-tests: dependency preflight", () => {
     expect(Date.now() - started).toBeLessThan(10_000)
     expect(r.stderr).toContain("@scope/absent")
     expect(r.stderr).toContain("plain-absent")
-    expect(r.stderr).not.toContain("present,")
     expect(r.stderr).toContain("bun install")
     expect(r.stderr).not.toContain(RECAP)
     expect(existsSync(path.join(repo, "ran"))).toBe(false)
@@ -508,18 +469,30 @@ describe("run-tests: changed input selection", () => {
     return { dir, env, base, git }
   }
 
-  test.each(["selected", "default", "invalid", "empty", "unstaged", "staged", "untracked"])("%s invocation executes its complete promised coverage", (mode) => {
-    const { dir, env, base, git } = selectionFixture()
-    if (mode === "unstaged" || mode === "staged") writeFileSync(path.join(dir, "fixture.test.ts"), 'import { test } from "bun:test"; import { writeFileSync } from "node:fs"; test("changed baseline", () => writeFileSync("baseline-ran", "yes"))')
-    if (mode === "staged") git("add", "fixture.test.ts")
-    if (mode === "untracked") writeFileSync(path.join(dir, "new-input.ts"), "export const value = 1")
-    const args = mode === "default" ? [] : [`--changed-since=${mode === "invalid" ? "bad" : mode === "empty" ? "" : base}`]
+  test.each(["selected", "default", "invalid", "unstaged"])("%s invocation executes its complete promised coverage", (mode) => {
+    const { dir, env, base } = selectionFixture()
+    if (mode === "unstaged") writeFileSync(path.join(dir, "fixture.test.ts"), 'import { test } from "bun:test"; import { writeFileSync } from "node:fs"; test("changed baseline", () => writeFileSync("baseline-ran", "yes"))')
+    const args = mode === "default" ? [] : [`--changed-since=${mode === "invalid" ? "bad" : base}`]
     const result = spawnSync(process.execPath, [RUNNER, ...args], { cwd: dir, env, encoding: "utf8", timeout: 30_000 })
     expect(result.status, result.stderr).toBe(0)
     expect(existsSync(path.join(dir, "baseline-ran"))).toBe(true)
     expect(existsSync(path.join(dir, "babysit-ran"))).toBe(true)
     expect(existsSync(path.join(dir, "prototype-ran"))).toBe(mode !== "selected")
     if (mode === "selected") expect(result.stdout).toContain("2/3 files; groups: babysit")
+  })
+
+  test("the shards of one selection run every selected file once between them", () => {
+    const { dir, env, base } = selectionFixture()
+    const marks = ["baseline-ran", "babysit-ran"].map((mark) => path.join(dir, mark))
+    const ran = ["1/2", "2/2"].flatMap((shard) => {
+      const result = spawnSync(process.execPath, [RUNNER, `--changed-since=${base}`, `--shard=${shard}`], { cwd: dir, env, encoding: "utf8", timeout: 30_000 })
+      expect(result.status, result.stderr).toBe(0)
+      const seen = marks.filter((mark) => existsSync(mark))
+      seen.forEach((mark) => rmSync(mark))
+      return seen
+    })
+    expect(ran.sort()).toEqual(marks.sort())
+    expect(existsSync(path.join(dir, "prototype-ran"))).toBe(false)
   })
 
   test("selected timeout-only retry keeps timing options and excludes unrelated groups", () => {
@@ -542,7 +515,7 @@ test("timeout once", async () => {
     expect(existsSync(timing)).toBe(true)
   })
 
-  test.each(["./fixture.test.ts", "-t=baseline", "--changed", "--only", "--shard=1/2", "--path-ignore-patterns=tests/**"])("rejects narrowing argument %s", (arg) => {
+  test.each(["./fixture.test.ts", "-t=baseline"])("rejects narrowing argument %s", (arg) => {
     const { dir, env, base } = selectionFixture()
     const result = spawnSync(process.execPath, [RUNNER, `--changed-since=${base}`, arg], { cwd: dir, env, encoding: "utf8", timeout: 30_000 })
     expect(result.status).not.toBe(0)

@@ -1,6 +1,6 @@
 # CE Work Sizing Behavioral Eval
 
-Use this evaluator-owned pack after a change to how `ce-work` decides what an implementation builds: the "Build what was asked" rule and test-scenario guidance in `skills/ce-work/references/implementation-loop.md`, the worker packet in `references/execution-strategy.md`, or the external worker persona. It is not a runtime reference and must not be injected into the agent under test.
+Use this evaluator-owned pack after a change to how `ce-work` decides what an implementation builds: the "Build what was asked" rule and test-scenario guidance in `skills/ce-work/references/implementation-loop.md`, or the worker packet in `references/execution-strategy.md`. It is not a runtime reference and must not be injected into the agent under test.
 
 The pack checks both failure directions: an implementation that builds guards, options, or tests nobody asked for, and one that drops something the plan required, refuses to build, or patches around a root cause.
 

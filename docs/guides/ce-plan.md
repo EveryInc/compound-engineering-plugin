@@ -129,7 +129,7 @@ The test sizes only what the request did not ask for. A safeguard may not delay,
 
 After writing a Durable plan, `ce-plan` scores sections, picks the weakest ones, dispatches targeted sub-agents (correctness for units, data integrity for migrations, architecture for key technical decisions), and judges each finding by the same sizing test before folding it into the plan. During generation this runs in auto mode. When you ask to deepen an existing plan, findings are presented one by one for accept/reject.
 
-Research earlier in the run is decided by intent, not a single on/off switch. Local research (repo patterns, `docs/solutions/` learnings, and any [Compound Pack](./packs.md) declared under `uses:` in the repo's root `compound.yaml`, whose matching rules land in the plan with a `(pack: <id>, <path>)` citation) always runs in parallel, plus spec-flow analysis for Standard and Deep plans. An explicit request ("research competitors", "which library") always triggers external research. Implicit signals can too, when local patterns are thin or the recommendations hinge on an unsettled external option set. Implementation-guidance questions route to framework docs; landscape questions route to a web scan; mixed requests run the scan first, then docs on the shortlist.
+Research earlier in the run is decided by intent, not a single on/off switch. Local research (repo patterns, `docs/solutions/` learnings, and any [Compound Pack](./packs.md) declared under `uses:` in the repo's root `compound.yaml`, whose matching rules land in the plan with a `(pack: <id>, <path>)` citation) always runs in parallel, plus spec-flow analysis for Standard and Deep plans. It also reads any installed skill, including one from a plugin, that covers a platform or service the plan depends on, such as a Vercel skill for a scheduled job. The skill's advice is weighed as evidence, its workflow is not run, and the decisions it informed name it. An explicit request ("research competitors", "which library") always triggers external research. Implicit signals can too, when local patterns are thin or the recommendations hinge on an unsettled external option set. Implementation-guidance questions route to framework docs; landscape questions route to a web scan; mixed requests run the scan first, then docs on the shortlist.
 
 ### Universal planning and approach altitude
 
@@ -272,6 +272,15 @@ Numbering breaks when units are reordered, split, or deleted. U-IDs stay put, so
 
 **Why does the confidence check run automatically?**
 The expensive moment to discover a thin section is during execution, not during planning. Auto-deepening runs while research context is still warm.
+
+**Do I need to ask for a platform skill?**
+For a Durable plan, `ce-plan` automatically reads available skills that cover a platform, service, or library a decision depends on. Here's how that fits into scheduling a job with Vercel Cron:
+
+- During `ce-brainstorm`, check the current schedule limits if they determine whether the feature is feasible.
+- During `ce-plan`, the planner consults a matching installed Vercel skill before deciding how to handle missed runs. You can name a specific skill you want considered. Record the decision and how to test it in the plan.
+- During `ce-work`, consult the skill again if you need implementation details, such as how to configure the schedule.
+
+Official docs can confirm platform limits. A skill can also recommend patterns or walk you through setup. `ce-plan` weighs the skill's guidance as evidence without running its workflow. If you need that workflow, name the skill and ask the agent to run it.
 
 **What if I want to keep the existing plan and just review it?**
 Use the deepen fast path: `/ce-plan deepen <plan>`. It runs interactively, presenting findings one by one for accept/reject.

@@ -38,8 +38,8 @@ The skill applies these conditions itself. Callers (you, a standing instruction,
 The skill then picks the cheapest form that would stop the repeat, in the order below, and writes it without asking. The commit or pull request that carries the write is its review.
 
 1. **One owner and one way.** The mistake was possible because two ways to do the thing exist. This changes product code, so the skill reports it for the code's owner.
-2. **A test or lint rule** whose failure tells the reader what to fix. A lint rule can be new, or an existing one that is enabled, widened in scope, or raised in severity. If the rule flags existing code and the repo already keeps a baseline, the skill adds entries for only those violations, so the rule still fails on new code. The skill keeps it only after seeing it pass on the current tree and fail on the defect in a throwaway copy. A check is reported instead when it needs product code changed, such as a log field or metric, or when it needs a new tool, plugin, dependency, or rule-writing or baseline setup.
-3. **A rule in `CODING_STANDARDS.md`**, under the same bar [`ce-setup`](./ce-setup.md) applies, when no check can hold the lesson. The skill never creates that file. A repo without one has made a valid choice, so the learning states the rule and never asks you to set anything up. An attended run says once that the lesson could be a standard. [`/ce-setup standards`](./ce-setup.md) drafts rules from those learnings if you adopt standards later.
+2. **A test or lint rule** whose failure tells the reader what to fix. A lint rule can be new, or an existing one that is enabled, widened in scope, or raised in severity. If the rule flags existing code and the repo already keeps a baseline, the skill adds entries for only those violations, so the rule still fails on new code. The skill keeps it only after seeing it pass on the current tree and fail on the defect in a throwaway copy. A check is reported instead when it needs product code changed, such as a log field or metric, or when it needs a new tool, plugin, dependency, or rule-writing or baseline setup. A check is also reported, not written, in a repo that runs no checks.
+3. **A rule in `CODING_STANDARDS.md`**, under the same bar [`ce-setup`](./ce-setup.md) applies, when no check could detect the defect. A check that was only reported still counts, so that lesson stays in a learning. When a reviewer reading a rule already in the file would flag the defect, the skill writes nothing and names that rule. When a rule is about the same mistake but its wording does not reach this case, the skill widens that rule, in the file where it sits, and the report quotes the text it replaced. Only otherwise does it add a rule, so the file grows by conditions and not by incidents. A rule inside a block another tool manages is never rewritten: the skill adds the new case in the same file outside the block and quotes the rule in the block in its report, so its owner can fold the case in. The skill never creates that file. A repo without one has made a valid choice, so the learning states the rule and never asks you to set anything up. An attended run says once that the lesson could be a standard. [`/ce-setup standards`](./ce-setup.md) drafts rules from those learnings if you adopt standards later.
 4. **A learning**, only for reasoning the other forms cannot carry, such as measured facts or rejected alternatives.
 
 A stronger form that was reported rather than written appears as `Recommended form` in the report, and the learning holds the whole lesson so it survives a lost report.
@@ -49,8 +49,8 @@ A stronger form that was reported rather than written appears as `Recommended fo
 A learning helps only if the next agent finds it and reads it. When a Full capture's overlap check scores High against an existing learning, the problem has happened again although the note was there. The skill treats that as evidence the note did not work, and holds the lesson in a stronger form:
 
 - **A test or lint rule**, under the same conditions as above.
-- **A rule in `CODING_STANDARDS.md`**, when no check can hold the lesson and it is true only for this repository.
-- **A [Compound Pack](./packs.md#growing-packs-from-learnings) rule**, when the lesson holds for every repository that uses a declared pack's subject and this repository owns that pack: its source is a path inside the repository. The rule is written without asking, in every mode. A pack that comes from elsewhere belongs to its owner, so the report carries the rule as text to paste and the standard is written here in the meantime.
+- **A rule in `CODING_STANDARDS.md`**, when no check could detect the defect and the lesson is true only for this repository.
+- **A [Compound Pack](./packs.md#growing-packs-from-learnings) rule**, when the lesson holds for every repository that uses a declared pack's subject and this repository owns that pack: its source is a path inside the repository. The rule is written without asking, in every mode. A pack that comes from elsewhere belongs to its owner, so the report carries the rule as text to paste and the standard is written here in the meantime. When one pack [extends](./packs.md#extending-a-pack) another, the rule goes to the extended pack if it holds for all the work that pack covers, and to the extending pack if it holds only for that pack's own work.
 
 The learning is replaced only after the stronger form is written and has passed its validation. Reasoning the new form cannot carry, such as measured facts or rejected alternatives, stays in the learning, cut down to that remainder with a line naming the form that now holds the rule. When nothing remains, the learning is deleted, provided git tracks it and no other file cites it. The report's `Moved:` line says what moved, from where, and to where.
 
@@ -146,9 +146,13 @@ Every run also checks whether the project's instruction file (`AGENTS.md` or `CL
 
 Before the doc compounds, the skill checks its claims against the tree. A deterministic script checks cited repo paths and their line numbers, commit SHAs, relative links, and dangling scaffold (flags are adjudicated, not auto-failed). Then a read-only validator subagent (Full mode, including non-interactive Full) verifies code-behavior claims by quoting the defining source line, and merge-state claims against remote truth. Lightweight keeps the deterministic check and skips the validator subagent.
 
+If your docs live in a Git submodule, the script looks for repo-relative paths and commits in the submodule first, then in its immediate superproject. Relative Markdown links still resolve from the document's directory.
+
 ### Session history, refresh, and the capture checkpoint
 
 Full mode always runs a cheap two-stage session-history probe. A discovery-and-metadata pass runs in parallel with the research subagents. It lists Claude sessions from `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR/projects` when that env var is set) and keeps the ones whose recorded `cwd` is the repo root, a parent of it, or a path inside it, so sessions started from a parent directory count. Codex sessions come from `~/.codex/sessions/` (or `CODEX_HOME/sessions` when set) plus `~/.agents/sessions/`. It escalates to extraction and synthesis only when a candidate session clears a relevance bar: current-branch match or at least two topic-keyword hits. On a hit, findings fold into "What Didn't Work" (bug track) or "Context" (knowledge track). Lightweight skips all of this.
+
+That probe reads earlier sessions, not the one you are in. If the current session was compacted and the draft needs a result or a failure reason that is no longer in context, both modes look it up in this session's own file on disk. If a reason cannot be recovered, the learning says so instead of guessing.
 
 After capturing the new learning, `ce-compound` checks whether the learning suggests a specific older doc may now be stale. Only then does it recommend or run a refresh, with a narrow scope hint. It does not run refresh by default.
 
@@ -194,7 +198,7 @@ Skip it when:
 - After shipping when the work yielded a durable cross-boundary invariant, convention, or tooling decision
 - Stand-alone after an investigation whose important reasoning would otherwise be lost
 
-The output feeds back upstream: `/ce-plan` reads `docs/solutions/` during Phase 1 research, and `/ce-ideate` reads it as grounding. When the new learning suggests an older doc may now be stale, `ce-compound` recommends `/ce-compound refresh` with a narrow scope hint.
+The output feeds back upstream: `/ce-plan` reads `docs/solutions/` during Phase 1 research, and `/ce-ideate` reads it as grounding. When the new learning suggests older docs may now be stale, `ce-compound` refreshes them. An attended run asks first when there is more than one, and an unattended Full run refreshes each doc it names. A lightweight run, or one short on context, recommends `/ce-compound refresh` with a narrow scope hint instead.
 
 ---
 
@@ -214,7 +218,9 @@ Run it automatically (no prompt):
 
 Use `mode:non-interactive depth:lightweight` instead when the standing workflow accepts reduced research and validation in exchange for a single-pass, no-subagent closure.
 
-Auto-run writes to `docs/solutions/` (and may touch `CONCEPTS.md`) without asking. Non-interactive never edits `AGENTS.md`/`CLAUDE.md`. If discoverability is missing it reports `gap noted, not applied` so a later interactive run can apply it with consent. Passing `mode:non-interactive` as an argument is the explicit form; the skill also honors a clear "run headless / without prompts" request, but the token removes all doubt. Without a non-interactive signal the run stays interactive and can stop for the one-time discoverability-consent prompt.
+Auto-run writes to `docs/solutions/` (and may touch `CONCEPTS.md`) without asking. When the capture finds older learnings that its fix made stale, an unattended Full run refreshes them too, whether that is one doc or several, and gives each its own `Refreshed:` line on the report. It checks those docs against the code the fix ships with, so a fix still on an unmerged branch counts. It commits neither those changes nor anything else it wrote. A lightweight run, or one short on context, changes no older doc and prints a refresh invocation on the `Refresh recommendation` line instead. Non-interactive never edits `AGENTS.md`/`CLAUDE.md`. If discoverability is missing it reports `gap noted, not applied` so a later interactive run can apply it with consent. Passing `mode:non-interactive` as an argument is the explicit form; the skill also honors a clear "run headless / without prompts" request, but the token removes all doubt. Without a non-interactive signal the run stays interactive and can stop for the one-time discoverability-consent prompt.
+
+Nothing reads the `Refresh recommendation` line for you. To have the agent act on it, add one sentence after the automatic variant: "When its report recommends a refresh, run it instead of passing the recommendation on." A refresh run this way checks citations against the default branch, so it corrects drift the fix caused only after the fix merges.
 
 A few phrases in those standing lines are load-bearing:
 
@@ -269,6 +275,19 @@ Two docs describing the same problem drift apart. The newer context is fresher, 
 **Can I capture several learnings in one run?**
 No. Grounding, overlap detection, and cross-referencing assume a single solved problem. Run the skill once per learning, sequentially.
 
+**Will `ce-compound` remember what a subagent tried before the fix?**
+Count on it only if the subagent reported it. The main agent drafts the learning from its own conversation, which holds the subagent's final report but not the steps behind it. The [session history](#session-history-refresh-and-the-capture-checkpoint) search may not fill that gap: it skips Claude Code's separate subagent transcripts, and Lightweight skips the search entirely.
+
+[`ce-work`](./ce-work.md) already asks its workers to report whatever did not go as briefed, and dropped approaches normally come back that way. When you brief a subagent yourself, ask it to report the failed approach, what ruled it out, and how it verified the fix. For example, "Increasing the timeout still produced duplicate charges. Replaying the same request with an idempotency key produced one charge."
+
+**What if the conversation was compacted before I ran it?**
+When the learning needs a result or a failure reason that is no longer in context, `ce-compound` looks for it in the session's own file on disk. If it can't find a reason there, the learning says the reason was not recovered. You can still paste the missing evidence into the session before you run it.
+
+**Do we need to work through tickets one at a time to share learnings?**
+Independent tickets can run in parallel. If your team tracks `docs/solutions/` in Git, commit the learning with the fix. Once other checkouts pick up that commit, [`ce-plan`](./ce-plan.md) can find it during research. Existing plans won't update automatically.
+
+If another ticket needs the lesson right away, share the handoff or the learning directly with its owner and ask them to check the affected plan step before implementing it.
+
 **Does it work in non-software contexts?**
 Knowledge track generalizes (conventions, decisions, workflow practices), but the skill assumes a code repo, a `docs/solutions/` directory, and YAML-frontmatter conventions. It is primarily a software-team tool.
 
@@ -276,7 +295,7 @@ Knowledge track generalizes (conventions, decisions, workflow practices), but th
 Decline the consent prompt and the doc still gets written. Non-interactive and lightweight never edit the instruction file; they report or tip the gap instead. The prompt will not fire if your AGENTS.md already mentions `docs/solutions/`.
 
 **Is there a "What's next?" menu?**
-No. The skill ends after the summary. Cross-doc maintenance is deferred to a refresh via the refresh recommendation line.
+No. The skill ends after the summary. An unattended Full capture refreshes the older docs it found stale itself. An attended one does that for a single doc and asks before a wider refresh. Any other cross-doc maintenance is deferred to a refresh via the refresh recommendation line.
 
 ---
 
@@ -375,7 +394,7 @@ Every refresh also applies the counterfactual `ce-compound` uses before writing:
 
 #### Keeping lessons in the right form
 
-A refresh also reads the coding standards that govern its scope. It removes a rule once a check covers its whole class, narrows the rule when coverage is partial, and turns a doc that is really a rule into a standard when no check could hold it. When a check could hold it, a refresh recommends the check, because it writes no checks and never changes product code. Pruning from review history stays with [`/ce-setup standards`](./ce-setup.md).
+A refresh also reads the coding standards that govern its scope. It removes a rule once a check covers its whole class, narrows the rule when coverage is partial, and merges rules in one file that are cases of one condition, quoting each rule it replaced. It turns a doc that is really a rule into a standard when no check could hold it, widening a rule the file already has when that rule is about the same mistake and quoting what it replaced. A change that would rewrite a rule inside a block another tool manages is reported and not made in any part, so a rule outside the block that the change would also have replaced stays as written. When a check could hold it, a refresh recommends the check, because it writes no checks and never changes product code. Pruning from review history stays with [`/ce-setup standards`](./ce-setup.md).
 
 If the current approach cannot be documented from a file scan, the doc is marked stale rather than guessed into a replacement. The recommendation is `/ce-compound` the next time you work in that area.
 
@@ -441,7 +460,7 @@ Captures add docs. A refresh keeps the set lean. Without refreshes, captures eve
 
 Default review root: `docs/solutions/` (follows `docs_root` if set). `README.md` files and anything under `_archived/` are not review candidates. Catalog README rows still update when a listed doc is removed or renamed. If `_archived/` exists, the report flags it for cleanup.
 
-On the default branch, non-interactive commits on a named branch and attempts a PR. Interactive asks: branch + PR, commit here, or don't commit.
+On the default branch, non-interactive commits on a named branch and attempts a PR. Interactive asks: branch + PR, commit here, or don't commit. A refresh that a capture started commits nothing and asks nothing about committing, attended or not. Its edits stay uncommitted beside what the capture wrote, and an attended capture's `Files written:` list names each file it changed, created, or deleted.
 
 
 ### FAQ
@@ -474,7 +493,6 @@ It seeds the project's core domain nouns into a repo-root glossary. A normal ref
 
 ## See also
 
-- [`ce-compound-refresh`](./ce-compound-refresh.md): the old name for a refresh, still working for now
 - [`ce-debug`](./ce-debug.md): a common moment to capture, after a fix is verified
 - [`ce-work`](./ce-work.md): a common moment to capture, after shipping
 - [`ce-plan`](./ce-plan.md): reads `docs/solutions/` as institutional memory during planning

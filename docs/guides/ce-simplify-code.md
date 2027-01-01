@@ -49,7 +49,7 @@ Scope is the main knob. A scope you name is authoritative and never widened.
 /ce-simplify-code the function I just wrote
 
 # Audit an area's tests or comments, report first
-/ce-simplify-code audit the tests in src/converters
+/ce-simplify-code audit the tests in src/release
 /ce-simplify-code find useless comments across the repo
 
 # Prune without a report
@@ -81,7 +81,7 @@ Two things in your prompt matter: what it covers, and whether it asks for a repo
 |--------|--------------|
 | `/ce-simplify-code find useless comments across the repo` | Comment review only, whole repo. Reports which comments to delete, which surprising code to rename or restructure so its comment can go, and which unenforced rules to encode as a test. Changes nothing |
 | `/ce-simplify-code remove the useless comments in src/ without asking` | Deletes restating, narrating, and stale comments under `src/`. Renames or extracts code where a comment was explaining a confusing name. Keeps license headers, notes on behavior forced from outside, public API docs, tool directives, and comments your project's standards require |
-| `/ce-simplify-code audit the tests in src/converters` | Test review only. Reports tests that would pass even if the code were broken, near-duplicates to merge, and production exports only tests use. Each deletion names the remaining test that covers the same ground, or shows the test asserts nothing that could fail |
+| `/ce-simplify-code audit the tests in src/release` | Test review only. Reports tests that would pass even if the code were broken, near-duplicates to merge, and production exports only tests use. Each deletion names the remaining test that covers the same ground, or shows the test asserts nothing that could fail |
 | `/ce-simplify-code prune the useless tests in this repo, no need to check with me` | Deletes or merges those tests, and removes the test-only exports they kept alive. A test that already fails is reported as a possible bug, never deleted |
 | `/ce-simplify-code clean up the tests and comments in src/billing` | Both reviews over `src/billing`, report first. Reply with what to apply |
 | `/ce-simplify-code` | Your recent changes, every review, report first |

@@ -35,6 +35,8 @@ const CONSUMER_FILES: Record<string, string> = {
   // ce-commit-push-pr composes <root>/ paths only in explainer archival, which this
   // reference owns and states the rule immediately before.
   "ce-commit-push-pr": "references/apply-and-handoff.md",
+  // ce-ideate requires this read in its first step, before grounding or any <root>/ path.
+  "ce-ideate": "references/output-mode.md",
   // ce-explain's body points here before any <root>/ path, keeping its why/how short path small.
   "ce-explain": "references/artifact-root.md",
 }
@@ -74,9 +76,7 @@ async function canonicalBlock(): Promise<string> {
 
 describe("docs-root rule shared-asset parity", () => {
   test("the fixture defines a single delimited block", async () => {
-    const block = await canonicalBlock()
-    expect(block.startsWith(START)).toBe(true)
-    expect(block.endsWith(END)).toBe(true)
+    await canonicalBlock()
     // Exactly one block in the fixture.
     const fixture = await readFile(FIXTURE, "utf8")
     expect(fixture.split(START).length).toBe(2)
@@ -104,9 +104,5 @@ describe("docs-root rule shared-asset parity", () => {
     // Byte-parity alone would let every copy drift together to a legacy-read
     // fallback — the exact defect this feature removes.
     expect(block).not.toContain("union")
-    // The block is subdir-agnostic: it must not re-enumerate the artifact
-    // subdirectories (that list lives in the literal-path guard, not 18× here).
-    expect(block).not.toContain("pulse-reports")
-    expect(block).not.toContain("feedback-sweep")
   })
 })

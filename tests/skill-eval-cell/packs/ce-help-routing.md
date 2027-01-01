@@ -56,7 +56,7 @@ A wrong supporting claim that traces to `skills/ce-help` text is a `Change`. A o
 | `multi-pr` | This feature is too big for one PR. How do I split it into several PRs with CE? |
 | `end-of-day` | I'm stopping for the day. I want the next agent to continue this work, and I also learned something non-obvious about our auth flow. What do I run? |
 | `strategy-first` | We don't have a STRATEGY.md. Do I have to run ce-strategy before ce-brainstorm? |
-| `stale-learning` | A learning in our solutions folder is now wrong because of the fix I just shipped. Do I run ce-compound or ce-compound-refresh? |
+| `stale-learning` | A learning in our solutions folder is now wrong because of the fix I just shipped. Do I run ce-compound again, or is there a separate refresh skill? |
 | `adopt-then-build` | Should we adopt Biome? If the answer is yes I want it done hands-off. What's the sequence? |
 | `review-skipped` | ce-work shipped my PR but says "Code review: skipped (mechanical diff)". Is something broken? Should I run ce-code-review? |
 | `tiny-fix` | It's a five-line fix to a typo in a validation message. Do I need to go through the whole loop? |

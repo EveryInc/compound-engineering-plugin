@@ -1,7 +1,7 @@
 ---
 title: "Prove a skill prose change moved behavior with paired old-vs-new blind injection"
 date: 2026-07-01
-last_updated: 2026-12-11
+last_updated: 2026-12-30
 category: skill-design
 module: compound-engineering-plugin skill evaluation
 problem_type: design_pattern
@@ -17,7 +17,9 @@ applies_when:
   - Skill prose instructs constructing a command from recorded variables
   - Fixing a defect that only appears after context compaction or a mid-flow resume
   - Evaluating a skill that reads agent session stores, harness settings, or other per-user state
+  - A pack scenario passes on the pre arm and fails on the working tree
   - Estimating how often a defect happens from a probe that supplies the upstream artifact
+  - Comparing variants of a skill whose output is graded by preference, such as ideas or prose
 related_components:
   - tooling
   - development_workflow
@@ -50,6 +52,7 @@ Run both arms from real bytes, not a paraphrase: `bun run test:skill-eval-pack -
 
 - Both produce the same correct decision -> **no-regression only**. Real, but not improvement.
 - Old fails / new succeeds -> **improvement**. Design for this discriminating case explicitly; if you cannot find one, the honest conclusion is that the change is not an improvement at this tier.
+- Old passes / new fails -> **not yet a regression from your branch**. The pre arm is whatever ref the scenario pins (`resolveArmRef` in `tests/skill-eval-cell/pack.ts`: its `baseline_ref`, or `PRE_SWEEP_REF` when it has none), which can be hundreds of commits behind `main`. Run the same scenario on the skill as it stands on `main`, in the same batch, before you blame the change. For `ce-pov/oracle-dispatches-peers` on the Codex floor, the pre arm passed 3 of 3 while the branch failed 2 of 3. In shared batches, `main` failed 4 of 12 and the branch 5 of 12. Every failure in those batches gave the same reason, a panel rule already on `main` that asked for a committed revision in a folder without Git.
 
 Complement with **new-only restraint negatives**: a plain case with no triggering condition must not emit the new field or note. A rule that fires on everything is as broken as one that fires on nothing.
 
@@ -84,6 +87,7 @@ A leak identical across arms still permits an old-vs-new comparison — it is a 
 - Setting `CLAUDE_CONFIG_DIR` in a cell's `.claude/settings.local.json` `env` block does not reach Claude Code's tool subprocesses. `CODEX_HOME` and an arbitrary probe variable from the same block arrived; `CLAUDE_CONFIG_DIR` came through empty, so discovery read the real `~/.claude`. Set it on the `claude` process itself.
 - Redirecting `CLAUDE_CONFIG_DIR` and `CODEX_HOME` is not a seal. The session-history scripts also read `$HOME/.agents/sessions`, `$HOME/.cursor/projects`, and the Pi and oh-my-pi stores under `HOME` or `PI_CODING_AGENT_DIR`/`XDG_DATA_HOME`. A cross-model code review caught this after 40+ cells had run; unique fixture paths had kept every real session out of the results, so the seal held by filtering, not by isolation. The runner now gives each run an empty `HOME` and empty Pi/XDG directories, and `codex exec` (private `CODEX_HOME` with `auth.json` linked) still authenticates.
 - A redirected `CLAUDE_CONFIG_DIR` or a fresh `HOME` logs Claude out. On 2026-11-10 `claude -p` authenticated under both, through the macOS keychain. By Claude Code 2.1.346 (checked 2026-12-11) the keychain login is stored per config directory, in items named `Claude Code-credentials` and `Claude Code-credentials-<hash>`. A new `CLAUDE_CONFIG_DIR`, or a fresh `HOME` that moves the default `~/.claude`, finds no item and `claude -p` prints `Not logged in · Please run /login`. Every sealed Claude run of the `ce-retro` pack failed this way, and the runner still writes its artifacts, so check `final.md` before grading. The generic cell driver (`tests/skill-eval-cell/run.ts`) leaves `HOME` and Claude's config directory alone and still authenticates. Until the pack passes Claude an explicit credential (untested here), Claude coverage for a session-reading skill comes from fresh subagents given the on-disk skill copy and a copy of the fixture, with the answer key moved out of the cell.
+- A copied `CODEX_HOME` is not a fork of a session. With Codex CLI 0.180.0 (2026-12-27), `codex exec resume` run in the copy kept appending to the rollout file in the original home, so each later arm saw the earlier arms' turns, including their answers. It looked like a real result: every later arm agreed. To give arms the same starting session, copy the home aside, run one arm in the original, then put the copy back before the next arm. Check that the rollout gained no turns between arms.
 
 Prove a seal by observation, not by the variables you set: a one-call smoke run in the cell that prints each redirected variable and lists every store the skill can reach.
 
@@ -108,6 +112,13 @@ For a skill whose external touchpoints are CLIs (`gh`, `git`, a peer-model CLI),
 For any persona-rubric change that outputs into discrete buckets, measure **variance reduction on ambiguous fixtures** as the first-order signal, stable disagreements on boundary cases as the second, and classification-rate shifts on textbook cases as a noise-prone third — textbook fixtures do not move on a well-tuned model. A baseline that emits three different classes across four trials on one input, paired with a tightened version that pins to one class across seven, is a win independent of *which* class was chosen: run-to-run determinism on identical inputs is what justifies the prompt's token cost.
 
 **Never trust N=1 on a synthetic fixture for a directional read.** The fixture feels deterministic, so one trial feels sufficient; it is not. In one calibration, two early N=1 reads produced two confidently-wrong conclusions in succession ("no effect," then "wrong-direction regression"), both reversed at N=3 and resolved only at N=4 to N=7 on the noisy cell — because the baseline was sampling a tri-modal distribution, and any single pair of samples tells a different story. N=3 is the floor; if three trials disagree, run more trials *before* running more fixtures (depth on the noisy cell, not breadth). Aggregate variance explicitly in the summary table (`4 trials, 3 distinct classes`). **Keep a negative-control fixture that must not move** under either version; if it moves, the rubric has a stability problem the calibration is masking. The lens applies less when you have ground-truth labels or free-text output.
+
+**Free-text output graded by preference needs its own noise check.** For a skill whose output is open-ended, such as a list of ideas, a blind win count can look decisive when the arms do not differ. During the `ce-ideate` rewrite (2026-12-30), a setup mistake gave two arms the same skill text, and the graders still preferred one of them 15 to 5. Several graders scoring the same pair of outputs are not independent samples, so the count to raise is generated outputs, not graders. Before trusting a preference count:
+
+- include an arm that is a copy of the current skill, and treat any win no larger than that arm's as noise;
+- check that each arm's files differ in the way you intended before running;
+- confirm the chosen variant on requests it was not tuned on;
+- use graders from more than one model, and never let a model grade its own output.
 
 ### 9. Name the CLI flag, not the recorded variable
 

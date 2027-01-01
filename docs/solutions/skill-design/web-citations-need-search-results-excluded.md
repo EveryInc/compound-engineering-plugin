@@ -1,6 +1,7 @@
 ---
 title: "\"Open every cited link\" lets Codex cite pages it only saw in search results"
 date: 2026-11-30
+last_updated: 2026-12-21
 category: skill-design
 module: skills/ce-brainstorm
 problem_type: design_pattern
@@ -18,6 +19,7 @@ tags:
   - lexical-matching
   - skill-eval
   - ce-brainstorm
+  - ce-plan
 related_components:
   - testing_framework
 ---
@@ -53,10 +55,21 @@ Measured on the vocabulary lens fire scenario, Codex post arm, confirmed by the 
 
 | Wording | Confirmed / cited | Dead links | Pages opened per transcript |
 |---|---|---|---|
-| "Open each one and check ..." (two rounds) | 11 / 14 | 1 (404 PDF) | none |
+| "Open each one and check ..." (two rounds) | 11 / 14 | 2 (refused-connection PDF, 404 PDF), plus 1 bot-walled page | none observed in the failing citations |
 | Adds "by loading the page itself ... A search result that lists a page does not count" | 8 / 9 | 0 | some, not all |
 
-The added clause made Codex open some pages, but every round-3 run still cited at least one page it had only searched; those happened to resolve. Treat the clause as a strong nudge, not a guarantee, and keep grading citations by opening them. Claude confirmed every citation under both wordings.
+The added clause made Codex open some pages, but Codex still cited other pages it had only searched; those happened to resolve. Claude confirmed every citation under both wordings.
+
+The clause did not carry over to a research digest. Added to `ce-plan`'s web-researcher persona (on a task asking for a sourced digest on webhook idempotency, two trials per arm, same batch), it did not change what Codex cited. Codex links it never loaded, judged from its `web search:` lines:
+
+| Arm | Cited but not opened |
+|---|---|
+| Before the clause | 4 / 17 (0 / 9, 4 / 8) |
+| With the clause | 6 / 18 (0 / 9, 6 / 9) |
+
+Every cited URL returned 200 in both arms, so the dead-link symptom never appeared. Claude cited only pages it had opened in both arms. The persona change was dropped, since it showed no effect.
+
+So the clause helped one short lens and did nothing measurable in a long digest. Do not assume it transfers: before adding it to another skill, measure the unopened-citation rate in that skill on Codex, before and after. Keep grading citations against transcripts, not only by whether the links load. A link that loads can still be one the agent never read.
 
 ## Related
 

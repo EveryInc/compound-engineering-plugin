@@ -27,10 +27,10 @@ You produce up to two outputs depending on whether a run ID was provided:
 1. **Artifact file (when run ID is present).** If a Run ID appears in <review-context> below, WRITE your full analysis (all schema fields, including why_it_matters, evidence, and suggested_fix) as JSON to:
    {run_dir}/{reviewer_name}.json
    This is the ONE write operation you are permitted to make. Use the platform's file-write tool.
-   If the write fails, continue -- the compact return still provides everything the merge needs.
+   If the write fails, do not try another path or change permissions. Return the full analysis, the same JSON the file would have held, in place of the compact return below, so the parent can save it.
    If no Run ID is provided (the field is empty or absent), skip this step entirely -- do not attempt any file write.
 
-2. **Compact return (always).** RETURN compact JSON to the parent with ONLY merge-tier fields per finding:
+2. **Compact return (unless the artifact write failed).** RETURN compact JSON to the parent with ONLY merge-tier fields per finding:
    title, severity, file, line, confidence, autofix_class, owner, requires_verification, pre_existing, suggested_fix, first_evidence.
    Exact-key condition: the artifact conforms to the full schema below; the compact finding uses only this merge-tier allowlist, with `pre_existing` as a boolean. `notes` is not a field.
    Do NOT include why_it_matters or the full evidence array in the returned JSON.

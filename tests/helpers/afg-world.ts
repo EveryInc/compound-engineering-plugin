@@ -3,11 +3,15 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { cleanupReplays, replay } from "./afg-replay"
 
 export const SCRIPT = path.join(__dirname, "../../skills/afg/scripts/autonomous.py")
 export const ME = "maintainer"
 const roots: string[] = []
-export const cleanup = () => roots.forEach((r) => rmSync(r, { recursive: true, force: true }))
+export const cleanup = () => {
+  roots.forEach((r) => rmSync(r, { recursive: true, force: true }))
+  cleanupReplays()
+}
 
 // Answers reads from world.json and appends every call to calls.jsonl.
 const FAKE_GH = `#!/usr/bin/env python3
@@ -15,6 +19,7 @@ import json, os, sys, re
 d = os.environ["FAKE_GH_DIR"]
 a = sys.argv[1:]
 open(os.path.join(d, "calls.jsonl"), "a").write(json.dumps(a) + "\\n")
+open(os.path.join(d, "hosts.jsonl"), "a").write(json.dumps(os.environ.get("GH_HOST")) + "\\n")
 w = json.load(open(os.path.join(d, "world.json")))
 def out(o): print(json.dumps(o)); sys.exit(0)
 if w.get("down"): print("gh: error connecting to api.github.com", file=sys.stderr); sys.exit(1)
@@ -69,7 +74,12 @@ if a[0] == "api":
     if m:
         runs = w["checks"].get(m[1], [{"name": "ci", "status": "completed", "conclusion": "success"}])
         out({"total_count": len(runs), "check_runs": runs})
-    if re.search(r"commits/[0-9a-f]+/status", u): out({"statuses": []})
+    m = re.search(r"commits/([0-9a-f]+)/status", u)
+    if m: out({"statuses": w.get("statuses", {}).get(m[1], [])})
+    if "/actions/workflows" in u:
+        if w.get("workflows_error"): print(w["workflows_error"], file=sys.stderr); sys.exit(1)
+        flows = w.get("workflows", [{"path": ".github/workflows/ci.yml", "state": "active"}])
+        out({"total_count": len(flows), "workflows": flows})
     if "/rules/branches/" in u:
         branch = re.search(r"/rules/branches/(.+)\\?per_page", u)[1]
         if w.get("rules_error") or branch in w.get("rules_error_on", []): print(w.get("rules_error") or "HTTP 500", file=sys.stderr); sys.exit(1)
@@ -113,6 +123,19 @@ export const WELCOME = (terms: string) => "welcome:\n" + terms.split("\n").map((
 
 export const HANDS_OFF = "autonomous_profile: hands-off\nautonomous_checks:\n  - { run: true }\nautonomous_trusted_authors:\n  - dependabot[bot]\n"
 
+// Prevent background git maintenance/gc (including receive-pack on bare origin.git) from racing replay snapshots.
+const FIXTURE_GITCONFIG = [
+  "[maintenance]",
+  "\tauto = false",
+  "\tautoDetach = false",
+  "[gc]",
+  "\tauto = 0",
+  "\tautoDetach = false",
+  "[receive]",
+  "\tautogc = false",
+  "",
+].join("\n")
+
 export class World {
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "afg-")))
   repo = path.join(this.root, "repo")
@@ -127,24 +150,29 @@ export class World {
   constructor(team: string | null = HANDS_OFF, local?: string) {
     roots.push(this.root)
     const bin = path.join(this.root, "bin")
+    this.env = this.fakeEnv(bin)
+    this.once("new World", [team, local], () => this.build(bin, team, local))
+  }
+
+  /** The step's result and what it leaves on disk, replayed when an earlier test took it from this exact state. */
+  protected once<T>(name: string, args: unknown[], step: () => T): T {
+    const fields = {
+      read: () => ({ w: this.w, token: this.token, onto: this.onto, noVia: this.noVia, env: this.env, ...this.extraFields() }),
+      write: ({ w, ...rest }: any) => {
+        for (const k of Object.keys(this.w)) delete this.w[k]
+        Object.assign(this.w, w)
+        Object.assign(this, rest)
+      },
+    }
+    return replay(this.root, [name, args.map((a) => a ?? null)], fields, step)
+  }
+  protected extraFields(): object { return {} }
+
+  private build(bin: string, team: string | null, local?: string) {
     for (const d of [bin, this.fake, path.join(this.root, "home")]) mkdirSync(d)
+    writeFileSync(path.join(this.root, "home", ".gitconfig"), FIXTURE_GITCONFIG)
     writeFileSync(path.join(bin, "gh"), FAKE_GH)
     chmodSync(path.join(bin, "gh"), 0o755)
-    this.env = {
-      PATH: `${bin}:${process.env.PATH}`,
-      HOME: path.join(this.root, "home"),
-      FAKE_GH_DIR: this.fake,
-      AFG_TURN_DIR: this.root,
-      AFG_LOAD_LIMIT: "100000",
-      AFG_NO_WAIT: "1",
-      AFG_SPARE_LIMIT: "0",
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: "t@example.invalid",
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: "t@example.invalid",
-    }
     this.git(this.root, "init", "-q", "--bare", "-b", "main", "origin.git")
     this.git(this.root, "init", "-q", "-b", "main", "repo")
     this.git(this.repo, "config", "user.email", "t@example.invalid")
@@ -157,6 +185,25 @@ export class World {
     this.git(this.repo, "push", "-q", "origin", "main")
     if (local) this.write(".compound-engineering/config.local.yaml", local)
     this.save()
+  }
+
+  private fakeEnv(bin: string): NodeJS.ProcessEnv {
+    const home = path.join(this.root, "home")
+    return {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: home,
+      FAKE_GH_DIR: this.fake,
+      AFG_TURN_DIR: this.root,
+      AFG_LOAD_LIMIT: "100000",
+      AFG_NO_WAIT: "1",
+      AFG_SPARE_LIMIT: "0",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@example.invalid",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@example.invalid",
+    }
   }
 
   git(cwd: string, ...args: string[]) {
@@ -179,9 +226,15 @@ export class World {
   save() {
     writeFileSync(path.join(this.fake, "world.json"), JSON.stringify(this.w))
   }
-  calls(): string[][] {
-    const p = path.join(this.fake, "calls.jsonl")
+  private jsonl(name: string) {
+    const p = path.join(this.fake, name)
     return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []
+  }
+  calls(): string[][] {
+    return this.jsonl("calls.jsonl")
+  }
+  hosts(): (string | null)[] {
+    return this.jsonl("hosts.jsonl")
   }
   writes() {
     return this.calls().filter((c) => ["merge", "close", "comment"].includes(c[1]!) || c.includes("-X"))
@@ -196,10 +249,13 @@ export class World {
     return { code: r.status, json }
   }
   begin() {
-    this.token = this.run(["begin"]).json.token
+    this.once("begin", [], () => { this.token = this.run(["begin"]).json.token })
     return this
   }
-  pr(n: number, files: Record<string, string>, author: any = { login: "app/dependabot", is_bot: true }, extra: any = {}) {
+  pr(n: number, files: Record<string, string>, author: any = { login: "app/dependabot", is_bot: true }, extra: any = {}): string {
+    return this.once("pr", [n, files, author, extra], () => this.openPr(n, files, author, extra))
+  }
+  private openPr(n: number, files: Record<string, string>, author: any, extra: any) {
     if ((extra.baseRefName ?? this.onto) !== "main") this.git(this.repo, "fetch", "-q", "origin")
     this.git(this.repo, "checkout", "-q", "-b", `pr${n}`, `origin/${extra.baseRefName ?? this.onto}`)
     for (const [p, t] of Object.entries(files)) this.write(p, t)
@@ -229,10 +285,12 @@ export class World {
     }
   }
   receipts(n: number, head: string) {
-    expect(this.run(["test", "--token", this.token, "--pr", `${n}`]).json.ok).toBe(true)
-    expect(this.run(["review", "--token", this.token, "--pr", `${n}`], this.reviewJson(head)).json.ok).toBe(true)
+    this.once("receipts", [n, head], () => {
+      expect(this.run(["test", "--token", this.token, "--pr", `${n}`]).json.ok).toBe(true)
+      expect(this.run(["review", "--token", this.token, "--pr", `${n}`], this.reviewJson(head)).json.ok).toBe(true)
+    })
   }
-  ready(n = 7, files: Record<string, string> = { "app.rb": "two\n" }) {
+  ready(n = 7, files: Record<string, string> = { "app.rb": "two\n" }): string {
     this.begin()
     const head = this.pr(n, files)
     this.receipts(n, head)
@@ -250,3 +308,5 @@ export class World {
   }
 }
 
+export const store = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
+export const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString().replace(/\.\d+Z/, "Z")

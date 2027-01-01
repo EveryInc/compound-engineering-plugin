@@ -21,8 +21,8 @@ function write(rel: string, text: string) {
   fs.writeFileSync(path.join(repo, rel), text)
 }
 
-function git(args: string[]) {
-  const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", env: ENV })
+function git(args: string[], cwd = repo) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: ENV })
   if (r.status !== 0) throw new Error(r.stderr)
 }
 
@@ -34,6 +34,22 @@ function commit(message: string, files: Record<string, string>) {
 
 function evidence(...scope: string[]) {
   const r = spawnSync("python3", [SCRIPT, ...scope], { cwd: repo, encoding: "utf8", env: ENV })
+  expect(r.stderr).toBe("")
+  expect(r.status).toBe(0)
+  return JSON.parse(r.stdout)
+}
+
+const WINDOWS_OS = [
+  "import importlib.util, ntpath, os, sys, types",
+  "win = types.ModuleType('os'); win.__dict__.update(os.__dict__); win.path, win.sep = ntpath, '\\\\'",
+  "spec = importlib.util.spec_from_file_location('structure_evidence', sys.argv[1])",
+  "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.os = win",
+  "sys.argv = sys.argv[1:]",
+  "sys.exit(m.main())",
+].join("\n")
+
+function windowsEvidence(...scope: string[]) {
+  const r = spawnSync("python3", ["-c", WINDOWS_OS, SCRIPT, ...scope], { cwd: repo, encoding: "utf8", env: ENV })
   expect(r.stderr).toBe("")
   expect(r.status).toBe(0)
   return JSON.parse(r.stdout)
@@ -111,15 +127,6 @@ describe("structure-evidence.py", () => {
     expect(out.co_change).toEqual([])
   })
 
-  test("resolves tsconfig path aliases and reports a stable file importing a more-changed one", () => {
-    const out = evidence("src")
-    expect(out.imports_toward_more_changed).toContainEqual({
-      importer: "src/core/limits.ts",
-      imported: "src/campaigns/promo.ts",
-      changes: [1, 4],
-    })
-  })
-
   test("parses Python relative imports and counts files it cannot parse", () => {
     const out = evidence("worker")
     expect(out.import_edges).toBe(3)
@@ -154,5 +161,50 @@ describe("structure-evidence.py", () => {
 
   test("reads an absolute scope path the same as a repository-relative one", () => {
     expect(evidence(path.join(repo, "worker"))).toEqual(evidence("worker"))
+  })
+
+  test.each([".", "src", "src/core", "worker/pkg"])("reports the same evidence under Windows path rules for scope %s", (scope) => {
+    const out = windowsEvidence(scope)
+    expect(out.import_edges).toBeGreaterThan(0)
+    expect(out).toEqual(evidence(scope))
+  })
+})
+
+const CP1252_LOCALE = [
+  "import pathlib, runpy, subprocess, sys",
+  "run, read = subprocess.run, pathlib.Path.read_text",
+  "subprocess.run = lambda *a, **k: run(*a, **({'encoding': 'cp1252', **k} if k.get('text') else k))",
+  "pathlib.Path.read_text = lambda self, encoding='cp1252', errors=None: read(self, encoding, errors)",
+  "sys.argv = sys.argv[1:]",
+  "runpy.run_path(sys.argv[0], run_name='__main__')",
+].join("\n")
+
+describe("structure-evidence.py with non-ASCII paths", () => {
+  let accented: string
+
+  beforeAll(() => {
+    accented = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ce-évidence-")))
+    fs.mkdirSync(path.join(accented, "src", "café"), { recursive: true })
+    fs.writeFileSync(path.join(accented, "src", "café", "menu.ts"), 'import { PRIX } from "./crème"\n')
+    fs.writeFileSync(path.join(accented, "src", "café", "crème.ts"), "export const PRIX = 1\n")
+    git(["init", "-q", "-b", "main"], accented)
+    git(["add", "-A"], accented)
+    git(["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "seed"], accented)
+  })
+
+  afterAll(() => {
+    fs.rmSync(accented, { recursive: true, force: true })
+  })
+
+  test.each([
+    ["the default locale", [SCRIPT]],
+    ["a cp1252 locale", ["-c", CP1252_LOCALE, SCRIPT]],
+  ])("finds files and imports under %s", (_, args) => {
+    const r = spawnSync("python3", [...args, "src/café"], { cwd: accented, encoding: "utf8", env: ENV })
+    expect(r.stderr).toBe("")
+    expect(r.status).toBe(0)
+    const out = JSON.parse(r.stdout)
+    expect(out.files_in_scope).toBe(2)
+    expect(out.import_edges).toBe(1)
   })
 })

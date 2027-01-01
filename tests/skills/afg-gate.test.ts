@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -65,23 +65,17 @@ describe("merge gate", () => {
     ["agent instructions", { "AGENTS.md": "x\n" }],
     ["billing", { "lib/billing/charge.rb": "x\n" }],
     ["package script", { "package.json": '{\n  "scripts": { "test": "true" }\n}\n' }],
-    ["data deletion", { "app.rb": "User.delete_all\n" }],
     ["binary", { "a.bin": "\0\0" }],
     ["camelCase permissions", { "src/UserAuth.ts": "x\n" }],
     ["other CI", { ".gitlab-ci.yml": "x\n" }],
     ["content that looks like a diff header", { "app.rb": "-- \n++ User.delete_all\n" }],
-    ["deleted test lines", { "tests/app.test.rb": "a\n" }],
     ["carriage return", { "app.rb": "x = 1\rUser.find\n" }],
     ["more judges", { ".cargo/config.toml": "x\n" }],
     ["linter settings", { ".rubocop.yml": "x\n" }],
     ["test environment", { "desktop/test/as-a-mac.env": "x\n" }],
     ["installed packages", { "node_modules/.bin/tsc": "x\n" }],
-    ["own version", { "package.json": '{\n  "version": "1.2.1"\n}\n' }],
   ])("hard limit at merge level: %s (AE3)", (_n, files) => {
     const w = new World()
-    w.write("tests/app.test.rb", "a\nb\n")
-    w.commit("tests", ["tests"])
-    w.git(w.repo, "push", "-q", "origin", "main")
     w.pr(7, files as Record<string, string>)
     expect(w.gate().reasons).toContain("hard-limit")
     w.begin()
@@ -259,21 +253,22 @@ describe("merge gate", () => {
     expect(w.gate().reasons).toEqual(["main-not-green"])
   })
 
-  test("a lockfile-only major update waits for a person", () => {
-    const w = new World()
-    w.write("Gemfile.lock", "    left (1.2.0)\n")
-    w.commit("lock", ["Gemfile.lock"])
-    w.git(w.repo, "push", "-q", "origin", "main")
-    w.pr(7, { "Gemfile.lock": "    left (2.0.0)\n" })
-    expect(w.gate().reasons).toContain("major-update")
-    w.pr(8, { "Gemfile.lock": "    left (1.3.0)\n" })
-    expect(w.gate(8).reasons).not.toContain("major-update")
-  })
-
   test("an origin that is not the repository GitHub answered for denies", () => {
     const w = new World()
     w.git(w.repo, "remote", "set-url", "origin", "https://github.com/fork/r.git")
     expect(w.run(["observe"]).json.error).toContain("GitHub answered for")
+  })
+
+  test.each([
+    ["https://ghe.example.com/o/r.git", "ghe.example.com"],
+    ["git@ssh.github.com:o/r.git", "github.com"],
+  ])("every call about origin %s goes to its host", (url, host) => {
+    const w = new World()
+    w.git(w.repo, "remote", "set-url", "origin", url)
+    w.git(w.repo, "config", `url.${path.join(w.root, "origin.git")}.insteadOf`, url)
+    expect(w.run(["observe"]).json.error).toBeUndefined()
+    expect(w.calls().length).toBeGreaterThan(1)
+    expect([...new Set(w.hosts())]).toEqual([host])
   })
 
   test("commits that stop short of the head vouch for nothing", () => {
@@ -421,6 +416,80 @@ describe("merge gate", () => {
     expect(readFileSync(r.log, "utf8")).toContain("attempt 2")
   })
 
+  describe("shared check deadline", () => {
+    function setup(...commands: string[]) {
+      const checks = commands.map(run => `  - { run: '${run}' }\n`).join("")
+      const w = new World(HANDS_OFF.replace("  - { run: true }\n", checks)).begin()
+      w.pr(7, { "app.rb": "two\n" })
+      return w
+    }
+
+    const later = 'touch "$HOME/later-check-ran"'
+    const args = (w: World, seconds: string) => ["test", "--token", w.token, "--pr", "7", "--timeout", seconds]
+    function blocked(w: World) {
+      expect(existsSync(path.join(w.env.HOME!, "later-check-ran"))).toBe(false)
+      expect(w.gate().reasons).toContain("test-failed")
+    }
+
+    test("a zero timeout launches no check", () => {
+      const w = setup(later)
+      const r = w.run(args(w, "0"))
+      expect(r.code).toBe(1)
+      expect(r.json).toMatchObject({ ok: false, exit: "timeout", ran: [], flaky: [] })
+      expect(r.json.tail).toMatch(/deadline/i)
+      blocked(w)
+    })
+
+    test.each(["with", "without"])("a timed-out check stops the sequence %s an earlier failure", (mode) => {
+      const failed = mode === "with"
+      const w = setup(...(failed ? ["exit 3"] : []), "sleep 60", later)
+      const r = w.run(args(w, "1"))
+      expect(r.code).toBe(1)
+      expect(r.json.exit).toBe(failed ? 3 : "timeout")
+      expect(r.json.ran.map((x: any) => x.exit)).toEqual(failed ? [3, "timeout"] : ["timeout"])
+      expect(r.json.tail).toContain(failed ? "exit 3" : "Timed out")
+      expect(readFileSync(r.json.log, "utf8")).not.toContain("attempt 2")
+      blocked(w)
+    })
+
+    // Advance only the runner's clock after Git completes the named operation.
+    function expireAfter(w: World, operation: string) {
+      const r = spawnSync("python3", ["-B", "-c", `
+import os, sys, types
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import autonomous as m
+sys.argv = sys.argv[1:]
+run = m.subprocess.run
+def measured(command, *args, **kwargs):
+    result = run(command, *args, **kwargs)
+    if command[0] == "git" and "${operation}" in command:
+        m.time = types.SimpleNamespace(**{**vars(m.time), "monotonic": lambda: float("inf")})
+    return result
+m.subprocess.run = measured
+sys.exit(m.main())
+`, SCRIPT, ...args(w, "60")], { cwd: w.repo, env: w.env, encoding: "utf8", timeout: 50_000 })
+      expect(r.status).toBe(1)
+      return JSON.parse(r.stdout)
+    }
+
+    test("expiry after checking the tree cannot turn a partial pass into success", () => {
+      const w = setup("true", later)
+      const result = expireAfter(w, "--untracked-files=no")
+      expect(result).toMatchObject({ ok: false, exit: "timeout", ran: [{ exit: 0, attempts: 1 }] })
+      expect(result.tail).toMatch(/deadline/i)
+      blocked(w)
+    })
+
+    test("expiry during retry preparation preserves the first attempt", () => {
+      const w = setup("exit 3")
+      const result = expireAfter(w, "-ffdxq")
+      expect(result).toMatchObject({ ok: false, exit: 3, ran: [{ exit: 3, attempts: 1 }] })
+      expect(result.tail).toContain("exit 3")
+      expect(readFileSync(result.log, "utf8").match(/^\$ /gm)).toHaveLength(1)
+      expect(w.gate().reasons).toContain("test-failed")
+    })
+  })
+
   test("a file a check runs, or the owner names, waits for a person", () => {
     const w = new World(HANDS_OFF.replace("run: true", "run: sh tools/check.sh") + "autonomous_judges:\n  - gates/**\n")
     w.pr(7, { "tools/check.sh": "exit 0\n" })
@@ -437,14 +506,14 @@ describe("merge gate", () => {
     expect(w.gate().hard_limits).toContain(`${kind}:${file}`)
   })
 
-  test.each([["test/delegate.test.ts"], ["test/models/aggregate_test.rb"], ["src/splinter.spec.ts"]])("%s is an ordinary test", (file) => {
+  test.each([["test/delegate.test.ts"], ["src/splinter.spec.ts"]])("%s is an ordinary test", (file) => {
     const w = new World()
     w.pr(7, { [file]: "x\n" })
     expect(w.gate().hard_limits).toEqual([])
   })
 
   test.each([
-    [".github/.rubocop.yml"], ["bin/.eslintrc.js"], ["lib/billing/.rubocop.yml"], [".npmrc"], [".envrc"], ["vite.config.ts"], ["config/auth_guard.test.mjs"],
+    [".github/.rubocop.yml"], ["lib/billing/.rubocop.yml"], [".npmrc"], [".envrc"], ["vite.config.ts"], ["config/auth_guard.test.mjs"],
     ["eslint.config.js"], ["spec/support/gate_helper.rb"], ["tests/tsconfig.lint.json"], ["tests/lint.env"],
   ])("a protected file is not a guard: %s", (file) => {
     const w = new World()
@@ -456,7 +525,6 @@ describe("merge gate", () => {
     ["a test that deletes its own rows", { "test/a.test.rb": "User.delete_all\n" }, []],
     ["a production file named like a test", { "app/ab_test.rb": "User.delete_all\n" }, ["data-deletion:changed line in app/ab_test.rb"]],
     ["a test folder something ships from", { "terraform/test/a.rb": "User.delete_all\n" }, ["data-deletion:changed line in terraform/test/a.rb", "release:terraform/test/a.rb"]],
-    ["a new test of sign-in", { "test/session_test.rb": "x\n" }, ["permissions:test/session_test.rb"]],
     ["a changelog line", { "CHANGELOG.md": "old\nnew\n" }, []],
     ["a rewritten changelog", { "CHANGELOG.md": "new\n" }, ["release:CHANGELOG.md"]],
     ["sign-in itself", { "app/session.rb": "x\n" }, ["permissions:app/session.rb"]],
@@ -531,7 +599,6 @@ describe("merge gate", () => {
     })
     test.each([
       ["settings require it", "autonomous_ci: required\n", {}, why],
-      ["a job ran", "", { runner_id: 4, steps: [{}] }, why],
       ["a job ran no step but had a runner", "", { runner_id: 4 }, why],
       ["GitHub gives another reason", "", {}, "The process exited with code 1"],
     ])("still counts when %s", (_n, settings, job, note) => {

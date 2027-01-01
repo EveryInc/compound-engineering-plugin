@@ -1,6 +1,7 @@
 ---
 title: "Porting POSIX process supervision to native Windows: the primitives that fail silently"
 date: 2026-07-24
+last_updated: 2026-12-30
 category: architecture-patterns
 module: "skills (peer-job-runner.py, byte-duplicated across ce-doc-review, ce-code-review, ce-pov, ce-work, ce-plan, ce-brainstorm; ce-babysit-pr/scripts/pr-snapshot)"
 problem_type: architecture_pattern
@@ -66,6 +67,14 @@ So a cross-process teardown (a reap running after the supervisor died) needs a s
 mechanism: a `CreateToolhelp32Snapshot` walk. That works **because Windows never reparents
 orphans** — a dead pid still appears as `th32ParentProcessID` on its live children. This is
 the exact inverse of POSIX, where orphans reparent to init and the parent pid is gone.
+
+**The dangling parent pid also matches strangers.** Windows recycles pids, so a new worker can
+be given the pid that an older, unrelated process still names as its dead parent. A walk that
+trusts `th32ParentProcessID` alone then terminates that process and everything under it. Checking
+whether the leader's pid was reused *after* it exited does not catch this, because the collision
+is there from the moment the worker starts. Compare creation times on every edge instead: a real
+child never starts before its parent. Skip a process whose creation time cannot be read, since a
+leaked child costs less than killing something the user is running.
 
 ```
 POSIX:   pgid survives leader        -> killpg sweeps orphans
@@ -225,7 +234,8 @@ Teardown that actually sweeps:
 alive = _win_pid_alive(root_pid)
 if job_name and _win_terminate_job(job_name):   # primary: reaches exited-leader children
     return alive
-for pid in _win_descendants_deepest_first(root_pid):  # fallback: dangling-ppid snapshot walk
+# fallback: dangling-ppid snapshot walk, keeping only children that started after their parent
+for pid in _tree_descendant_pids(root_pid, root_start, children_map, _win_process_start_time):
     _win_terminate_pid(pid)
 if alive:
     _win_terminate_pid(root_pid)

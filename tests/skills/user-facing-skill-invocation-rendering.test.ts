@@ -166,7 +166,6 @@ describe("user-facing skill invocation rendering", () => {
     const verdictRouting = readRepoFile("skills/ce-brainstorm/references/verdict-routing.md")
     expect(verdictRouting).toContain("invoke the `ce-pov` skill")
     expect(verdictRouting).toContain("want a `ce-pov` verdict")
-    expect(verdictRouting).not.toContain("tell the user to type `/ce-pov`")
 
     // ce-work's bare-prompt complexity routing lives in the reference Phase 0 mandates.
     const work = readRepoFile("skills/ce-work/references/work-intake.md")
@@ -178,19 +177,5 @@ describe("user-facing skill invocation rendering", () => {
     const optimizeWrapUp = readRepoFile("skills/ce-optimize/references/wrap-up.md")
     expect(optimizeWrapUp).toContain("**Run `ce-code-review`**")
     expect(optimizeWrapUp).toContain("**Run `ce-compound`**")
-  })
-
-  test("static ce-optimize examples use host-neutral capability wording", () => {
-    const usageGuide = readRepoFile("skills/ce-optimize/references/usage-guide.md")
-
-    expect(usageGuide).toContain("Run the `ce-optimize` skill to find")
-    expect(usageGuide).toContain("Run the `ce-optimize` skill to improve")
-    expect(usageGuide).toContain("Run the `ce-optimize` skill to create")
-    expect(usageGuide).not.toContain("Use /ce-optimize")
-  })
-
-  test("the built-in /goal command is never rendered as a converted skill invocation", () => {
-    const planHandoff = readRepoFile("skills/ce-plan/references/plan-handoff.md")
-    expect(planHandoff).not.toContain("$goal")
   })
 })

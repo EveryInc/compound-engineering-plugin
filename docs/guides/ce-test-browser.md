@@ -4,7 +4,7 @@
 
 `ce-test-browser` is on-demand browser testing. It maps changed files to routes, reads what the project's automated tests already assert about them, checks (or, in pipeline mode, starts) the dev server, drives each affected page with live checks aimed at what those tests leave open, captures rendered state and screenshots, pauses for human checks on external flows, and prints a structured summary that recommends a regression test for each gap it found.
 
-It tests and reports, and it does not write tests. It is not `ce-dogfood` (autonomous QA that fixes small breakages and writes a durable report), not `ce-polish` (you sit with a working feature and talk about feel), and not `ce-test-xcode` (iOS simulator).
+It tests and reports, and it does not write tests. It is not `ce-dogfood` (autonomous QA that fixes small breakages and writes a durable report), and not `ce-polish` (you sit with a working feature and talk about feel).
 
 Default is manual: you own the server. `mode:pipeline` is for `lfg` and other unattended runners.
 
@@ -226,7 +226,6 @@ Yes when review is report-only (default markdown or `mode:agent`). `apply:local`
 ## See Also
 
 - [`ce-dogfood`](./ce-dogfood.md): same kind of browser pass, plus autonomous fixes and a durable report
-- [`ce-test-xcode`](./ce-test-xcode.md): iOS simulator equivalent
 - [`lfg`](./lfg.md): calls this with `mode:pipeline`
 - [`ce-commit-push-pr`](./ce-commit-push-pr.md): PR body can carry the summary
 - [`ce-setup`](./ce-setup.md): whether `agent-browser` is installed, and how to install it

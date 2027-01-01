@@ -27,8 +27,7 @@ describe("ce-dogfood always-loaded body pins", () => {
     expect(body).toMatch(/never dogfood the trunk/i)
     // A PR target is diffable even when its head branch is named main.
     expect(body).toMatch(/PR identity/i)
-    expect(body).toMatch(/ce-worktree/)
-    expect(body).toContain("ce-dogfood-XXXXXX")
+    expect(body).toMatch(/in a separate worktree, without asking/)
     expect(body).toMatch(/auto-fix only what is small/i)
   })
 
@@ -65,7 +64,6 @@ describe("ce-dogfood relocated procedure stays in references/phases.md", () => {
     "gh pr view <number> --json headRefName,isCrossRepository",
     "flowchart TD",
     "STRATEGY.md",
-    "paper cut",
     "Decisions for a human",
     "one logical fix per commit",
     "references/agent-browser-driver.md",
@@ -79,7 +77,7 @@ describe("ce-dogfood relocated procedure stays in references/phases.md", () => {
   }
 
   test("phase 0 isolates and resumes without asking", () => {
-    expect(phases).toMatch(/Isolate it without asking/)
+    expect(phases).toMatch(/test it in a linked worktree, without asking/)
     expect(phases).toMatch(/resume it without asking/)
     expect(phases).not.toMatch(/Offer isolation/)
   })
@@ -88,13 +86,12 @@ describe("ce-dogfood relocated procedure stays in references/phases.md", () => {
 describe("ce-dogfood agent-browser driver reference", () => {
   const driver = readFileSync(path.join(SKILL_DIR, "references", "agent-browser-driver.md"), "utf8")
 
+  // The bootstrap and the flags this skill adds are pinned. Generic commands are not:
+  // the core guide the bootstrap loads is the command reference for the installed version.
   for (const command of [
     "command -v agent-browser",
     "agent-browser skills get core",
-    "agent-browser snapshot -i",
-    "agent-browser errors",
-    "agent-browser --headed open",
-    "agent-browser --session viewer open",
+    "agent-browser --headed --session <name> open",
   ]) {
     test(`driver reference keeps: ${command}`, () => {
       expect(driver).toContain(command)

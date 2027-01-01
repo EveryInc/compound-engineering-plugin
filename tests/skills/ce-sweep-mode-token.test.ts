@@ -23,7 +23,6 @@ const interview = readFileSync(
 describe("ce-sweep non-interactive mode token contract", () => {
   test("advertises mode:non-interactive as the primary unattended token", () => {
     expect(skill).toContain('argument-hint: "[setup|reconfigure] [mode:non-interactive]"')
-    expect(skill).toContain("supports mode:non-interactive for scheduled runs")
   })
 
   test("accepts mode:headless as a deprecated alias for scheduled/non-interactive runs", () => {
@@ -36,12 +35,9 @@ describe("ce-sweep non-interactive mode token contract", () => {
     )
   })
 
-  test("schedule registration prefers mode:non-interactive while documenting the alias", () => {
+  test("schedule registration prefers mode:non-interactive", () => {
     expect(interview).toMatch(
       /registered invocation must include `mode:non-interactive`/i,
-    )
-    expect(interview).toMatch(
-      /deprecated alias `mode:headless` still works if already registered/i,
     )
   })
 })

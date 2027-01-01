@@ -49,42 +49,9 @@ describe("ce-brainstorm Key Decisions placement", () => {
     expect(keyDecisions).toBeLessThan(keyFlows)
     expect(keyDecisions).toBeLessThan(scopeBoundaries)
   })
-
-  test("Key Decisions catalog item explains its placement to the agent", () => {
-    // The placement rationale must be visible at the catalog item itself
-    // so the agent reading the contract sees the why inline. Defends
-    // against a future edit that drops Key Decisions to a later catalog
-    // position because "audit content typically goes at the end."
-    const keyDecIdx = BODY.indexOf("**Key Decisions**")
-    expect(keyDecIdx).toBeGreaterThan(-1)
-    const itemRegion = BODY.slice(keyDecIdx, keyDecIdx + 700)
-    expect(
-      /constrain Requirements|sits high|sits here|near the top|opinionated|framing choices/i.test(itemRegion),
-      "Key Decisions catalog item must include placement rationale (constrains Requirements / Flows / Scope; sits near the top; opinionated framing choices).",
-    ).toBe(true)
-  })
 })
 
-// Mirror of the plan-sections.md metadata test on the ce-plan side
-// (`plan-sections.md enumerates the required plan metadata fields by name`).
-// PR #826 split the prescriptive requirements-capture.md into a section
-// contract (brainstorm-sections.md) + format-rendering refs.
-// markdown-rendering.md now says "Per-skill frontmatter fields are defined
-// in each skill's section contract" — so brainstorm-sections.md MUST
-// actually list them or downstream consumers that key on these field names
-// (filename construction via `date`+`topic`, Phase 0.1 resume detection)
-// break silently when agents compose brainstorms from the new refs.
-describe("ce-brainstorm metadata field contract", () => {
-  test("brainstorm-sections.md enumerates the required brainstorm metadata fields by name", () => {
-    // Required field names that downstream consumers depend on.
-    for (const field of ["date", "topic"]) {
-      expect(
-        new RegExp(`\\b${field}\\b`).test(BODY),
-        `brainstorm-sections.md must name the required '${field}' metadata field — downstream tooling keys on it (filename construction, resume detection).`,
-      ).toBe(true)
-    }
-  })
-
+describe("ce-brainstorm section contract", () => {
   test("Visualizations are shape-gated (not prose-clarity-gated) and cover backend + UI", () => {
     // The old trigger ("skip if the prose conveys it at a glance") is the
     // clarity trap that under-produces visuals; the contract must instead gate

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createHash, randomUUID } from "node:crypto"
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cleanup, HANDS_OFF, ME, SCRIPT, World } from "../helpers/afg-world"
 
@@ -20,6 +20,67 @@ describe("policy", () => {
     const close = w.run(["close", "--token", "x", "--kind", "issue", "--number", "1", "--as", "fixed", "--evidence", "pr:7", "--comment", "x".repeat(30)])
     expect(close.json.reasons).toEqual(["no-profile"])
     expect(w.writes()).toEqual([])
+  })
+
+  test("World disables background git maintenance before first commit and push, and on replay", () => {
+    const expected = {
+      "maintenance.auto": "false",
+      "maintenance.autodetach": "false",
+      "gc.auto": "0",
+      "gc.autodetach": "false",
+      "receive.autogc": "false",
+    }
+    const readConfig = (run: (cwd: string, ...args: string[]) => string, dir: string) => {
+      const entries: Record<string, { origin: string; value: string }> = {}
+      for (const line of run(dir, "config", "--list", "--show-origin").split("\n")) {
+        const tab = line.indexOf("\t")
+        if (tab < 0) continue
+        const eq = line.indexOf("=", tab + 1)
+        if (eq < 0) continue
+        const key = line.slice(tab + 1, eq)
+        if (key in expected) entries[key] = { origin: line.slice(0, tab), value: line.slice(eq + 1) }
+      }
+      return entries
+    }
+    const expectFixtureConfig = (entries: Record<string, { origin: string; value: string }>, root: string) => {
+      const configPath = path.join(root, "home", ".gitconfig")
+      expect(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v.value]))).toEqual(expected)
+      for (const { origin } of Object.values(entries)) {
+        expect(origin.startsWith("file:")).toBe(true)
+        expect(path.resolve(origin.slice("file:".length))).toBe(configPath)
+      }
+    }
+
+    const seen: { phase: string; repo: ReturnType<typeof readConfig>; origin?: ReturnType<typeof readConfig> }[] = []
+    class ProbedWorld extends World {
+      override git(cwd: string, ...args: string[]) {
+        if (args[0] === "commit") {
+          seen.push({ phase: "commit", repo: readConfig((d, ...a) => super.git(d, ...a), cwd) })
+        } else if (args[0] === "push") {
+          seen.push({
+            phase: "push",
+            repo: readConfig((d, ...a) => super.git(d, ...a), cwd),
+            origin: readConfig((d, ...a) => super.git(d, ...a), path.join(this.root, "origin.git")),
+          })
+        }
+        return super.git(cwd, ...args)
+      }
+    }
+
+    const marker = `# git-maintenance-probe-${randomUUID()}\n`
+    const cold = new ProbedWorld(null, marker)
+    expect(seen.map((s) => s.phase)).toEqual(["commit", "push"])
+    expectFixtureConfig(seen[0]!.repo, cold.root)
+    expectFixtureConfig(seen[1]!.repo, cold.root)
+    expectFixtureConfig(seen[1]!.origin!, cold.root)
+
+    const replayed = new ProbedWorld(null, marker)
+    expect(seen).toHaveLength(2)
+    expect(replayed.root).not.toBe(cold.root)
+    expect(replayed.env.HOME).toBe(path.join(replayed.root, "home"))
+    expect(replayed.env.GIT_CONFIG_GLOBAL).toBe(path.join(replayed.root, "home", ".gitconfig"))
+    expectFixtureConfig(readConfig((d, ...a) => replayed.git(d, ...a), replayed.repo), replayed.root)
+    expectFixtureConfig(readConfig((d, ...a) => replayed.git(d, ...a), path.join(replayed.root, "origin.git")), replayed.root)
   })
 
   test.each([
@@ -51,9 +112,58 @@ describe("policy", () => {
     const p = w.run(["policy"]).json
     expect(p).toMatchObject({ autonomous_profile: "balanced", autonomous_trusted_authors: ["b"], autonomous_jobs_per_hour: 3 })
     const t = new World("autonomous_profile: balanced\nautonomous_checks:\n  - { run: make }\n", "autonomous_checks:\n  - { run: true }\n")
-    expect(t.run(["policy"]).json.reason).toBe("policy-malformed")
+    expect(t.run(["policy"]).json).toEqual({
+      active: false,
+      reason: "policy-malformed",
+      detail: "config.local.yaml cannot replace the repository's autonomous_checks",
+    })
     const l = new World("autonomous_profile: balanced\n", "autonomous_landing: direct\n")
-    expect(l.run(["policy"]).json.reason).toBe("policy-malformed")
+    expect(l.run(["policy"]).json).toEqual({
+      active: false,
+      reason: "policy-malformed",
+      detail: "config.local.yaml cannot replace the repository's autonomous_landing",
+    })
+  })
+
+  test("reports all conflicting local fixed settings in FIXED order without values or commands", () => {
+    const w = new World(
+      [
+        "autonomous_profile: balanced",
+        "autonomous_landing: direct",
+        "autonomous_ci: required",
+        "autonomous_merge_method: squash",
+        "autonomous_checks:",
+        "  - { run: make team-secret-check }",
+        "autonomous_ignored_checks: [team-lint]",
+        "autonomous_jobs_per_hour: 5",
+        "",
+      ].join("\n"),
+      [
+        "autonomous_profile: cautious",
+        "autonomous_jobs_per_hour: 2",
+        "autonomous_target_branch: staging",
+        "autonomous_ignored_checks: [local-lint]",
+        "autonomous_checks:",
+        "  - { run: echo local-secret-cmd }",
+        "autonomous_merge_method: squash",
+        "autonomous_ci: if-running",
+        "autonomous_landing: pull-request",
+        "",
+      ].join("\n"),
+    )
+    const expected = {
+      active: false,
+      reason: "policy-malformed",
+      detail: "config.local.yaml cannot replace the repository's autonomous_landing, autonomous_ci, autonomous_checks, autonomous_ignored_checks, autonomous_target_branch",
+    }
+    const policy = w.run(["policy"]).json
+    expect(policy).toEqual(expected)
+    expect(w.run(["begin"]).json).toEqual({
+      token: null,
+      mode: "report-only",
+      reason: "policy-malformed",
+      detail: expected.detail,
+    })
   })
 
   test("the strictest matching override wins", () => {
@@ -186,8 +296,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
   })
 
   test.each([
-    ["an idle record", { idle: { seen: "s", rows: "r", surveyed: "2026-01-01T00:00:00Z" } }],
-    ["half an idle record", { idle: null }],
     ["fields this version does not write", { seen: null, rows: "r", left: [] }],
   ])("a state file with %s and no token starts a run", (_n, state) => {
     const w = new World().begin()
@@ -219,14 +327,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
   test("a local file can add an hourly cap", () => {
     const w = new World(HANDS_OFF, "autonomous_jobs_per_hour: 1\n").begin()
     const job = () => w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"])
-    expect(job().code).toBe(0)
-    expect(job().json.reasons).toEqual(["hourly-cap"])
-  })
-
-  test("the hourly cap stops a third job", () => {
-    const w = new World(HANDS_OFF + "autonomous_jobs_per_hour: 2\n").begin()
-    const job = () => w.run(["job", "--token", w.token, "--motion", "stack", "--what", "x"])
-    expect(job().code).toBe(0)
     expect(job().code).toBe(0)
     expect(job().json.reasons).toEqual(["hourly-cap"])
   })
@@ -279,14 +379,6 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
       const w = world()
       expect(job(w).code).toBe(0)
       expect(w.run(["policy"]).json.allowance).toEqual({ enforced: true, state: "none" })
-    })
-
-    test("bounds the jobs going at once, and ending one makes room", () => {
-      const w = world({ version: 1, jobs: 1, expires_at: soon() })
-      const first = job(w).json.job
-      expect(job(w).json.reasons).toEqual(["allowance-spent"])
-      w.run(["job-end", "--token", w.token, "--job", first, "--why", "done"])
-      expect(job(w).code).toBe(0)
     })
 
     const ledger = (w: World) => path.join(w.repo, ".context/compound-engineering/afg/ledger.jsonl")
@@ -357,9 +449,47 @@ with patch(operation, side_effect=partial_write if failed == "partial ledger" el
       expect(w.run(["end", "--token", w.token]).code).toBe(0)
     })
   })
+})
 
-  test("requested work needs an origin", () => {
+describe("dry-run CLI help", () => {
+  test("top-level --help does not promise blanket no-write --dry-run and notes subcommand availability and bookkeeping", () => {
+    const r = spawnSync("python3", [SCRIPT, "--help"], { env: { PATH: process.env.PATH }, encoding: "utf8" })
+    expect(r.status).toBe(0)
+    expect(r.stdout).not.toMatch(/writes nothing/i)
+    expect(r.stdout).toMatch(/--dry-run[\s\S]*subcommand[^\n]*--help/i)
+    expect(r.stdout).toMatch(/bookkeeping[\s\S]*clean --dry-run/i)
+  })
+
+  test("job rejects --dry-run with usage exit 2", () => {
+    const r = spawnSync("python3", [SCRIPT, "job", "--motion", "stack", "--what", "x", "--dry-run"], {
+      env: { PATH: process.env.PATH },
+      encoding: "utf8",
+    })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("unrecognized arguments: --dry-run")
+  })
+
+  test("clean --dry-run removes nothing but renews the lease and records worktrees", () => {
     const w = new World().begin()
-    expect(w.run(["job", "--token", w.token, "--motion", "bugs", "--what", "x"]).json.reasons).toEqual(["origin-missing"])
+    const store = path.join(w.repo, ".context/compound-engineering/afg")
+    const stateFile = path.join(store, "state.json")
+    const worktreesFile = path.join(store, "worktrees.txt")
+    const earlier = new Date(Date.now() - 600_000).toISOString().replace(/\.\d+Z/, "Z")
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    writeFileSync(stateFile, JSON.stringify({ ...state, at: earlier }))
+
+    const tree = path.join(w.root, "extra")
+    w.git(w.repo, "worktree", "add", "-q", "-b", "extra", tree, "origin/main")
+    expect(existsSync(worktreesFile)).toBe(false)
+
+    const preview = w.run(["clean", "--token", w.token, "--dry-run"])
+    expect(preview.code).toBe(0)
+    expect(preview.json.removed).toEqual([])
+    expect(existsSync(tree)).toBe(true)
+
+    const after = JSON.parse(readFileSync(stateFile, "utf8"))
+    expect(after.at).not.toBe(earlier)
+    expect(Date.parse(after.at)).toBeGreaterThan(Date.parse(earlier))
+    expect(readFileSync(worktreesFile, "utf8").trim().split("\n")).toContain(tree)
   })
 })

@@ -58,7 +58,7 @@ Before reading anything, it says in a few sentences which sessions it will read 
 
 ### This session by default, any scope on request
 
-The default is the session you are in, because that is the work you can still remember. A wider scope searches every harness's session store on your machine and keeps the sessions whose working directory is this repo's main checkout or one of its worktrees. Subagent sessions count toward their parent. A wide run reads conversation from at most about 20 of the most promising sessions and names the rest in its coverage line.
+The default is the session you are in, because that is the work you can still remember. A wider scope searches every harness's session store on your machine and keeps the sessions whose working directory is this repo's main checkout or one of its worktrees. For a deleted worktree outside the checkout, Claude Code's session must record both the worktree path and the checkout it started from. Subagent sessions count toward their parent. A wide run reads conversation from at most about 20 of the most promising sessions and names the rest in its coverage line.
 
 ### Every candidate needs a recorded cost and a current-tree check
 

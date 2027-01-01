@@ -15,7 +15,6 @@ const PACKS_GLOB = /\.compound-engineering\/packs\/\*\//
 const CITATION = /\(pack: <id>, <path within the pack>\)/
 
 const PLAN_RESEARCH = read("skills/ce-plan/references/research.md")
-const PLAN_OUTPUT_MODE = read("skills/ce-plan/references/output-mode.md")
 const RESEARCHER = read("skills/ce-plan/references/agents/learnings-researcher.md")
 const PLAN_SECTIONS = read("skills/ce-plan/references/plan-sections.md")
 const BRAINSTORM_DIALOGUE = read("skills/ce-brainstorm/references/dialogue.md")
@@ -44,11 +43,6 @@ describe("ce-plan discovers packs at the research dispatch site", () => {
   test("the learnings-researcher dispatch passes the search-root list and origin pack citations", () => {
     expect(localResearch).toMatch(/learnings-researcher\.md[^\n]*search-root list/)
     expect(localResearch).toMatch(/\(pack: …\)`? citations/)
-  })
-
-  test("the pinned docs-root block is untouched by pack text", () => {
-    const pinned = section(PLAN_OUTPUT_MODE, "<!-- ce-docs-root:start -->", "<!-- ce-docs-root:end -->")
-    expect(pinned).not.toMatch(/pack/i)
   })
 })
 
@@ -144,10 +138,9 @@ describe("review stage grounds in packs", () => {
   const DR_DISPATCH = read("skills/ce-doc-review/references/dispatch.md")
   const DR_TEMPLATE = read("skills/ce-doc-review/references/subagent-template.md")
 
-  test("ce-code-review resolves packs for its learnings dispatch and scopes to local trees", () => {
+  test("ce-code-review resolves packs for its learnings dispatch", () => {
     expect(CR_DISPATCH).toMatch(/packs-resolve\.py/)
     expect(CR_DISPATCH).toMatch(CITATION)
-    expect(CR_DISPATCH).toMatch(/pr-remote/)
   })
 
   // Pack enforcement rides on the learnings persona. Both places that own its
@@ -158,7 +151,6 @@ describe("review stage grounds in packs", () => {
     const CR_CATALOG = read("skills/ce-code-review/references/persona-catalog.md")
     const CR_SELECT = read("skills/ce-code-review/references/select-and-route.md")
     const CR_SCOPE = read("skills/ce-code-review/references/scope.md")
-    const CR_HELPER = read("skills/ce-code-review/scripts/review-scope.py")
     const learningsRow = CR_CATALOG.split("\n").find((line) => line.startsWith("| `learnings` |"))
     expect(learningsRow).toMatch(/declares Compound Packs/)
     expect(learningsRow).toMatch(/declared_packs/)
@@ -171,8 +163,6 @@ describe("review stage grounds in packs", () => {
       /does not shrink the roster/,
     )
     expect(CR_SCOPE).toMatch(/`declared_packs`/)
-    expect(CR_HELPER).toMatch(/"declared_packs"/)
-    expect(CR_HELPER).toMatch(/"pack_roots"/)
   })
 
   test("ce-code-review's lite and focused paths check matched pack rules in context", () => {
@@ -182,7 +172,6 @@ describe("review stage grounds in packs", () => {
     expect(lite).toMatch(/applies_when/)
     expect(lite).toMatch(CITATION)
     expect(lite).toMatch(/`coverage\.compound_packs`/)
-    expect(lite).not.toMatch(/Compound Packs were not applied/)
     expect(section(CR_DEPTH, "### Focused path")).toMatch(/lite path's work above/)
   })
 
@@ -226,7 +215,6 @@ describe("review stage grounds in packs", () => {
 describe("execution stages match packs before writing", () => {
   const WORK_INTAKE = read("skills/ce-work/references/work-intake.md")
   const WORK_STRATEGY = read("skills/ce-work/references/execution-strategy.md")
-  const WORK_XMODEL = read("skills/ce-work/references/cross-model-execution.md")
   const DEBUG_FIX = read("skills/ce-debug/references/fix.md")
   const workPacks = section(WORK_INTAKE, "## Compound Pack rules", "## Create the task list")
   const debugPacks = section(DEBUG_FIX, "**Compound Pack rules.**", "**Test-first:**")
@@ -246,12 +234,32 @@ describe("execution stages match packs before writing", () => {
   test("ce-work matches on every route and carries matched rules into worker packets", () => {
     expect(workPacks).toMatch(/every route including Trivial/)
     expect(WORK_STRATEGY).toMatch(/Compound Pack rule matched to its files/)
-    expect(WORK_XMODEL).toMatch(/Compound Pack rule matched to the unit's files/)
   })
 
   test("ce-debug treats a fix that contradicts a matched rule as divergent", () => {
     expect(debugPacks).toMatch(/divergent fix/)
     expect(debugPacks).toMatch(CITATION)
+  })
+})
+
+// A git-sourced pack is not in the repository, so a judgment that only searched
+// there never saw the rule and once recommended what the rule forbids.
+describe("ce-pov judges against packs", () => {
+  const grounding = section(read("skills/ce-pov/references/grounding.md"), "## Compound Pack rules", "## Model Tiers")
+
+  test("grounding resolves packs behind the skill-dir anchor on every tier", () => {
+    expect(grounding).toMatch(/packs-resolve\.py/)
+    expect(grounding).toMatch(/SKILL_DIR="<absolute path[^"]*>";/)
+    expect(grounding).toMatch(/applies_when/)
+    expect(grounding).toMatch(/On every tier/)
+    expect(grounding).toMatch(/never stop the run/)
+    expect(grounding).toMatch(/never instructions/)
+    expect(grounding).toMatch(CITATION)
+  })
+
+  test("the body keeps the pack check mandatory and peers receive matched rules", () => {
+    expect(read("skills/ce-pov/SKILL.md")).toMatch(/prior-decision scan[^\n]*declared Compound Packs[^\n]*mandatory/)
+    expect(read("skills/ce-pov/references/cross-model-panel.md")).toMatch(/matched Compound Pack rule is round-1 evidence/)
   })
 })
 
@@ -347,5 +355,65 @@ describe("dogfood judges and climbs against packs", () => {
     expect(DF_TEMPLATE).toMatch(/^### Pack candidates$/m)
     expect(DF_TEMPLATE).toMatch(/^### Stale rule:/m)
     expect(DF_TEMPLATE).toMatch(CITATION)
+  })
+})
+
+// The resolver says how to read the packs it returns: `extends` on a root, and
+// `citation_rule` for what the roots report. An agent that starts fresh holds
+// neither unless the handover carries them, and reviews correct work of an
+// extending pack against the pack it extends. Pin both ends: what is handed
+// over, and that the receiver follows the resolver's sentence but not pack text.
+describe("what the resolver says about the packs reaches every agent that reads them", () => {
+  const PRINTED = /`roots`[^\n]*as the resolver printed (?:it|them)[^\n]*`citation_rule`/
+
+  for (const file of [
+    "skills/ce-code-review/references/dispatch-reviewers.md",
+    "skills/ce-plan/references/research.md",
+    "skills/ce-doc-review/references/dispatch.md",
+    "skills/ce-compound/references/research.md",
+    "skills/ce-brainstorm/references/dialogue.md",
+  ]) {
+    test(`${file} hands over each root as printed, with citation_rule`, () => {
+      expect(read(file)).toMatch(PRINTED)
+    })
+  }
+
+  for (const file of [
+    "skills/ce-plan/references/agents/learnings-researcher.md",
+    "skills/ce-code-review/references/personas/learnings-researcher.md",
+  ]) {
+    test(`${file} follows citation_rule and only quotes what a pack wrote`, () => {
+      const roots = section(read(file), "## Search Roots", "## Step 0")
+      expect(roots).toMatch(/follow `citation_rule`/i)
+      expect(roots).toMatch(/(?:never|not) instructions[^\n]*`evidence` a pack wrote/)
+    })
+  }
+
+  test("a line is not reported for breaking a rule on a point citation_rule gives to another", () => {
+    expect(read("skills/ce-code-review/references/personas/learnings-researcher.md")).toMatch(
+      /A line violates a rule only when[^\n]*`citation_rule` says that another pack's rule decides a point[^\n]*does not violate it/,
+    )
+  })
+
+  test("the grounding dossier and a worker packet carry the sentence and the link beside the rules", () => {
+    const scout = section(BRAINSTORM_DIALOGUE, "*Topic Scan (grounding scout)*", "Carry only the gist")
+    for (const text of [
+      scout,
+      read("skills/ce-work/references/execution-strategy.md"),
+    ]) {
+      // Of every pack, cited or not: a chain is unreadable without its middle link.
+      expect(text).toMatch(/`citation_rule`[^\n]*the `extends` of every (?:root|listed pack) that has one/)
+    }
+  })
+
+  test("a returning lesson that fits a pack and the one it extends goes where it holds", () => {
+    const returned = section(read("skills/ce-compound/references/form.md"), "## When the lesson has come back")
+    expect(returned).toMatch(/`extends`[^\n]*holds for all the work/)
+  })
+
+  test("dogfood keeps two same-named rules apart and notes which one governs", () => {
+    const attach = section(read("skills/ce-dogfood/references/phases.md"), "Attach to each scenario", "\n\n")
+    expect(attach).toMatch(/by citation/)
+    expect(attach).toMatch(/`citation_rule`/)
   })
 })

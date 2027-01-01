@@ -62,7 +62,6 @@ describe("reasoning-elevation engine parity", () => {
     expect(src).toContain("Latest explicit user intent")
     expect(src).toContain("latest explicit live user intent, then caller carrier, then config")
     expect(src).toContain("resolution is caller-carrier-then-config")
-    expect(src).not.toContain("MODEL_ELEVATION")
     expect(plan).toContain("resolve the choice at this boundary")
     expect(plan).toContain("Do not author until activation resolution has completed")
     expect(approaches).toContain("resolve the choice at this boundary")

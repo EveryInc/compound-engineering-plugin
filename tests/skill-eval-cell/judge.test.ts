@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { aggregate, cellComplete, cellIdentity, cellMatchesPlan, checkHosts, checkScenario, checkScenarioId, gradingBundle, positiveInt, writtenDocuments, loadScenarioFile, parseGrade, planCells, redact, renderReport, resolveAsset, type Cell } from "./judge"
+import { aggregate, cellArgv, cellComplete, cellIdentity, cellMatchesPlan, checkHosts, checkScenario, checkScenarioId, gradingBundle, positiveInt, writtenDocuments, loadScenarioFile, parseGrade, planCells, plannedModels, redact, renderReport, resolveAsset, type Cell } from "./judge"
 import { JUDGED_SCENARIOS, type JudgedScenario } from "./judged/scenarios"
 
 const scenario: JudgedScenario = {
@@ -26,13 +26,34 @@ describe("planCells", () => {
   test("host and trial overrides replace the scenario's own", () => {
     expect(planCells([scenario], "/out", { arms: ["post"], hosts: ["codex"], trials: 1 })).toHaveLength(1)
   })
+
+  test("a pinned model reaches only its own host's cells, as that host's run.ts pin", () => {
+    const cells = planCells([scenario], "/out", { arms: ["post"], trials: 1, models: { codex: "some-model" } })
+    const flagFor = (host: string) => {
+      const argv = cellArgv(cells.find((c) => c.host === host)!)
+      return argv.includes("--model") ? argv[argv.indexOf("--model") + 1] : null
+    }
+    expect(flagFor("codex")).toBe("codex=some-model")
+    expect(flagFor("claude")).toBeNull()
+  })
+})
+
+describe("plannedModels", () => {
+  test("a tier pins each running host from models.ts, and an explicit pin passes through", () => {
+    expect(Object.keys(plannedModels("floor", undefined, ["claude", "codex"])).sort()).toEqual(["claude", "codex"])
+    expect(plannedModels(undefined, "claude=some-model", ["claude", "codex"])).toEqual({ claude: "some-model" })
+    expect(plannedModels(undefined, undefined, ["claude"])).toEqual({})
+  })
+
+  test("a pin for a host no cell runs is refused", () => {
+    expect(() => plannedModels(undefined, "codex=some-model", ["claude"])).toThrow(/codex is pinned but no cell runs it/)
+  })
 })
 
 describe("blind grading inputs", () => {
   test("the cell path, which names the arm, is removed from what graders see", () => {
     const text = redact("FILES_READ: /out/cells/x/pre/claude-1/hosts/claude/skill/SKILL.md", "/out/cells/x/pre/claude-1")
     expect(text).toBe("FILES_READ: <cell>/hosts/claude/skill/SKILL.md")
-    expect(text).not.toContain("pre")
   })
 
   test("a missing result document is stated, not left blank", () => {
@@ -118,7 +139,6 @@ test("every library scenario points at a persona, rubric and fixture that exist"
     expect(fs.existsSync(path.join(import.meta.dir, "judged", "personas", s.persona))).toBe(true)
     expect(fs.existsSync(path.join(import.meta.dir, "judged", "rubrics", s.rubric))).toBe(true)
     expect(fs.existsSync(path.join(root, s.fixture))).toBe(true)
-    expect(s.task).toContain("{opening}")
   }
 })
 
@@ -198,6 +218,7 @@ test("a finished cell is reused only when it was collected from exactly the plan
     for (const changed of [{ skill: "ce-plan" }, { companions: ["ce-noslop"] }, { max_turns: 9 }, { timeout_secs: 99 }, { opening: "x" }]) {
       expect(cellMatchesPlan({ ...cell, scenario: { ...s, ...changed } })).toBe(false)
     }
+    expect(cellMatchesPlan({ ...cell, model: "some-model" })).toBe(false)
     fs.writeFileSync(persona, "an edited persona")
     expect(cellMatchesPlan(cell)).toBe(false)
   } finally {

@@ -3,14 +3,8 @@ import fs from "fs/promises"
 import os from "os"
 import path from "path"
 import { fileURLToPath } from "url"
-import { loadClaudePlugin } from "../parsers/claude"
-import { convertClaudeToCodex } from "../converters/claude-to-codex"
-import { convertClaudeToCopilot } from "../converters/claude-to-copilot"
-import { convertClaudeToDroid } from "../converters/claude-to-droid"
-import { convertClaudeToKiro } from "../converters/claude-to-kiro"
-import { convertClaudeToOpenCode } from "../converters/claude-to-opencode"
-import { convertClaudeToPi } from "../converters/claude-to-pi"
 import {
+  type CurrentPluginSkills,
   getLegacyCodexArtifacts,
   getLegacyCopilotArtifacts,
   getLegacyDroidArtifacts,
@@ -20,10 +14,11 @@ import {
   getLegacyPluginArtifacts,
   getLegacyWindsurfArtifacts,
 } from "../data/plugin-legacy-artifacts"
-import { moveLegacyArtifactToBackup } from "../targets/managed-artifacts"
-import { isManagedCodexAgentsSymlink, readCodexInstallManifest, resolveCodexManagedRoots } from "../targets/codex"
+import { isManagedCodexAgentsSymlink, readCodexInstallManifest, resolveCodexManagedRoots } from "../utils/codex-legacy-install"
+import { commandNameToRelativePath, isSafeManagedPath, pathExists, readJson, readText, sanitizePathName, walkFiles } from "../utils/files"
+import { parseFrontmatter } from "../utils/frontmatter"
+import { moveLegacyArtifactToBackup } from "../utils/legacy-backup"
 import { classifyCodexLegacyPromptOwnership, isLegacyAgentArtifactOwned, isLegacySkillArtifactOwned } from "../utils/legacy-cleanup"
-import { commandNameToRelativePath, isSafeManagedPath, pathExists, readJson, sanitizePathName } from "../utils/files"
 import { resolveOpenCodeGlobalRoot } from "../utils/opencode-config"
 import { expandHome, resolveCodexHome, resolveTargetHome } from "../utils/resolve-home"
 
@@ -105,18 +100,15 @@ export default defineCommand({
   },
   async run({ args }) {
     const pluginPath = await resolveCleanupPluginPath(args.plugin ? String(args.plugin) : "compound-engineering")
-    const plugin = await loadClaudePlugin(pluginPath)
-    if (plugin.manifest.name !== "compound-engineering") {
-      throw new Error("Cleanup currently supports only the compound-engineering plugin.")
-    }
+    const plugin = await loadCurrentPluginSkills(pluginPath)
     const targetNames = resolveCleanupTargets(String(args.target))
     const outputRoot = resolveWorkspaceRoot(args.output)
     const hasExplicitOpenCodeHome = hasExplicitValue(args.opencodeHome)
     const roots = {
       codexHome: resolveCodexHome(args.codexHome),
       piHome: resolveTargetHome(args.piHome, path.join(os.homedir(), ".pi", "agent")),
-      // Mirror install: respect OPENCODE_CONFIG_DIR before falling back to the
-      // XDG default so cleanup scans the same directory install wrote to.
+      // Respect OPENCODE_CONFIG_DIR before falling back to the XDG default so
+      // cleanup scans the same directory the retired installer wrote to.
       opencodeHome: resolveTargetHome(args.opencodeHome, resolveOpenCodeGlobalRoot()),
       kiroHome: resolveTargetHome(args.kiroHome, path.join(outputRoot, ".kiro")),
       copilotHome: resolveTargetHome(args.copilotHome, path.join(os.homedir(), ".copilot")),
@@ -138,13 +130,13 @@ export default defineCommand({
     for (const result of results) {
       console.log(`Cleaned ${result.target} at ${result.root}: backed up ${result.moved} artifact(s)`)
     }
-    console.log(`Cleanup complete for ${plugin.manifest.name}: backed up ${total} artifact(s).`)
+    console.log(`Cleanup complete for ${plugin.pluginName}: backed up ${total} artifact(s).`)
   },
 })
 
 async function cleanupTarget(
   target: CleanupTarget,
-  plugin: Awaited<ReturnType<typeof loadClaudePlugin>>,
+  plugin: CurrentPluginSkills,
   roots: {
     codexHome: string
     piHome: string
@@ -167,8 +159,8 @@ async function cleanupTarget(
         await cleanupCodexSharedAgents(plugin, roots.agentsHome, roots.codexHome),
       ]
     case "opencode": {
-      // Mirror install: when `--output <workspace>` is passed (without an
-      // explicit `--opencode-home`), install writes managed artifacts under
+      // When `--output <workspace>` is passed (without an explicit
+      // `--opencode-home`), the retired installer wrote managed artifacts under
       // `<workspace>/.opencode/{agents,skills,commands,plugins}`. Cleanup must
       // scan the same directory or stale workspace artifacts get left behind.
       // An explicit `--opencode-home` remains authoritative so users can still
@@ -213,25 +205,13 @@ async function cleanupTarget(
   }
 }
 
-async function cleanupCodex(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, codexRoot: string): Promise<CleanupResult> {
-  const bundle = convertClaudeToCodex(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-    // Cleanup needs the FULL bundle (skills, command-skills, agents) to know
-    // what's "current" vs "legacy." The agents-only default of `--to codex`
-    // is wrong here; it would make cleanup think every existing skill is
-    // legacy and remove them.
-    codexIncludeSkills: true,
-  })
-  const artifacts = getLegacyCodexArtifacts(bundle)
-  const currentNamespacedSkills = new Set([
-    ...bundle.skillDirs.map((skill) => sanitizePathName(skill.name)),
-    ...bundle.generatedSkills.map((skill) => sanitizePathName(skill.name)),
-  ])
-  const currentPrompts = new Set(bundle.prompts.map((prompt) => `${sanitizePathName(prompt.name)}.md`))
-  const currentAgents = new Set((bundle.agents ?? []).map((agent) => `${sanitizePathName(agent.name)}.toml`))
-  const managedDir = path.join(codexRoot, plugin.manifest.name)
+async function cleanupCodex(plugin: CurrentPluginSkills, codexRoot: string): Promise<CleanupResult> {
+  const artifacts = getLegacyCodexArtifacts(plugin.pluginName)
+  // The retired installer kept its copy of each current skill under
+  // `skills/<plugin>/<name>`. A name that still ships stays there; the plugin
+  // ships no prompts or agents, so every namespaced prompt and agent is stale.
+  const currentNamespacedSkills = new Set(plugin.skills.map(sanitizePathName))
+  const managedDir = path.join(codexRoot, plugin.pluginName)
   let moved = 0
   for (const skillName of artifacts.skills) {
     moved += await moveLegacySkillIfOwned(managedDir, "skills", path.join(codexRoot, "skills"), skillName, "Codex")
@@ -239,7 +219,7 @@ async function cleanupCodex(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>
       moved += await moveIfExists(
         managedDir,
         "skills",
-        path.join(codexRoot, "skills", plugin.manifest.name),
+        path.join(codexRoot, "skills", plugin.pluginName),
         skillName,
         "Codex",
       )
@@ -251,8 +231,7 @@ async function cleanupCodex(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>
     // allow-list is not a strong enough signal — a user who creates
     // `~/.codex/prompts/ce-plan.md` for their own workflow would otherwise see
     // it swept into `compound-engineering/legacy-backup/` on every cleanup run.
-    // Mirror the body + frontmatter check used by `cleanupStalePrompts` so
-    // install-time and standalone cleanup paths treat ownership identically.
+    // Uses the same body + frontmatter check as `cleanupStalePrompts`.
     // "unknown" (no fingerprint on record) falls through so fully-retired
     // historical wrappers still get cleaned up. Manifest-driven migration
     // below is already safe because it only touches files CE recorded writing.
@@ -265,7 +244,7 @@ async function cleanupCodex(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>
     moved += await moveIfExists(
       managedDir,
       "agents",
-      path.join(codexRoot, "agents", plugin.manifest.name),
+      path.join(codexRoot, "agents", plugin.pluginName),
       agentFile,
       "Codex",
     )
@@ -273,35 +252,32 @@ async function cleanupCodex(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>
   }
 
   // Manifest-driven migration: read the previous install's manifest and
-  // migrate any entries that are no longer in the current bundle. This
-  // catches artifacts whose *type or emission format* has changed between
-  // CE versions (e.g., agents that were previously emitted as generated
-  // skills under `skills/<plugin>/<agent-name>/` but are now emitted as
-  // TOML custom agents under `agents/<plugin>/<name>.toml`). The historical
-  // allow-list only covers renamed/removed names — it does not cover
-  // current-named artifacts that moved locations.
-  const installedManifest = await readCodexInstallManifest(codexRoot, plugin.manifest.name)
+  // migrate any entries the plugin no longer ships. This catches artifacts
+  // whose *type or emission format* changed between CE versions (e.g., agents
+  // that were emitted as generated skills under `skills/<plugin>/<agent-name>/`
+  // and later as TOML custom agents under `agents/<plugin>/<name>.toml`). The
+  // historical allow-list only covers renamed/removed names — it does not
+  // cover current-named artifacts that moved locations.
+  const installedManifest = await readCodexInstallManifest(codexRoot, plugin.pluginName)
   if (installedManifest) {
     for (const skillName of installedManifest.skills) {
       if (currentNamespacedSkills.has(skillName)) continue
       moved += await moveIfExists(
         managedDir,
         "skills",
-        path.join(codexRoot, "skills", plugin.manifest.name),
+        path.join(codexRoot, "skills", plugin.pluginName),
         skillName,
         "Codex",
       )
     }
     for (const promptFile of installedManifest.prompts) {
-      if (currentPrompts.has(promptFile)) continue
       moved += await moveIfExists(managedDir, "prompts", path.join(codexRoot, "prompts"), promptFile, "Codex")
     }
     for (const agentFile of installedManifest.agents) {
-      if (currentAgents.has(agentFile)) continue
       moved += await moveIfExists(
         managedDir,
         "agents",
-        path.join(codexRoot, "agents", plugin.manifest.name),
+        path.join(codexRoot, "agents", plugin.pluginName),
         agentFile,
         "Codex",
       )
@@ -312,7 +288,7 @@ async function cleanupCodex(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>
 }
 
 async function cleanupCodexSharedAgents(
-  plugin: Awaited<ReturnType<typeof loadClaudePlugin>>,
+  plugin: CurrentPluginSkills,
   agentsRoot: string,
   codexRoot: string,
 ): Promise<CleanupResult> {
@@ -323,21 +299,11 @@ async function cleanupCodexSharedAgents(
   // whose resolved target lives inside a CE-managed Codex root. Plain files
   // or directories at colliding names are user-authored by definition and
   // left alone; symlinks pointing elsewhere (another plugin, a user's own
-  // skill checkout) are similarly skipped. Mirrors
-  // `cleanupLegacyAgentsSkillSymlinks` in `src/targets/codex.ts`, which uses
-  // the same ownership gate at install time.
-  const bundle = convertClaudeToCodex(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-    // Same reason as cleanupCodex: cleanup needs the full bundle to make
-    // current-vs-legacy decisions correctly.
-    codexIncludeSkills: true,
-  })
-  const artifacts = getLegacyCodexArtifacts(bundle)
+  // skill checkout) are similarly skipped.
+  const artifacts = getLegacyCodexArtifacts(plugin.pluginName)
   const managedDir = path.join(agentsRoot, "compound-engineering")
   const agentsSkillsDir = path.join(agentsRoot, "skills")
-  const managedRoots = await resolveCodexManagedRoots(codexRoot, plugin.manifest.name)
+  const managedRoots = await resolveCodexManagedRoots(codexRoot, plugin.pluginName)
   let moved = 0
   for (const skillName of artifacts.skills) {
     moved += await moveIfSymlinkManaged(
@@ -375,13 +341,8 @@ async function moveIfSymlinkManaged(
   return 1
 }
 
-async function cleanupOpenCode(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, opencodeRoot: string): Promise<CleanupResult> {
-  const bundle = convertClaudeToOpenCode(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-  })
-  const artifacts = getLegacyOpenCodeArtifacts(bundle)
+async function cleanupOpenCode(plugin: CurrentPluginSkills, opencodeRoot: string): Promise<CleanupResult> {
+  const artifacts = getLegacyOpenCodeArtifacts(plugin)
   const managedDir = path.join(opencodeRoot, "compound-engineering")
   let moved = 0
   for (const skillName of artifacts.skills) {
@@ -396,13 +357,8 @@ async function cleanupOpenCode(plugin: Awaited<ReturnType<typeof loadClaudePlugi
   return { target: "opencode", root: opencodeRoot, moved }
 }
 
-async function cleanupPi(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, piRoot: string): Promise<CleanupResult> {
-  const bundle = convertClaudeToPi(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-  })
-  const artifacts = getLegacyPiArtifacts(bundle)
+async function cleanupPi(plugin: CurrentPluginSkills, piRoot: string): Promise<CleanupResult> {
+  const artifacts = getLegacyPiArtifacts(plugin)
   const managedDir = path.join(piRoot, "compound-engineering")
   let moved = 0
   for (const skillName of artifacts.skills) {
@@ -417,22 +373,15 @@ async function cleanupPi(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, p
   return { target: "pi", root: piRoot, moved }
 }
 
-async function cleanupKiro(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, kiroRoot: string): Promise<CleanupResult> {
-  const bundle = convertClaudeToKiro(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-  })
-  const artifacts = getLegacyKiroArtifacts(bundle)
+async function cleanupKiro(plugin: CurrentPluginSkills, kiroRoot: string): Promise<CleanupResult> {
+  const artifacts = getLegacyKiroArtifacts(plugin)
+  // Kiro has no native install to protect, so CE-owned copies of current
+  // skills are stale here too. The ownership check still gates every move.
   const skillNames = new Set([
     ...artifacts.skills,
-    ...bundle.skillDirs.map((skill) => sanitizePathName(skill.name)),
-    ...bundle.generatedSkills.map((skill) => sanitizePathName(skill.name)),
+    ...plugin.skills.map(sanitizePathName),
   ])
-  const agentNames = new Set([
-    ...artifacts.agents,
-    ...bundle.agents.map((agent) => sanitizePathName(agent.name)),
-  ])
+  const agentNames = new Set(artifacts.agents)
   const managedDir = path.join(kiroRoot, "compound-engineering")
   let moved = 0
   for (const skillName of skillNames) {
@@ -445,24 +394,19 @@ async function cleanupKiro(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>,
   return { target: "kiro", root: kiroRoot, moved }
 }
 
-async function cleanupCopilot(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, copilotRoot: string): Promise<CleanupResult> {
+async function cleanupCopilot(plugin: CurrentPluginSkills, copilotRoot: string): Promise<CleanupResult> {
   // IMPORTANT: legacy detection for Copilot roots must be driven exclusively
   // by the historical allow-list returned from `getLegacyCopilotArtifacts`
   // (see EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN). Mirrors the Codex/Droid/Windsurf
-  // cleanup fixes: seeding candidates from the current plugin bundle would
+  // cleanup fixes: seeding candidates from the current plugin's skills would
   // sweep up user-authored files at workspace paths like
   // `.github/skills/ce-plan/SKILL.md` or `.github/agents/<name>.agent.md` that
   // happen to share a name with a current CE artifact but were never
   // installed by this plugin. The Copilot writer has been removed — users now
   // install via `copilot plugin install` — so this cleanup exists solely to
   // back up stale files from past manual installs, which means the current
-  // bundle was never a valid candidate source.
-  const bundle = convertClaudeToCopilot(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-  })
-  const artifacts = getLegacyCopilotArtifacts(bundle)
+  // plugin was never a valid candidate source.
+  const artifacts = getLegacyCopilotArtifacts(plugin)
   const managedDir = path.join(copilotRoot, "compound-engineering")
   let moved = 0
   for (const skillName of artifacts.skills) {
@@ -474,20 +418,15 @@ async function cleanupCopilot(plugin: Awaited<ReturnType<typeof loadClaudePlugin
   return { target: "copilot", root: copilotRoot, moved }
 }
 
-async function cleanupDroid(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, droidRoot: string): Promise<CleanupResult> {
+async function cleanupDroid(plugin: CurrentPluginSkills, droidRoot: string): Promise<CleanupResult> {
   // IMPORTANT: legacy detection for `~/.factory/{skills,droids,commands}` must
   // be driven exclusively by the historical allow-list returned from
   // `getLegacyDroidArtifacts` (see EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN). Mirrors
-  // the Codex cleanup fix: seeding candidates from the current plugin bundle
+  // the Codex cleanup fix: seeding candidates from the current plugin's skills
   // would sweep up user-authored files at `~/.factory/commands/<name>.md`
   // (or the skills/droids equivalents) that happen to share a name with a
   // current CE artifact but were never installed by this plugin.
-  const bundle = convertClaudeToDroid(plugin, {
-    agentMode: "subagent",
-    inferTemperature: true,
-    permissions: "none",
-  })
-  const artifacts = getLegacyDroidArtifacts(bundle)
+  const artifacts = getLegacyDroidArtifacts(plugin)
   const managedDir = path.join(droidRoot, "compound-engineering")
   let moved = 0
   for (const skillName of artifacts.skills) {
@@ -502,28 +441,28 @@ async function cleanupDroid(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>
   return { target: "droid", root: droidRoot, moved }
 }
 
-async function cleanupQwen(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, qwenRoot: string): Promise<CleanupResult> {
+async function cleanupQwen(plugin: CurrentPluginSkills, qwenRoot: string): Promise<CleanupResult> {
   // IMPORTANT: legacy detection for `~/.qwen/{skills,agents,commands}` must be
   // driven exclusively by the historical allow-list in
   // `EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN`. Mirrors the Codex/Droid/Windsurf/
   // Copilot cleanup fixes: the Bun-based Qwen writer was replaced by native
   // `qwen extensions install`, so this cleanup exists solely to back up stale
-  // files from legacy manual installs. Seeding from the current plugin bundle
-  // (`plugin.skills`, `plugin.agents`, `plugin.commands`) would sweep up
+  // files from legacy manual installs. Seeding from the current plugin's
+  // skills (`plugin.skills`) would sweep up
   // user-authored files at paths like `~/.qwen/skills/ce-debug/SKILL.md` or
   // `~/.qwen/agents/ce-correctness-reviewer.md` that happen to share a name
   // with a current CE artifact but were never installed by this plugin.
-  const managedDir = path.join(qwenRoot, plugin.manifest.name)
-  const extras = getLegacyPluginArtifacts(plugin.manifest.name)
+  const managedDir = path.join(qwenRoot, plugin.pluginName)
+  const extras = getLegacyPluginArtifacts(plugin.pluginName)
   const skillNames = new Set((extras.skills ?? []).map(sanitizePathName))
   const agentNames = new Set((extras.agents ?? []).map(sanitizePathName))
-  // The old Bun-based Qwen writer wrote commands via `resolveCommandPath`,
-  // which split colon-namespaced names into nested directories (e.g.
+  // The old Bun-based Qwen writer split colon-namespaced command names into
+  // nested directories (e.g.
   // `compound:plan` -> `commands/compound/plan.md`). We also probe the flat
   // sanitized form (`commands/compound-plan.md`) in case a historical install
   // landed commands there. Both shapes need cleanup so stale files can't
   // shadow native plugin commands after migration. Candidates come exclusively
-  // from the historical allow-list, not from the current plugin bundle.
+  // from the historical allow-list, not from the current plugin.
   const commandPaths = new Set<string>()
   for (const name of extras.commands ?? []) {
     commandPaths.add(`${sanitizePathName(name)}.md`)
@@ -534,12 +473,12 @@ async function cleanupQwen(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>,
 
   let moved = 0
 
-  if (await isLegacyQwenExtensionInstall(qwenRoot, plugin.manifest.name)) {
+  if (await isLegacyQwenExtensionInstall(qwenRoot, plugin.pluginName)) {
     moved += await moveIfExists(
       managedDir,
       "extensions",
       path.join(qwenRoot, "extensions"),
-      plugin.manifest.name,
+      plugin.pluginName,
       "Qwen",
     )
   }
@@ -569,8 +508,8 @@ async function isLegacyQwenExtensionInstall(qwenRoot: string, pluginName: string
   }
 }
 
-async function cleanupWindsurf(plugin: Awaited<ReturnType<typeof loadClaudePlugin>>, windsurfRoot: string): Promise<CleanupResult> {
-  const artifacts = getLegacyWindsurfArtifacts(plugin)
+async function cleanupWindsurf(plugin: CurrentPluginSkills, windsurfRoot: string): Promise<CleanupResult> {
+  const artifacts = getLegacyWindsurfArtifacts(plugin.pluginName)
   const managedDir = path.join(windsurfRoot, "compound-engineering")
   let moved = 0
   for (const skillName of artifacts.skills) {
@@ -592,7 +531,7 @@ async function moveIfExists(
 ): Promise<number> {
   // Defense in depth: relativePath comes from either the historical legacy
   // allow-list (safe by construction) or an install-manifest entry that
-  // `readManagedInstallManifest` / `readInstallManifest` already filtered.
+  // `readCodexInstallManifest` already filtered.
   // Re-check here so any future caller that skips the read layer cannot
   // issue an out-of-tree rename via `moveLegacyArtifactToBackup`.
   if (!isSafeManagedPath(artifactRoot, relativePath)) return 0
@@ -680,6 +619,43 @@ async function resolveCleanupPluginPath(input: string): Promise<string> {
   throw new Error(`Unknown bundled plugin: ${input}`)
 }
 
+/**
+ * Reads the two facts cleanup needs from the plugin: its name, and the names
+ * of the skills it ships today. The plugin ships skills only. A checkout that
+ * still carries agents or commands predates that layout, and treating their
+ * names as stale would sweep more than cleanup did from that checkout before,
+ * so it is refused.
+ */
+export async function loadCurrentPluginSkills(pluginRoot: string): Promise<CurrentPluginSkills> {
+  const manifest = await readJson<{ name?: string; agents?: unknown; commands?: unknown }>(
+    path.join(pluginRoot, ".claude-plugin", "plugin.json"),
+  )
+  if (manifest.name !== "compound-engineering") {
+    throw new Error("Cleanup currently supports only the compound-engineering plugin.")
+  }
+  const hasAgentsOrCommands = manifest.agents !== undefined
+    || manifest.commands !== undefined
+    || await pathExists(path.join(pluginRoot, "agents"))
+    || await pathExists(path.join(pluginRoot, "commands"))
+  if (hasAgentsOrCommands) {
+    throw new Error(`Cleanup needs the skills-only plugin layout, and ${pluginRoot} still ships agents or commands.`)
+  }
+
+  const skillsDir = path.join(pluginRoot, "skills")
+  const skills: string[] = []
+  const userInvocableSkills: string[] = []
+  if (await pathExists(skillsDir)) {
+    for (const file of await walkFiles(skillsDir)) {
+      if (path.basename(file) !== "SKILL.md") continue
+      const { data } = parseFrontmatter(await readText(file), file)
+      const name = typeof data.name === "string" ? data.name : path.basename(path.dirname(file))
+      skills.push(name)
+      if (data["user-invocable"] !== false) userInvocableSkills.push(name)
+    }
+  }
+  return { pluginName: manifest.name, skills, userInvocableSkills }
+}
+
 function resolveWorkspaceRoot(value: unknown): string {
   if (value && String(value).trim()) {
     return path.resolve(expandHome(String(value).trim()))
@@ -708,7 +684,7 @@ async function dedupeRoots(roots: string[]): Promise<string[]> {
     // on a directory under `/var/folders` resolves to `/private/var/folders`,
     // and similar per-user tmpdir setups produce two strings that point at
     // the same inode. Falling back to `path.normalize` on the raw string when
-    // the directory doesn't yet exist (e.g. the first `install` ever) keeps
+    // the directory doesn't yet exist keeps
     // the pre-realpath behavior as a safety net.
     const key = await resolveCanonicalPath(root)
     if (seen.has(key)) continue

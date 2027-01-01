@@ -21,7 +21,7 @@ We will acknowledge receipt as soon as possible and work with you on validation,
 
 ## Scope Notes
 
-This repository primarily contains plugin instructions/configuration plus a conversion/install CLI.
+This repository primarily contains plugin instructions/configuration plus release tooling and a local `cleanup` command.
 
 - Plugin instruction content itself does not run as a server process.
 - Security/privacy behavior also depends on the host AI tool and any external integrations you explicitly invoke.

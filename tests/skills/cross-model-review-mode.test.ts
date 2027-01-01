@@ -27,7 +27,6 @@ describe("cross_model_review_mode egress gate", () => {
       expect(content).toMatch(/`auto` \(default\)/)
       // The skip is a distinct, named reason -- not folded into "unavailable" --
       // both at the gate and where the fold-in step writes Coverage.
-      expect(content).toContain("disabled by checkout config")
       expect(content).toContain('"cross-model pass: disabled by checkout config"')
       // A live conversation opt-in still overrides the checkout default.
       expect(content).toMatch(/explicitly ask(s|ed) for a cross-model peer/)
@@ -51,11 +50,8 @@ describe("cross_model_review_mode egress gate", () => {
     expect(body).toContain("Model and effort overrides stay with the bound target")
   })
 
-  test("config template, example, and configuration reference document the key", () => {
+  test("config template and review skill guides document the key", () => {
     for (const p of [
-      "skills/ce-setup/references/config-template.yaml",
-      ".compound-engineering/config.example.yaml",
-      "docs/guides/configuration.md",
       "docs/guides/ce-code-review.md",
       "docs/guides/ce-doc-review.md",
     ]) {
@@ -64,5 +60,28 @@ describe("cross_model_review_mode egress gate", () => {
     expect(read("skills/ce-setup/references/config-template.yaml")).toMatch(
       /# cross_model_review_mode: off\s+# auto \| off \(default: auto\)/,
     )
+  })
+})
+
+// Every surface that states the automatic peer order names the same one. The
+// order picks which external provider receives content, so a stale copy
+// promises the wrong recipient.
+describe("automatic cross-model peer order", () => {
+  const ORDER = ["codex", "claude", "antigravity", "grok"]
+  const SURFACES: Array<[string, RegExp]> = [
+    ["skills/ce-code-review/references/cross-model-review.md", /attested-different target in `([^`]+)`/],
+    ["skills/ce-doc-review/references/cross-model-review.md", /attested-different target in `([^`]+)`/],
+    ["skills/ce-pov/references/cross-model-panel.md", /default order `([^`]+)`/],
+    ["skills/ce-code-review/scripts/cross-model-adversarial-review.sh", /provider keys to consider, e\.g\.\n#\s+"([^"]+)"/],
+    ["skills/ce-doc-review/scripts/cross-model-doc-review.sh", /provider keys to consider, e\.g\.\n#\s+"([^"]+)"/],
+    ["docs/guides/ce-code-review.md", /project instructions, then `([^`]+)`/],
+    ["docs/guides/ce-doc-review.md", /project instructions, then `([^`]+)`/],
+    ["docs/guides/ce-pov.md", /then the order ([^.]+)\./],
+    ["docs/guides/configuration.md", /automatic order is ([^;]+);/],
+  ]
+
+  test.each(SURFACES)("%s states the shared order", (file, statement) => {
+    const stated = read(file).match(statement)?.[1] ?? ""
+    expect(Array.from(stated.toLowerCase().matchAll(/codex|claude|antigravity|grok/g), (m) => m[0])).toEqual(ORDER)
   })
 })

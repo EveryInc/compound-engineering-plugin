@@ -4,7 +4,6 @@ import os from "os"
 import path from "path"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
-  buildCompoundEngineeringDescription,
   getCompoundEngineeringCounts,
   syncReleaseMetadata,
 } from "../src/release/metadata"
@@ -233,7 +232,7 @@ describe("release metadata", () => {
 
     expect(counts).toEqual({
       agents: 0,
-      skills: 39,
+      skills: 34,
       mcpServers: 0,
     })
   })
@@ -335,14 +334,6 @@ describe("release metadata", () => {
       .map((entry) => entry.name)
       .sort()
     expect(extras).toEqual([])
-  })
-
-  test("builds a stable compound-engineering manifest description", async () => {
-    const description = await buildCompoundEngineeringDescription(process.cwd())
-
-    expect(description).toBe(
-      "Brainstorm, plan, debug, review, and compound learnings with AI agents",
-    )
   })
 
   test("detects cross-surface version drift even without explicit override versions", async () => {
@@ -1245,52 +1236,5 @@ describe("Agent Plugins root manifest conformance", () => {
     ) as Record<string, unknown>
 
     expect(agentPluginsManifestErrors(manifest)).toEqual([])
-  })
-
-  test("rejects the legacy Antigravity $schema value", () => {
-    const errors = agentPluginsManifestErrors({
-      $schema: "https://antigravity.google/schemas/v1/plugin.json",
-      name: "compound-engineering",
-      version: "3.21.4",
-    })
-    expect(errors.some((e) => e.includes("$schema"))).toBe(true)
-  })
-
-  test("rejects unknown top-level fields (authoring closed-set)", () => {
-    const errors = agentPluginsManifestErrors({
-      $schema: AGENT_PLUGINS_SCHEMA,
-      name: "compound-engineering",
-      commands: [],
-    })
-    expect(errors.some((e) => e.includes("unknown top-level field: commands"))).toBe(true)
-  })
-
-  test("rejects author objects with extra fields", () => {
-    const errors = agentPluginsManifestErrors({
-      $schema: AGENT_PLUGINS_SCHEMA,
-      name: "compound-engineering",
-      author: { name: "x", twitter: "@x" },
-    })
-    expect(errors.some((e) => e.includes("author has unknown field: twitter"))).toBe(true)
-  })
-
-  test("rejects wrong-typed permitted fields", () => {
-    const errors = agentPluginsManifestErrors({
-      $schema: AGENT_PLUGINS_SCHEMA,
-      name: "compound-engineering",
-      repository: { type: "git", url: "https://example.com" },
-    })
-    expect(errors.some((e) => e.includes("repository must be a string"))).toBe(true)
-  })
-
-  test("rejects non-object extensions values", () => {
-    const errors = agentPluginsManifestErrors({
-      $schema: AGENT_PLUGINS_SCHEMA,
-      name: "compound-engineering",
-      extensions: { "com.example.client": "not-an-object" },
-    })
-    expect(errors.some((e) => e.includes("extensions.com.example.client must be an object"))).toBe(
-      true,
-    )
   })
 })

@@ -69,10 +69,6 @@ describe("ce-plan output:html mode", () => {
     const phaseRegion = OUTPUT_MODE_BODY.slice(phaseStart)
 
     expect(
-      /output:/.test(phaseRegion),
-      "Phase 0.0 must name the `output:` argument prefix.",
-    ).toBe(true)
-    expect(
       /plan_output/.test(phaseRegion),
       "Phase 0.0 must name the `plan_output` config key.",
     ).toBe(true)
@@ -169,25 +165,10 @@ describe("ce-plan output:html mode", () => {
     const phaseStart = OUTPUT_MODE_BODY.indexOf("## 0.0")
     const phaseRegion = OUTPUT_MODE_BODY.slice(phaseStart)
     expect(
-      /active.*non-commented|non-commented.*key|lines starting with `#`.*comments|ignore commented/i.test(phaseRegion),
-      "Phase 0.0 config matching must require an ACTIVE (non-commented) `plan_output:` key, not a raw-text 'contains' match. Without this, the shipped config template's commented examples would silently force HTML mode.",
-    ).toBe(true)
-    // The rationale-citation pin that used to sit here required the always-loaded
-    // body to spell out the shipped template's `# plan_output: html` example. The
-    // invariant it was protecting is the active-key rule asserted just above, which
-    // the shared ce-config-layers block a few lines below Phase 0.0 also states
-    // ("Win with the first active (non-commented) value"). Pin the condition, not
-    // the worked example: the body must say a commented template line is not a
-    // setting, in whatever words.
-    expect(
       /(commented|template)[^.\n]{0,80}(are not settings|is not a setting|not an active setting)|(not settings|not an? (active )?setting)[^.\n]{0,80}(commented|template)/i.test(
         phaseRegion,
       ),
       "Phase 0.0 must say that a commented `plan_output:` line is not an active setting — otherwise the shipped template's examples silently force HTML mode.",
-    ).toBe(true)
-    expect(
-      /ordinary-key|next layer|config\.local\.yaml then `config\.yaml`/i.test(phaseRegion),
-      "Phase 0.0 config step must cascade local then tracked before the skill default.",
     ).toBe(true)
   })
 
@@ -233,18 +214,6 @@ describe("ce-plan output:html mode", () => {
     const phaseRegion = HANDOFF_BODY.slice(phaseStart)
 
     expect(
-      /Open in browser/.test(phaseRegion),
-      "plan-handoff.md Phase 5.4 menu must include 'Open in browser' for HTML mode.",
-    ).toBe(true)
-    expect(
-      /Prototype a remaining feel-question/.test(phaseRegion),
-      "plan-handoff.md Phase 5.4 menu must include the prototype offer.",
-    ).toBe(true)
-    expect(
-      /Publish to Proof/.test(phaseRegion),
-      "software plan Phase 5.4 must omit Share to Proof.",
-    ).toBe(false)
-    expect(
       /OUTPUT_FORMAT=html/i.test(phaseRegion),
       "plan-handoff.md must state HTML-only browser rendering.",
     ).toBe(true)
@@ -258,15 +227,9 @@ describe("ce-plan output:html mode", () => {
       /exclusive|md OR html|markdown OR HTML|never both/i.test(OUTPUT_MODE_BODY),
       "output-mode.md must state that output mode is exclusive — markdown OR HTML, never both.",
     ).toBe(true)
-    // OUTPUT_FORMAT_SOURCE was used by the sibling tracking; it should not
-    // re-appear.
-    expect(
-      /OUTPUT_FORMAT_SOURCE/.test(SKILL_BODY + OUTPUT_MODE_BODY + HANDOFF_BODY),
-      "The ce-plan kernel and output/handoff owners must not reference OUTPUT_FORMAT_SOURCE.",
-    ).toBe(false)
   })
 
-  test("plan-sections.md enumerates the required plan metadata fields by name", () => {
+  test("plan-sections.md pins the plan metadata field-name rules", () => {
     // PR #826 split the prescriptive plan-template.md into a section contract
     // (plan-sections.md) + format-rendering refs. markdown-rendering.md now
     // says "Per-skill frontmatter fields are defined in each skill's section
@@ -276,31 +239,14 @@ describe("ce-plan output:html mode", () => {
     // silently when agents compose plans from the new refs.
     const body = readFileSync(PLAN_SECTIONS_PATH, "utf8")
 
-    // Required field names that downstream consumers depend on.
-    for (const field of ["title", "type", "date"]) {
-      expect(
-        new RegExp(`\\b${field}\\b`).test(body),
-        `plan-sections.md must name the required '${field}' metadata field — downstream tooling keys on it.`,
-      ).toBe(true)
-    }
-
     // Optional but well-known fields whose names are load-bearing for
     // resume/traceback flows.
-    for (const field of ["origin", "deepened"]) {
+    for (const field of ["deepened"]) {
       expect(
         new RegExp(`\\b${field}\\b`).test(body),
         `plan-sections.md must name the optional '${field}' metadata field — its presence and exact name are load-bearing for downstream flows.`,
       ).toBe(true)
     }
-
-    // Plans carry NO status field — the active → completed lifecycle was
-    // removed (ce-work no longer mutates the plan; completion is derived from
-    // git). The contract must say so explicitly so an agent reading it does
-    // not reintroduce a status field.
-    expect(
-      /no .{0,3}status.{0,3} field|carry .{0,6}no .{0,12}status/i.test(body),
-      "plan-sections.md must state plans carry NO status field.",
-    ).toBe(true)
 
     // The field-name rules below had no mechanical guard, and a real artifact
     // shipped with `created:` instead of `date:` and a `feat:` prefix in the

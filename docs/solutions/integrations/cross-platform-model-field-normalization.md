@@ -23,6 +23,8 @@ tags:
 
 # Cross-platform model field normalization for target converters
 
+> **Retired:** the converter and installer CLI this document describes was removed from the repository; it is kept as a historical record.
+
 Claude Code uses bare model aliases (`model: sonnet`) in agent and command frontmatter. A `model` field in a target's frontmatter does not mean the format is the same: each target wants something different, and the wrong guess is an invalid config rather than a visible error. `src/utils/model.ts` is the single alias map (`CLAUDE_FAMILY_ALIASES`) and normalization helpers; converters must use it rather than carrying a local copy (two divergent copies is how Qwen shipped `sonnet -> claude-sonnet` instead of the dated ID).
 
 ## Per-target behavior and why

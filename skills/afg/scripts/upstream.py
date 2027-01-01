@@ -21,7 +21,7 @@ LOCAL = ".compound-engineering/config.local.yaml"
 STORE = ".context/compound-engineering/afg"
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
-           "turn", "check", "review", "rule", "park", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
+           "turn", "check", "review", "rule", "park", "since", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
            "upstream", "rules", "search", "judge", "reproduce", "ready", "verdict"}
 RULE_FILE = re.compile(
     r"^((\.github|docs)/)?(contributing|security|code_of_conduct|(ai|llm)[-_]\w+|dco|cla|governance|pull_request_template)"
@@ -117,10 +117,10 @@ def facts(core, repo):
     links = [x for x in (tops[0], LOCAL) if os.path.islink(os.path.join(repo.main, x))]
     if links or any(name.split("/")[0] in tops and (meta[:6] in ("120000", "160000") or name == LOCAL or (name + "/").startswith(STORE + "/")) for meta, name in listed):
         return {"problem": "upstream-settings-tracked", "detail": "the settings or the store are tracked files, so the project could write them"}
-    url = core.git("config", "--get", "remote.origin.url", check=False).stdout.strip()
-    m = re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
+    m = repo.origin()
     if not m:
         return {"problem": "upstream-origin-unreadable", "detail": "origin is not a GitHub repository URL"}
+    url = m.string
     if m[1] not in ("github.com", "ssh.github.com") and ("." in m[1] or "github" not in m[1].lower()):
         return {"problem": "upstream-origin-unreadable", "detail": f"facts come from github.com, and origin is on {m[1]}"}
     fork = core.gh_json("api", f"repos/{m[2]}")
@@ -322,9 +322,11 @@ def cmd_upstream(core, a, repo):
 
 def cmd_rules(core, a, repo):
     policy, why = active(core, repo)
+    if why:
+        return core.deny(*why)
     d = stdin_json(core)
-    if why or d is None:
-        return core.deny(*(why or ["rules-unreadable"]))
+    if d is None:
+        return core.deny("rules-unreadable")
     files = rule_files(core, repo)
     if d.get("digest") != digest_of(files):
         # What was read is not what would be recorded.
@@ -818,10 +820,12 @@ def template_for(core, repo, chosen):
 def cmd_ready(core, a, repo):
     """Keep a finished change's title and body, or a private draft, in the store."""
     policy, why = active(core, repo)
+    if why:
+        return core.deny(*why)
     d = stdin_json(core)
-    if why or d is None or d.get("kind") not in ("fix", "docs", "reply", "security") \
+    if d is None or d.get("kind") not in ("fix", "docs", "reply", "security") \
             or not all(isinstance(d.get(k), str) and d[k].strip() for k in ("title", "body")):
-        return core.deny(*(why or ["ready-unreadable"]))
+        return core.deny("ready-unreadable")
     rows, sha = core.ledger(repo), a.sha
     job = core.job_of(rows, a.job)
     if not job:
@@ -868,9 +872,11 @@ def verdict_of(rows, ready):
 def cmd_verdict(core, a, repo):
     """An independent reader's word on the exact change and text. A no, once said, stands for that text."""
     policy, why = active(core, repo)
+    if why:
+        return core.deny(*why)
     d = stdin_json(core)
-    if why or d is None:
-        return core.deny(*(why or ["verdict-unreadable"]))
+    if d is None:
+        return core.deny("verdict-unreadable")
     asked = {"truthful": True, "is_fix": True, "within_rules": True, "not_a_duplicate": True, "security": False, "names_a_model": False}
     if not all(isinstance(d.get(k), bool) for k in asked) or not all(isinstance(d.get(k), str) and d[k].strip() for k in ("reviewer", "reason")):
         return core.deny("verdict-unreadable")

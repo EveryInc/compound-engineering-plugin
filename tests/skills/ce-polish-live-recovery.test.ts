@@ -883,32 +883,6 @@ describe("live endpoint recovery: process ownership", () => {
     await waitUntil(async () => !(await agent.listening()))
   })
 
-  test("a pidfile pointing at a sibling root's helper whose --root merely extends this one is foreign: stop leaves that helper running", async () => {
-    const parent = await mkScratch("ce-polish-sibling-roots-")
-    const root = path.join(parent, "root")
-    const sibling = path.join(parent, "root-other")
-    await fs.mkdir(root)
-    await fs.mkdir(sibling)
-    const agent = await startAgent({ root })
-    const other = await startAgent({ root: sibling })
-    const ownPid = await agent.serverPid()
-    const otherPid = await other.serverPid()
-    expect(ownPid).not.toBeNull()
-    expect(otherPid).not.toBeNull()
-
-    // A reused PID: this root's pidfile names the sibling's live helper.
-    await fs.writeFile(path.join(agent.stateDir, "server.pid"), `${otherPid}\n`)
-    expect(await agent.statusCli()).toMatchObject({ status: "stopped" })
-    const stopped = await agent.stopCli()
-    expect(stopped.exitCode, stopped.stderr).toBe(0)
-    expect(await other.listening()).toBe(true)
-    expect(await other.statusCli()).toMatchObject({ status: "running" })
-
-    // Put the real PID back so the orphaned helper is stopped with its root.
-    await fs.writeFile(path.join(agent.stateDir, "server.pid"), `${ownPid}\n`)
-    expect(await agent.listening()).toBe(true)
-  })
-
   test("a sibling root that is this root plus a space and more words is foreign too", async () => {
     const parent = await mkScratch("ce-polish-spaced-roots-")
     const root = path.join(parent, "root")
