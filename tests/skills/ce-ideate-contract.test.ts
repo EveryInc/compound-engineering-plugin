@@ -51,9 +51,10 @@ describe("ce-ideate critique", () => {
     expect(critique).toMatch(/small fixes, tell it to skip/)
   })
 
-  test("the cheaper critic is limited to the host where it was tested", () => {
-    expect(critique).toMatch(/on your own model, except on Claude Code, where Sonnet/)
-    expect(critique).toContain("a model the user or the project's instructions name comes first")
+  test("only a larger Claude model hands work to Sonnet, and a model the user names comes first", () => {
+    // Keyed to the running model, not the host: a smaller main model must not pay more for a helper.
+    expect(SKILL).toContain("on Sonnet when you are a larger Claude model. Otherwise run every agent on your own model.")
+    expect(SKILL).toContain("A model the user or the project's instructions name comes first.")
   })
 
   test("an unproven idea is kept with its doubt stated", () => {
