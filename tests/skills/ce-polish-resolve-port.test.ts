@@ -159,6 +159,31 @@ describe("resolve-port.sh", () => {
     expect(result.stdout.trim()).toBe("4000")
   })
 
+  test.each([
+    ["storybook", { dev: "next dev", storybook: "storybook dev -p 6006" }, "3000"],
+    ["preview listed first", { preview: "vite preview --port 4173", dev: "vite --port 4000" }, "4000"],
+    ["start listed first", { start: "next start -p 8080", dev: "next dev -p 4000" }, "4000"],
+    ["only start has a port", { storybook: "storybook dev -p 6006", start: "serve -p 4000" }, "4000"],
+    ["quotes inside dev", { dev: 'NODE_OPTIONS="--inspect" next dev -p 4000' }, "4000"],
+  ])("package.json port comes from dev/start, not other scripts: %s", async (_name, scripts, port) => {
+    const repo = await initRepo()
+    await writeJson(path.join(repo, "package.json"), { scripts })
+    const result = await runCommand(["bash", resolvePort, repo, "--type", "next"], repo)
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.trim()).toBe(port)
+  })
+
+  test("package.json dev value on the line after its key still gives its port", async () => {
+    const repo = await initRepo()
+    await touch(
+      path.join(repo, "package.json"),
+      '{\n  "scripts": {\n    "storybook": "storybook dev -p 6006",\n    "dev":\n      "next dev -p 4000"\n  }\n}\n',
+    )
+    const result = await runCommand(["bash", resolvePort, repo, "--type", "next"], repo)
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.trim()).toBe("4000")
+  })
+
   // .env parsing
   test(".env PORT=3001 returns 3001", async () => {
     const repo = await initRepo()
