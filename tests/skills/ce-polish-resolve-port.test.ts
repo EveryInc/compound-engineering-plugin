@@ -173,6 +173,17 @@ describe("resolve-port.sh", () => {
     expect(result.stdout.trim()).toBe(port)
   })
 
+  test("package.json dev value on the line after its key still gives its port", async () => {
+    const repo = await initRepo()
+    await touch(
+      path.join(repo, "package.json"),
+      '{\n  "scripts": {\n    "storybook": "storybook dev -p 6006",\n    "dev":\n      "next dev -p 4000"\n  }\n}\n',
+    )
+    const result = await runCommand(["bash", resolvePort, repo, "--type", "next"], repo)
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.trim()).toBe("4000")
+  })
+
   // .env parsing
   test(".env PORT=3001 returns 3001", async () => {
     const repo = await initRepo()

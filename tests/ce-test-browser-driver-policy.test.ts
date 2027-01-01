@@ -116,5 +116,16 @@ describe("ce-test-browser browser-driver policy", () => {
       expect(proc.exitCode).toBe(0)
       expect(proc.stdout.toString().trim()).toBe(port)
     })
+
+    test("a dev value on the line after its key still gives its port", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "ce-test-browser-port-"))
+      writeFileSync(
+        path.join(dir, "package.json"),
+        '{\n  "scripts": {\n    "preview": "vite preview --port 4173",\n    "dev":\n      "next dev --port 4200"\n  }\n}\n',
+      )
+      const proc = Bun.spawnSync({ cmd: ["bash", path.join(process.cwd(), script)], cwd: dir })
+      expect(proc.exitCode).toBe(0)
+      expect(proc.stdout.toString().trim()).toBe("4200")
+    })
   })
 })

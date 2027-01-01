@@ -23,10 +23,11 @@ for arg in "$@"; do
 done
 
 port="$explicit"
-# Other scripts (storybook, preview) name the ports of other servers.
+# Other scripts (storybook, preview) name the ports of other servers. Join the lines
+# first: grep reads one at a time, and a value may follow its key's line.
 for script in dev start; do
   [ -z "$port" ] || break
-  port=$(grep -Eo '"'"$script"'"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' package.json 2>/dev/null | grep -Eo -- '--port[= ]+[0-9]{2,5}' | grep -Eo '[0-9]{2,5}' | head -1)
+  port=$(tr '\n' ' ' 2>/dev/null <package.json | grep -Eo '"'"$script"'"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | grep -Eo -- '--port[= ]+[0-9]{2,5}' | grep -Eo '[0-9]{2,5}' | head -1)
 done
 if [ -z "$port" ]; then
   # take the first digit run after PORT=, so quotes and a trailing "# comment" drop out
