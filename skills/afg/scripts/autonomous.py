@@ -565,10 +565,10 @@ def load_policy(repo):
         for k in ("autonomous_jobs_per_hour", "autonomous_open_pr_cap"):
             if k in mine:
                 p[k] = mine[k] if p[k] is None else min(p[k], mine[k])
-        for k in FIXED:
-            if k in mine and mine[k] != p[k]:
-                return {"active": False, "reason": "policy-malformed",
-                        "detail": f"config.local.yaml cannot replace the repository's {k}"}
+        conflicts = [k for k in FIXED if k in mine and mine[k] != p[k]]
+        if conflicts:
+            return {"active": False, "reason": "policy-malformed",
+                    "detail": f"config.local.yaml cannot replace the repository's {', '.join(conflicts)}"}
         for k in ("autonomous_overrides", "autonomous_rules", "autonomous_landing_steps", "autonomous_judges"):
             p[k] = p[k] + mine.get(k, [])
     elif team:

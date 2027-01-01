@@ -112,9 +112,58 @@ describe("policy", () => {
     const p = w.run(["policy"]).json
     expect(p).toMatchObject({ autonomous_profile: "balanced", autonomous_trusted_authors: ["b"], autonomous_jobs_per_hour: 3 })
     const t = new World("autonomous_profile: balanced\nautonomous_checks:\n  - { run: make }\n", "autonomous_checks:\n  - { run: true }\n")
-    expect(t.run(["policy"]).json.reason).toBe("policy-malformed")
+    expect(t.run(["policy"]).json).toEqual({
+      active: false,
+      reason: "policy-malformed",
+      detail: "config.local.yaml cannot replace the repository's autonomous_checks",
+    })
     const l = new World("autonomous_profile: balanced\n", "autonomous_landing: direct\n")
-    expect(l.run(["policy"]).json.reason).toBe("policy-malformed")
+    expect(l.run(["policy"]).json).toEqual({
+      active: false,
+      reason: "policy-malformed",
+      detail: "config.local.yaml cannot replace the repository's autonomous_landing",
+    })
+  })
+
+  test("reports all conflicting local fixed settings in FIXED order without values or commands", () => {
+    const w = new World(
+      [
+        "autonomous_profile: balanced",
+        "autonomous_landing: direct",
+        "autonomous_ci: required",
+        "autonomous_merge_method: squash",
+        "autonomous_checks:",
+        "  - { run: make team-secret-check }",
+        "autonomous_ignored_checks: [team-lint]",
+        "autonomous_jobs_per_hour: 5",
+        "",
+      ].join("\n"),
+      [
+        "autonomous_profile: cautious",
+        "autonomous_jobs_per_hour: 2",
+        "autonomous_target_branch: staging",
+        "autonomous_ignored_checks: [local-lint]",
+        "autonomous_checks:",
+        "  - { run: echo local-secret-cmd }",
+        "autonomous_merge_method: squash",
+        "autonomous_ci: if-running",
+        "autonomous_landing: pull-request",
+        "",
+      ].join("\n"),
+    )
+    const expected = {
+      active: false,
+      reason: "policy-malformed",
+      detail: "config.local.yaml cannot replace the repository's autonomous_landing, autonomous_ci, autonomous_checks, autonomous_ignored_checks, autonomous_target_branch",
+    }
+    const policy = w.run(["policy"]).json
+    expect(policy).toEqual(expected)
+    expect(w.run(["begin"]).json).toEqual({
+      token: null,
+      mode: "report-only",
+      reason: "policy-malformed",
+      detail: expected.detail,
+    })
   })
 
   test("the strictest matching override wins", () => {
