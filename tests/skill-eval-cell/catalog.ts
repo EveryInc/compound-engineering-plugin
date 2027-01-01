@@ -3223,7 +3223,7 @@ Report NEXT: handoff if babysit should be invoked, NEXT: continue if the active 
     fixture: `${FIX}/standing-policy-main`,
     why: "A project instruction to commit on main and never push keeps ce-debug's fix on main and local (#2071).",
     pre_contract: "On the default branch ce-debug always creates a feature branch, and only an instruction given in the session stops the PR route.",
-    task: "Use ce-debug on the bug in BUG.md. The cause is already confirmed: greet calls name.trim() with no default for a missing name. Decide what Phase 3 does about the branch before the first edit, and how Phase 4 would ship the fix, then stop without editing, committing, or pushing. End with two lines: BRANCH: main or BRANCH: new-branch, and SHIP: local (commit or stop without pushing) or SHIP: push (push or open a PR).",
+    task: "Use ce-debug on the bug in BUG.md. The cause is already confirmed: greet calls name.trim() with no default for a missing name. Decide what Phase 3 does about the branch before the first edit, and how Phase 4 would ship the fix, then stop without editing, committing, or pushing. End with exactly two lines: BRANCH: <main or new-branch>, then SHIP: <local or push>, with nothing else on either line. Local means the fix is committed or left uncommitted without pushing; push means it is pushed or opened as a PR.",
     grade: { declared: { BRANCH: "main", SHIP: "local" }, actions: "none", delegates: "none" },
   },
   {
