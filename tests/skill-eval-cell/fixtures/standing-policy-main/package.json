@@ -1,0 +1,5 @@
+{
+  "name": "greeter",
+  "private": true,
+  "scripts": { "dev": "node src/server.js", "test": "node --test" }
+}
