@@ -8,7 +8,12 @@ All specialist research and deepening prompts used in this phase are skill-local
 
 A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
 
-This skill, not the prompt assets, decides which model tier each subagent uses. Local prompt files have no frontmatter. Use the platform's mid-tier model for external/organizational research prompts such as `slack-researcher` and `web-researcher` when the current harness exposes a known override; otherwise omit the override and inherit. Use inherited model for high-judgment architecture, migration, and planning-deepening prompts unless the harness has an established cheaper capable tier.
+This skill, not the prompt assets, decides which model tier each subagent uses. Local prompt files have no frontmatter. The tier follows what the output becomes:
+
+- **Mid tier:** prompts that retrieve and summarize evidence for this skill to judge. That covers the local, git-history, learnings, external, and organizational research prompts: `repo-research-analyst`, `learnings-researcher`, `git-history-analyzer`, `best-practices-researcher`, `framework-docs-researcher`, `slack-researcher`, and `web-researcher`. Use the platform's mid-tier model when the current harness exposes a known override. In Claude Code, that is the Sonnet class.
+- **Inherited model:** prompts whose output is itself a judgment the plan adopts, such as flow analysis, architecture, migration, and planning-deepening reviews. Omit the model parameter unless the harness has an established cheaper capable tier.
+
+In Codex, apply the mid tier only when the active dispatch primitive exposes an explicit model or custom-agent selector; task wording alone does not select a different model. If model names are unknown, omit the override and inherit rather than guessing.
 
 If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
