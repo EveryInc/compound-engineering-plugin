@@ -42,6 +42,44 @@ const makeUnpackedCapture = (root: string) => {
   return capture
 }
 
+describe("Riffrec moment selection", () => {
+  function analyze(events: object[], limit: number) {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ce-riffrec-moments-"))
+    const capture = makeUnpackedCapture(tmp)
+    unlinkSync(path.join(capture, "recording.webm"))
+    writeFileSync(path.join(capture, "events.json"), JSON.stringify({ events }))
+    const output = path.join(tmp, "output")
+    const run = spawnSync(
+      "python3",
+      [CANONICAL_SCRIPT, capture, "--output-dir", output, "--no-transcribe", "--max-moments", String(limit)],
+      { cwd: tmp, env: { PATH: process.env.PATH }, encoding: "utf8" },
+    )
+    expect(run.status).toBe(0)
+    return JSON.parse(readFileSync(path.join(output, "analysis.json"), "utf8"))
+  }
+
+  test("keeps late failures and repeated clicks in time order ahead of ordinary clicks", () => {
+    const analysis = analyze([
+      ...[1, 2, 3, 4, 5].map((t) => ({ type: "click", t, element: { id: String(t) } })),
+      { type: "console_error", t: 6 },
+      { type: "console_error", t: 6.1 },
+      { type: "click", t: 7, element: { id: "pay" } },
+      { type: "click", t: 8, element: { id: "pay" } },
+      { type: "network_request", t: 9, url: "/checkout", status: 500 },
+    ], 4)
+
+    expect(analysis.moments.map((m: { t: number }) => m.t)).toEqual([1, 6, 8, 9])
+    expect(analysis.candidate_findings.map((f: { evidence: string[] }) => f.evidence).sort())
+      .toEqual([["M2"], ["M3"], ["M4"]])
+  })
+
+  test("a console error alone produces a finding", () => {
+    const analysis = analyze([{ type: "console_error", t: 2 }], 1)
+    expect(analysis.candidate_findings[0].title).toMatch(/error/i)
+    expect(analysis.candidate_findings[0].evidence).toEqual(["M1"])
+  })
+})
+
 describe("analyze_riffrec_zip unpacked capture input", () => {
   test("normalizes a capture directory and analyzes its synchronized metadata", () => {
     const tmp = mkdtempSync(path.join(tmpdir(), "ce-riffrec-unpacked-"))
