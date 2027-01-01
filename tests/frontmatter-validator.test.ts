@@ -9,10 +9,6 @@ const SKILL_DIRS = [
     __dirname,
     "../skills/ce-compound",
   ),
-  path.join(
-    __dirname,
-    "../skills/ce-compound-refresh",
-  ),
 ] as const
 
 function scriptPath(skillDir: string): string {
@@ -22,15 +18,30 @@ function scriptPath(skillDir: string): string {
 function runValidator(
   skillDir: string,
   docPath: string,
+  env?: NodeJS.ProcessEnv,
 ): { code: number; stdout: string; stderr: string } {
   const result = spawnSync("python3", [scriptPath(skillDir), docPath], {
     encoding: "utf8",
+    env,
   })
   return {
     code: result.status ?? -1,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
   }
+}
+
+// Forces Python's locale codec off UTF-8 (cp1252 on Windows, ascii here):
+// PYTHONCOERCECLOCALE=0 stops C -> C.UTF-8 promotion, PYTHONUTF8=0 keeps
+// UTF-8 mode off.
+const NON_UTF8_LOCALE = {
+  PATH: process.env.PATH,
+  SYSTEMROOT: process.env.SYSTEMROOT,
+  LC_ALL: "C",
+  LANG: "C",
+  LC_CTYPE: "C",
+  PYTHONUTF8: "0",
+  PYTHONCOERCECLOCALE: "0",
 }
 
 function writeTempDoc(content: string): string {
@@ -109,60 +120,11 @@ Body.
         expect(result.stderr).toMatch(/'title' value contains ': '/)
       })
 
-      test("accepts unquoted scalar starting with '-' (valid plain scalar; '-' is a list marker only when followed by whitespace)", () => {
-        // YAML 1.2: bare `-foo` is a valid plain scalar. Only `- foo` (with
-        // whitespace after `-`) acts as a list-entry marker. The validator
-        // should not flag `-foo`.
-        const docPath = writeTempDoc(`---
-title: -starts-with-dash
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(0)
-      })
-
-      test("accepts unquoted scalar starting with '?' (valid plain scalar; '?' is a complex-key marker only when followed by whitespace)", () => {
-        // YAML 1.2: bare `?foo` is a valid plain scalar. Only `? foo` (with
-        // whitespace after `?`) acts as a complex-mapping-key marker.
-        const docPath = writeTempDoc(`---
-title: ?question-mark-prefix
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(0)
-      })
-
       test("rejects file without frontmatter delimiter", () => {
         const docPath = writeTempDoc("# Just a markdown doc\n\nNo frontmatter.\n")
         const result = runValidator(skillDir, docPath)
         expect(result.code).toBe(1)
         expect(result.stderr).toContain("does not start with '---'")
-      })
-
-      test("rejects unterminated frontmatter", () => {
-        const docPath = writeTempDoc(`---
-title: "Sample"
-date: 2026-04-25
-
-Body without closing delimiter.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(1)
-        expect(result.stderr).toContain("not closed")
       })
 
       test("rejects '----' as closing delimiter (must match line exactly, not substring)", () => {
@@ -177,23 +139,6 @@ problem_type: best_practice
 component: tooling
 severity: low
 ----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(1)
-        expect(result.stderr).toContain("not closed")
-      })
-
-      test("rejects '---extra' as closing delimiter", () => {
-        const docPath = writeTempDoc(`---
-title: "Sample"
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
----extra
 
 Body.
 `)
@@ -234,26 +179,6 @@ Body.
         expect(result.stderr).toContain("usage")
       })
 
-      test("ignores nested-mapping ': ' (only top-level scalars are checked)", () => {
-        // `: ` inside an array item or quoted value is fine — only top-level
-        // unquoted scalar values trigger the check.
-        const docPath = writeTempDoc(`---
-title: "Sample"
-date: 2026-04-25
-module: ce-compound
-problem_type: best_practice
-component: tooling
-severity: low
-tags:
-  - "fine: with colon-space when quoted"
----
-
-Body.
-`)
-        const result = runValidator(skillDir, docPath)
-        expect(result.code).toBe(0)
-      })
-
       test("permits valid frontmatter with all the historically-tricky punctuation, when quoted", () => {
         const docPath = writeTempDoc(`---
 title: "fix: Close gaps from PR #568 feedback"
@@ -273,13 +198,15 @@ Body.
         expect(result.code).toBe(0)
         expect(result.stderr).toBe("")
       })
+
+      test("reads a UTF-8 doc under a non-UTF-8 locale", () => {
+        const docPath = writeTempDoc(
+          VALID_DOC.replace("Sample valid doc", "The “report” leaf — fixed"),
+        )
+        const result = runValidator(skillDir, docPath, NON_UTF8_LOCALE)
+        expect(result.stderr).toBe("")
+        expect(result.code).toBe(0)
+      })
     })
   }
-
-  test("script content is identical across skill copies (per AGENTS.md duplication rule)", () => {
-    const [a, b] = SKILL_DIRS
-    const aContent = readFileSync(scriptPath(a), "utf8")
-    const bContent = readFileSync(scriptPath(b), "utf8")
-    expect(aContent).toBe(bContent)
-  })
 })

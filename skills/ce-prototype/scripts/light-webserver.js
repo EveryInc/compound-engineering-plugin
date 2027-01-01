@@ -24,6 +24,41 @@ const OVERLAY_FILES = {
 }
 // A Host header is reflected into the served document only in this shape.
 const HOST_HEADER = /^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:.]+\](:\d{1,5})?$/
+const IPV4_LITERAL = /^\d{1,3}(\.\d{1,3}){3}$/
+
+// The host a request names, lowercased and without its port, or null when the
+// Host header is missing or not in HOST_HEADER's shape.
+function requestHostname(req) {
+  const host = req.headers.host
+  if (typeof host !== "string" || !HOST_HEADER.test(host)) return null
+  if (host.startsWith("[")) return host.slice(0, host.indexOf("]") + 1).toLowerCase()
+  return host.replace(/:\d+$/, "").toLowerCase()
+}
+
+// A page reaches this server under a DNS name only if that name resolves here,
+// and any website can make its own name resolve to 127.0.0.1 (DNS rebinding).
+// Such a page would be same-origin with this server and could read screens,
+// receive the session cookie, and post annotations. So a request must name the
+// server by a loopback name, an IP literal (which no DNS answer can stand in
+// for), or the exact --host it was started with.
+function allowedHost(req, bindHost) {
+  const hostname = requestHostname(req)
+  if (!hostname) return false
+  if (hostname === "localhost" || hostname.endsWith(".localhost")) return true
+  if (IPV4_LITERAL.test(hostname) || hostname.startsWith("[")) return true
+  return typeof bindHost === "string" && hostname === bindHost.toLowerCase()
+}
+
+// A browser names the page that sent a request in Origin. State-changing routes
+// take no request from another origin: SameSite cookies still flow between
+// localhost ports, so a page on another local port could otherwise post here.
+// Callers without a browser (wait, tests) send no Origin.
+function sameOriginOrNone(req) {
+  const origin = req.headers.origin
+  if (origin === undefined) return true
+  return typeof origin === "string" && typeof req.headers.host === "string" &&
+    origin.toLowerCase() === `http://${req.headers.host.toLowerCase()}`
+}
 
 function usage() {
   return [
@@ -97,6 +132,14 @@ function jsonOut(value) {
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
+}
+
+// Other processes read the info file at any moment, and an unreadable one looks
+// like no server. The rename keeps a half-written file from being seen.
+function writeInfo(options, info) {
+  const tmp = `${options.infoFile}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, `${JSON.stringify(info, null, 2)}\n`)
+  fs.renameSync(tmp, options.infoFile)
 }
 
 function processAlive(pid) {
@@ -511,6 +554,10 @@ function parseAnnotation(raw, options) {
   const screen = screenForPage(options, body.page)
   if (!screen) return null
   const textSnippet = typeof body.textSnippet === "string" ? body.textSnippet : null
+  const variant =
+    Array.isArray(body.variant) && body.variant.length > 0 && body.variant.every((name) => typeof name === "string")
+      ? body.variant
+      : null
   const plainObject = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : null)
   const rect = plainObject(body.rect)
   const point = plainObject(body.point)
@@ -520,6 +567,7 @@ function parseAnnotation(raw, options) {
     comment,
     selector,
     textSnippet,
+    variant,
     rect,
     point,
   }
@@ -669,7 +717,7 @@ async function waitForInfo(options, pid) {
       try {
         return readJson(options.infoFile)
       } catch {
-        // Truncated write; keep polling.
+        // Not readable yet; keep polling.
       }
     }
     if (pid && !processAlive(pid)) return null
@@ -756,7 +804,7 @@ async function serve(options) {
     return { status: "session-ended", ...(sessionEndReason ? { reason: sessionEndReason } : {}) }
   }
 
-  // reason: user-ended | tab-closed | idle | owner-exited | stopped
+  // reason: user-ended | connection-lost | idle | owner-exited | stopped
   function endSession(reason) {
     if (sessionEnded) return
     sessionEnded = true
@@ -764,7 +812,7 @@ async function serve(options) {
     if (publishedInfo && options.infoFile) {
       publishedInfo = { ...publishedInfo, session_ended: true, session_end_reason: reason }
       try {
-        fs.writeFileSync(options.infoFile, `${JSON.stringify(publishedInfo, null, 2)}\n`)
+        writeInfo(options, publishedInfo)
       } catch {
         // Reuse without this flag would report a live session that cannot wait.
       }
@@ -971,12 +1019,21 @@ async function serve(options) {
     if (pendingDocuments.size > 0 || sessionEnded) return
     if (sseGraceTimer) clearTimeout(sseGraceTimer)
     sseGraceTimer = setTimeout(() => {
-      if (sseClients.size === 0 && pendingDocuments.size === 0) endSession("tab-closed")
+      if (sseClients.size === 0 && pendingDocuments.size === 0) endSession("connection-lost")
     }, SSE_GRACE_MS)
     sseGraceTimer.unref()
   }
 
   async function handleRequest(req, res) {
+    if (!allowedHost(req, options.host)) {
+      res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" })
+      res.end("Unrecognized host; open this server at localhost or its IP address\n")
+      return
+    }
+    if (req.method === "POST" && !sameOriginOrNone(req)) {
+      sendJson(res, 403, { error: "cross-origin request" })
+      return
+    }
     const urlPath = req.url.split("?")[0].split("#")[0]
 
     if (req.method === "GET" && urlPath === "/version") {
@@ -1180,7 +1237,7 @@ async function serve(options) {
     }
     publishedInfo = info
     fs.writeFileSync(options.pidFile, `${process.pid}\n`)
-    fs.writeFileSync(options.infoFile, `${JSON.stringify(info, null, 2)}\n`)
+    writeInfo(options, info)
     console.log(JSON.stringify(info))
   })
 

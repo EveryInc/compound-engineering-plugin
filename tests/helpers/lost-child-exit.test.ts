@@ -13,7 +13,7 @@ describe("lost child-exit detector", () => {
     expect(isLostChildExit({ status: 1, signal: null, stdout: "BLOCKED\n", stderr: "detail\n" })).toBe(false)
     expect(isLostChildExit({ status: 1, signal: null, stdout: "", stderr: "traceback\n" })).toBe(false)
     try {
-      throwLostChildExit(["python3", "unit-workspace.py", "resume"])
+      throwLostChildExit(["python3", "fixture.py", "resume"])
     } catch (error) {
       expect(error).toBeInstanceOf(Error)
       expect((error as Error).name).toBe("TimeoutError")

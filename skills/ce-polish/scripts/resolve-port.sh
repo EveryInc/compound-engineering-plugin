@@ -257,12 +257,16 @@ fi
 if should_probe "$PROJ_TYPE" "package-json"; then
   pkg_file="$PROJECT_ROOT/package.json"
   if [ -f "$pkg_file" ]; then
-    # Look for --port or -p in dev/start scripts
-    pkg_port=$(grep -Eo '(-p[= ]+|--port[= ]+)[0-9]+' "$pkg_file" 2>/dev/null | head -1 | grep -Eo '[0-9]+')
-    if [ -n "$pkg_port" ]; then
-      echo "$pkg_port"
-      exit 0
-    fi
+    # Look for --port or -p in the dev script, then start. Other scripts
+    # (storybook, preview) name the ports of other servers. Join the lines
+    # first: grep reads one at a time, and a value may follow its key's line.
+    for script in dev start; do
+      pkg_port=$(tr '\n' ' ' 2>/dev/null <"$pkg_file" | grep -Eo '"'"$script"'"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | grep -Eo '(-p[= ]+|--port[= ]+)[0-9]+' | head -1 | grep -Eo '[0-9]+')
+      if [ -n "$pkg_port" ]; then
+        echo "$pkg_port"
+        exit 0
+      fi
+    done
   fi
 fi
 

@@ -90,7 +90,7 @@ A page that goes away without Done does not end the session by itself: the endpo
 
 Close-out, in order:
 
-1. Invoke `ce-commit` for the polish edits on the current branch. The setup commit from install, if any, is already there.
+1. Commit the polish edits locally on the current branch, naming their files in both `git add` and `git commit -- <files>` so nothing else already staged joins the commit. The setup commit from install, if any, is already there.
 2. Write the residual list to `$LIVE_ROOT/residual.md`: every unit that ended `blocked` (including those the reconciliation step blocked as "session ended before apply"), still in needs-info, or beyond polish, each with its statement, anchors (route and element), status, and reason, so the riffer can hand the file to planning as is.
 3. Tell the riffer in one line that the endpoint is still up and they can start another session from the page with the same link. For another round, park `wait` again once the riffer has started it (`wait` exits 1 until then; `status` reads `session_ended: false` once it has): it serves the next session, whose log starts fresh in `state/log/` while this one moves to `state/log-ended-<stamp>/`. When the riffer is done, run `stop --root "$LIVE_ROOT"`, which retires both tokens; it keeps `state/log/`, which holds the full-evidence session log the page posted at the end (transcript, units with the riffer's confirmations, annotations, frames, the evidence profile used). The helper's `replay` can re-emit that log to another endpoint under a different profile later.
 4. Report: the commit(s), the still-running app URL, the residual list path, and the session log path `$LIVE_ROOT/state/log/`.

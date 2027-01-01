@@ -1,11 +1,11 @@
 # Concepts
 
-Shared domain vocabulary for this project — entities, named processes, and status concepts with project-specific meaning. Seeded with core domain vocabulary, then accretes as ce-compound and ce-compound-refresh process learnings; direct edits are fine. Glossary only, not a spec or catch-all.
+Shared domain vocabulary for this project — entities, named processes, and status concepts with project-specific meaning. Seeded with core domain vocabulary, then accretes as ce-compound captures and refreshes learnings; direct edits are fine. Glossary only, not a spec or catch-all.
 
 ## The plugin and its parts
 
 ### Plugin
-A distributable bundle of Skills, Agents, Commands, and Hooks (optionally MCP servers) described by a single manifest and installed into a coding-agent platform as one unit — the artifact the Converter translates for non-Claude Targets and the Marketplace distributes.
+A distributable bundle of Skills, Agents, Commands, and Hooks (optionally MCP servers) described by a single manifest and installed into a coding-agent platform as one unit — the artifact the Marketplace distributes.
 
 ### Skill
 A user-invoked capability defined in its own directory, and the primary entry point a user reaches for. A Skill orchestrates: it can progressively pull in its own reference files as needed and dispatch generic subagents seeded with Specialist prompt assets. Distinct from an Agent in that a Skill is user-invoked and coordinates, whereas an Agent or subagent is dispatched to perform scoped work.
@@ -16,29 +16,18 @@ A specialized, single-purpose worker running in its own isolated context and ret
 ### Specialist prompt asset
 An internal prompt file owned by one Skill that defines a specialist persona or research/review role for a generic subagent. It is not an externally exposed plugin component: the owning Skill controls when it is loaded, which model or tool policy applies, and how its output is merged.
 
-## Conversion
+## Distribution
 
 ### Target
-A destination coding-agent platform other than Claude Code (OpenCode, Codex, Pi, Antigravity, Kimi Code, and others) that the repo supports through native plugin metadata or a Converter/Writer pair. Also called a target provider when it uses the conversion path.
+A destination coding-agent platform other than Claude Code (OpenCode, Codex, Pi, Antigravity, Kimi Code, and others) that the repo supports through that platform's Native plugin surface.
 
 A Plugin is installed to a Target at one of two scopes: global (user-wide) or per-workspace.
 
 ### Native plugin surface
-A platform-provided install contract that can consume this repo's committed plugin manifest or marketplace metadata directly, without generating a converted Bundle. When a Target has a native plugin surface, user-facing support usually belongs in platform metadata, release validation, and docs instead of a new Converter and Writer.
-
-### Converter
-The step that transforms a parsed Plugin into one Target's in-memory form, mapping tools, permissions, hooks, and model names explicitly rather than by convention.
-
-### Writer
-The step that emits a Target's converted Bundle onto disk, in that Target's expected paths and merge semantics. Paired with a Converter, one per Target.
-
-### Bundle
-The in-memory converted form of a Plugin for a single Target — the handoff a Converter produces and a Writer consumes.
+A platform-provided install contract that can consume this repo's committed plugin manifest or marketplace metadata directly, with no generated copy of the Plugin. Support for a Target lives in platform metadata, release validation, and docs.
 
 ### Install manifest
-A per-plugin ledger, written by a Writer at install time, of exactly which skill, agent, prompt, and extension paths that install created on a Target — the record later installs consult to tell tool-owned content apart from user-managed content.
-
-The load-bearing invariant is that a Writer never claims a path it did not write: a path the user has replaced (a symlink into a personal fork, a hand-authored directory) is excluded from the manifest and preserved on reinstall rather than overwritten, and the ledger is self-healing — removing the override lets the next install resume tracking that path. A path with no manifest entry — including one from an install predating the mechanism — reads as unowned and is therefore preserved.
+A per-plugin ledger that the retired Bun installer wrote at install time, listing exactly which skill, agent, prompt, and extension paths that install created on a Target. The installer is gone; the `cleanup` command still reads a ledger an old Codex install left behind and backs up the paths it records, alongside the names in its own historical lists. A recorded path the user has since replaced with a symlink into their own files is preserved.
 
 ### Marketplace
 The catalog metadata listing installable plugins and their versions for distribution, kept consistent with each Plugin's manifest by release validation.
@@ -54,6 +43,9 @@ The chained progression of Skills that carries a piece of work from strategy and
 ### Visual probe
 A disposable, display-only decision sketch used during brainstorming for one shape, layout, or relationship question. The user looks at it and answers in chat. It is not a prototype or a spec: a decision a rough sketch cannot settle — anything turning on real finish or motion — goes to an experience prototype instead.
 
+### Vocabulary lens
+A brainstorming step that gives the user the established terms of a field they described in everyday words, so they can ask an agent for the field's existing solutions by name. It runs only when the request shows that gap, never on every brainstorm. Each term carries its plain meaning, the words of the request it names, and a real example whose link was opened in that run. Two or three adjacent fields that solved the same problem under other names follow the terms. It asks nothing, unlike the offers made during brainstorming.
+
 ### Experience prototype
 A throwaway prototype of the product, built so a human can experience it — by driving it, or by seeing it at real finish — and decide how something should work, feel, or read before that choice is encoded in a plan and code. Modality, fidelity, and medium all follow one rule: do not fake the dimension being tested. Throwaway means unmaintained and unshipped rather than discarded — a scratch prototype is left in place as a best-effort reference for what gets built next, alongside the decisions, though an in-app overlay run is undone and leaves nothing behind. Distinct from a visual probe (rough, one decision) and from polish (a feature that already works). Isolated web runs may add live annotation; visual probes, overlays, and yielded media stay on chat.
 
@@ -63,11 +55,13 @@ A browser-to-agent event path on an isolated web experience prototype: the explo
 ### Learning
 A documented solution to a past problem — a bug fix, a convention, or a workflow pattern — stored as the unit of compounded knowledge so future work can find and reuse it. Also called a solution doc. Carries structured metadata (category, tags, problem type) for retrieval; its creation date lives in the entry, not the filename.
 
+A refresh that cannot decide what to do with a Learning, and cannot settle it with the user, marks it stale rather than acting on a guess. A stale-marked Learning keeps reaching the work that searches for it, labeled stale with the reason, and is not offered as current guidance until a later refresh settles it and removes the mark.
+
 ### Pattern doc
 Guidance generalized from several Learnings into a broader rule. Higher-leverage than any single incident-level Learning, and higher-risk when stale, because future work treats it as broadly applicable.
 
 ### Compound Pack
-A folder of prescriptive domain knowledge files that planning- and review-stage Skills consume: planning pulls matching rules into a plan as pack-attributed constraints, and review flags work that contradicts them. A repo opts in by declaring each pack in its CE config `packs:` list — a repo-relative path, a home-directory path, or a ref-pinned git URL, installing one, several, or all packs the source publishes. Shaped like Learnings (frontmatter with `applies_when`) but prescriptive rather than retrospective: a pack says what work in its domain must honor, a Learning records what a past problem taught. Not a Skill: a pack is never invoked and its text is quoted as evidence inside other Skills' steps, never executed as instructions. Optional; CE is complete with zero packs.
+A folder of prescriptive domain knowledge files that planning-, execution-, and review-stage Skills consume: planning pulls matching rules into a plan as pack-attributed constraints, execution and debugging match them against the files they change, and review flags work that contradicts them. A repo opts in by declaring each pack in the `uses:` list of its root `compound.yaml` — a repo-relative path, a home-directory path, or a ref-pinned git URL, installing one, several, or all packs the source publishes. A pack may **extend** one other pack: it holds only what it adds or changes, the extended pack is loaded with it (from beside it in the same source, or because the repo declares it too), and where the two disagree the extending pack's rule holds for the work it applies to. Shaped like Learnings (frontmatter with `applies_when`) but prescriptive rather than retrospective: a pack says what work in its domain must honor, a Learning records what a past problem taught. Not a Skill: a pack is never invoked and its text is quoted as evidence inside other Skills' steps, never executed as instructions. A rule may say how settled it is: a **settled** rule is a decision the team holds work to, and a **working rule** is what the team does today and may still revise, which a citation names. A question the team has not decided is not a rule and belongs in the pack's `README.md`. A rule may also list the evidence it comes from. Optional; CE is complete with zero packs.
 
 ### Knowledge track
 One of the two classifications a Learning carries, set by its problem type: the knowledge track holds guidance — conventions, workflow patterns, practices, decisions — while the bug track holds diagnosed defects. The track decides which metadata a Learning must carry and which maintenance checks apply to it; procedure-shaped checks, such as comparing a Learning against the Guidance layer, key on the knowledge track.
@@ -99,8 +93,14 @@ A semantic cost class for a dispatched sub-agent — extraction (cheapest capabl
 
 When a platform cannot select models per agent, every role runs on the inherited model and cost control falls back to structure: read budgets and output caps.
 
+### Supported models
+The models a **Skill** is written and tested for, kept as one small table with an entry per model family; each family names a *frontier*, the model Skills are tuned on, and a *floor*, the least capable model people are expected to run a session on, which every Skill must still work on. It differs from a **Model tier**, which is a cost class a Skill assigns to a sub-agent it dispatches: supported models describe who reads the Skill, not whom it hires.
+*Avoid:* vendor priority, vendor-first
+
+An instruction earns its place by changing behavior on at least one supported model, and a conflict between vendors' guidance is settled by running both wordings on the supported models rather than by preferring a vendor. A model release matters to skill prose only when it changes an entry: a new frontier prompts a check for prose that now works against it, and a new floor is when lines kept as insurance for the old floor can be retired. A **Skill-eval cell** is evidence about a supported model only when the run pinned that model.
+
 ### Evidence dossier
-A bulk evidence artifact — verbatim quotes with source pointers, gathered by a cheap scout agent — written to scratch storage instead of returned inline, so the orchestrator carries only a short gist and downstream agents read the full dossier themselves.
+A bulk evidence artifact — verbatim quotes with source pointers, gathered by a cheap retrieval agent such as a grounding scout or research distiller — written to scratch storage instead of returned inline, so the orchestrator carries only a short gist and downstream agents read the full dossier themselves.
 
 ### Outcome spine
 The part of a Skill that must hold without any reference loaded: the result it produces and who consumes it next, the done condition, the safe failure direction, and the facts the agent cannot derive from the repository in front of it. Everything else in the skill is protocol or judgment attached to that spine, and a block that cannot name its spine is restated before it is edited.
@@ -115,6 +115,11 @@ The inline remnant left in a Skill when load-bearing content moves to a referenc
 
 ### Output contract
 The shape a planning Skill commits to delivering for one run, chosen by its proportionality gate at intake before any research or subagent spend: Direct (a few sentences in chat handed to execution), Chat brief (a chat-only summary with units and test expectations, file-optional), or Durable (the unified plan artifact with its full floor). The gate is a condition on the work's shape with a safe failure direction toward the heavier contract; pipeline and headless runs, and any run without a synchronous user, always take Durable.
+
+### Sizing test
+The condition a plan, and the implementation built from it, apply to every mechanism the request did not ask for, such as a guard, retry, recovery path, mode, or abstraction: it is built only when an existing contract requires it, when leaving it out lets harm land before anyone catches it, or when adding it later would be expensive (stored data, a shared interface, money, security). It is distinct from the Output contract, which sizes the plan's delivery shape rather than what the plan builds.
+
+The test starts from how the result is used, including who finds out when it fails; an instruction asking a person to avoid a failure does not count as catching it. A concern that fails is recorded as considered and not built, with its reason and what would change the call, and uncertainty resolves toward building. The test never trims what the request asked for: a safeguard that would narrow a requested behavior is recorded as an open question for the requester instead. Findings from research, specialist agents, and document review are claims judged by this test, and the reviewer applies it in both directions.
 
 ### Phase-loaded kernel
 A Skill body reduced to what must fire without a read — outcome, done bar, authority, phase order, the stop classes that hold when a reference is never opened, and a required read named immediately before each acting step — with each phase's mechanics owned by one reference loaded at that step. The design assumes the load happens at the acting point; a host that reads every reference at kernel load satisfies the letter of "read before the step" while losing both the context saving and any safety path that depends on a late read, so the kernel must state that an earlier read does not satisfy the acting-point read.
@@ -141,18 +146,10 @@ A delegated run that reached its gate, judged the work did not apply, and ended 
 
 Because it ends successfully and writes nothing, its evidence on disk is identical to that of a crash that also wrote nothing; only the runner reporting the two differently keeps them apart, and a consumer that reads absent output as failure turns the ordinary case into recurring noise. A clean skip is silent in a coverage report, where a run that started and then failed must instead be named with its terminal state.
 
-### Terminalize
-The host-owned step that turns a finished external worker's working tree into one inspectable Transport commit, without requiring the worker to stage or commit.
-
-The snapshot includes committed, uncommitted, and untracked output. The worker may edit and test; the host alone creates the Transport commit and later the canonical checkout commit.
-
-### Transport commit
-A synthetic, base-parented commit the host builds from an external worker's complete final tree so the host can inspect and fold the result. It is intermediate evidence, not the canonical checkout commit, and it is never the worker's own tip.
-
 ### Wave contract
 The condition set under which parallel implementation workers may write one shared working directory: a committed baseline before dispatch, exclusive per-worker ownership of every write surface including hidden ones (lockfiles, generated artifacts, snapshots, manifests), no worker Git operations, verification and commits held by the orchestrator, and an abort, on any write outside every owned set, that rolls back only worker-attributable changes and preserves anything it cannot attribute.
 
-It replaces workspace isolation as the entry requirement for concurrency: isolation is the escalation for a worker that must commit, must run its own authoritative verification, or whose write surfaces cannot be audited, not the fee every parallel wave pays. A unit that cannot meet the contract serializes or takes isolation.
+It replaces workspace isolation as the entry requirement for concurrency: isolation is the escalation for a worker that must commit, must run its own authoritative verification, or whose write surfaces cannot be audited, not the fee every parallel wave pays. A unit that cannot meet the contract serializes or takes isolation. Meeting it makes a wave safe, not worthwhile: a wave pays only when each unit is also large.
 
 ### Warm checkout
 A checkout whose git-ignored inventory already contains what the project's verification command needs to run: installed dependencies, virtualenvs, build caches. It is the normal state of a developer's canonical checkout, and it is the opposite of a fresh clone or newly added worktree, where verification cannot run until something installs those artifacts.
@@ -160,16 +157,15 @@ A checkout whose git-ignored inventory already contains what the project's verif
 Ignored state in a warm checkout is large, symlink-heavy, and owned by tooling the controller never ran, so any host-side guarantee about it can only be detection and disclosure, never byte-exact custody.
 
 ### Model identity receipt
-The serving backend's own report of which model actually handled a delegated run, recorded alongside the requested model so the two can disagree visibly. A run's model identity is verified only by such a receipt — never by the request parameters or the model's own text — and outputs without one are labeled as requested-but-unverified; logic that weights cross-model agreement follows the receipt, not the request.
+The serving side's own report — the backend's, or the adapter's that fronts it — of which model actually handled a delegated run, recorded alongside the requested model so the two can disagree visibly. A run's model identity is verified only by such a receipt — never by the request parameters or the model's own text — and outputs without one are labeled as requested-but-unverified; logic that weights cross-model agreement follows the receipt, not the request.
 
 ### Handoff seam
 The point in a calling Skill where completed work triggers a follow-on Skill in the same run — distinct from a Session handoff, which carries continuity to a fresh session. A seam that states only intent ("auto-invoke X") invites the caller's agent to reproduce the callee's mechanics from memory; a hardened seam pins the invocation mechanism (the platform's skill-invocation primitive, so the callee's instructions actually load) and, when the callee runs a stateful protocol, explicitly forbids starting that protocol's mechanics directly. The callee itself must stay model-invokable: an opt-out flag such as `disable-model-invocation` blocks a sibling's invocation on every host, so restraint belongs in the callee's description condition. The callee loads into the caller's context rather than behind a subagent boundary, so anything it "returns" is text the caller writes next; a caller-only channel (a change summary, a receipt) must say when it is produced and where it may not land.
 
-### Engine carrier
-A structured implementation binding — mode, target, model, source — that an orchestrating Skill serializes into the invocation string it hands the implementing Skill, so the route decision travels as data beside the request rather than as prose woven into the plan. The callee validates the carrier before any workspace action and rejects a malformed, duplicated, or out-of-order one instead of interpreting it; the resolved binding then appears in the return envelope so the caller can compare the route it asked for with the route that actually served.
-
 ### Owning layer
 The single Skill, reference, script, or host surface that is responsible for a mechanism — its commands, exit semantics, or byte-level validation — and the only place that mechanism may be spelled out. A Skill that delegates the work states the condition and the safe failure direction and leaves the mechanism to its owner; a mechanism prescribed outside its owning layer drifts from the owner's copy and, for data the model itself transcribes, cannot be enforced by prose at all because the model is the transport.
+
+The same holds for a decision inside one Skill: the block that owns a verdict is the only one that states it, and a block that owns something else says the case is outside it, because a second verdict for the same case competes with the owner wherever it sits.
 
 ### Subordinated shape
 A concrete failing instance kept in a skill's prose underneath the condition that decides it, phrased so it illustrates that condition rather than ruling on its own. It is what separates a permitted example from a case list: a case list carries its own decision and can therefore contradict the condition beside it, while a subordinated shape carries none and cannot.
@@ -208,7 +204,7 @@ A single-lens reviewer role that evaluates work from one specific perspective �
 ### Review depth
 The sizing decision a code review makes for itself once scope is resolved and before anything else loads. A named hard-block class, an uncountable file, or executable non-test changes at the full floor run the full multi-agent spine. Below that, consequence decides: a change whose wrong version fails loudly where it is made takes the lite path; one that fails silently elsewhere takes the focused path, or the full spine when the silent boundary is auth, money, or a public contract. A helper-named silent-pass class, such as a CI workflow path, is a floor on the lens rather than on depth: it forbids lite and leaves consequence to decide focused versus full. Callers never classify a review; they may only force the full spine.
 
-The lite path dispatches no Reviewer personas and reviews in the calling context, yet it still checks the change against the repo's own written criteria and still returns the same receipt shape the full spine does. The focused path is lite plus one independent adversarial read (the Cross-model pass, or a single local adversarial reviewer when the peer cannot run), merged in the same context with no finish leaves and no validator. Neither applies a Compound Pack, and their receipts say so, because pack enforcement is open-ended matching that only a persona on the full spine performs.
+The lite path dispatches no Reviewer personas and reviews in the calling context, yet it still checks the change against the repo's own written criteria and still returns the same receipt shape the full spine does. The focused path is lite plus one independent adversarial read (the Cross-model pass, or a single local adversarial reviewer when the peer cannot run), merged in the same context with no finish leaves and no validator. Both check the change in context against the declared Compound Pack rules whose `applies_when` fits it, and their receipts name the rule files matched.
 
 ### Detection condition
 The stated, observable circumstance under which a Reviewer persona check fires — what must be visible in the work under review, not a topic to opine on. When a check carries a canonical framework name from the design or security literature, the name supplies shared vocabulary for the finding while the detection condition alone decides whether the finding exists; a check may also attach an evidence guard, a requirement to quote the occurrences that satisfy the condition before claiming a high Confidence anchor.
@@ -229,6 +225,12 @@ The single, surface-agnostic contract for how a review finding is presented for 
 
 ### Headless mode
 An explicit opt-in mode that runs a Skill unattended, with no user prompts — it produces a written report as its deliverable and conservatively defers genuinely ambiguous decisions rather than guessing. A Skill may expose a separate depth selector inside headless mode when automations need an explicit coverage tradeoff; the non-interactive contract and the work depth remain distinct decisions.
+
+### Scoping synthesis
+The chat checkpoint a writer skill (ce-brainstorm, ce-plan) shows the user before writing its document, so the user can confirm in one read that the agent understood the problem and can correct the decisions that would change the output. It is not a preview of the document: it leads with the problem in the agent's own words, carries only what the user needs to judge the requirements or plan, and leaves the rest to the document.
+*Avoid:* synthesis summary, scope confirmation
+
+Session-settled decisions carried in from before the skill started appear in it as statements, never as questions; decisions the user made in the skill's own dialogue are reflected in the stated shape rather than replayed. A revision is not a confirmation: the document is written only after the user confirms the current synthesis.
 
 ### Session-settled decision
 A decision examined and chosen by the user in the invoking conversation — a surfaced tradeoff or alternative followed by the user's choice — carried through the Pipeline as a provenance-labeled constraint (annotation stem `session-settled:`, classes `user-directed` and `user-approved`) that downstream skills augment but never re-ask, and contradict only on evidence. An unexamined assertion is a directive, not a settled decision, and receives exactly one in-pipeline challenge; agents never label their own unexamined proposals.

@@ -1,6 +1,6 @@
 # Upgrading an existing install
 
-Per-host instructions for refreshing Compound Engineering when you installed it before the root-native, skills-only layout, plus cleanup for artifacts left behind by older install paths.
+Per-host instructions for refreshing Compound Engineering after installation, plus cleanup for artifacts left behind by older install paths.
 
 For a first-time install, see the [README](../../README.md#install).
 
@@ -8,7 +8,7 @@ For a first-time install, see the [README](../../README.md#install).
 
 ## Refresh the marketplace, then update the plugin
 
-Compound Engineering moved to a root-native, skills-only layout. An existing marketplace install keeps a **cached** marketplace snapshot that still points at the old `plugins/compound-engineering` path, so updating the plugin on its own reads that stale snapshot and leaves you on the previous version. Refresh the cached marketplace **first**, then update the plugin — order matters.
+A plugin update can read a cached marketplace snapshot and miss newer releases. If you installed before Compound Engineering moved to a root-native, skills-only layout, that snapshot may even point at the old `plugins/compound-engineering` path. Refresh the marketplace **first**, then update the plugin.
 
 **Claude Code**
 
@@ -16,6 +16,17 @@ Compound Engineering moved to a root-native, skills-only layout. An existing mar
 /plugin marketplace update compound-engineering-plugin
 /plugin update compound-engineering
 ```
+
+If the CLI says “already at the latest version” but shows an older release, it may be checking a stale marketplace snapshot. In your terminal, run `claude plugin list` to check the installed version, marketplace name (after `@`), and scope.
+
+For a user install, run both commands below. If your marketplace name differs, replace `compound-engineering-plugin` in both commands.
+
+```bash
+claude plugin marketplace update compound-engineering-plugin
+claude plugin update compound-engineering@compound-engineering-plugin
+```
+
+For a project or local install, run the commands from the project directory and append `--scope project` or `--scope local` to the second command. Run `claude plugin list` again to verify the version, then restart Claude Code to load the update.
 
 **Codex CLI**
 
@@ -34,6 +45,17 @@ Refresh the marketplace from the **Plugins** panel (remove and re-add the `Every
 
 Reinstall or refresh Compound Engineering on that Cursor account (`/add-plugin compound-engineering` in Cursor Agent chat, or marketplace search). Grok Bot then loads the new snapshot from the shared plugin library. Do not clone this repository onto the Grok Bot computer for a normal update.
 
+**Antigravity (App, CLI, and IDE)**
+
+If you previously imported Compound Engineering from Gemini CLI (`Source: gemini-cli` in `agy plugin list`) or installed an older snapshot, uninstall it and reinstall natively from GitHub:
+
+```bash
+agy plugin uninstall compound-engineering
+agy plugin install https://github.com/EveryInc/compound-engineering-plugin
+```
+
+Plugins stage under `~/.gemini/config/plugins/compound-engineering/` and sync across the Antigravity App, CLI, and IDE.
+
 If you configured a host with a direct path or sparse path under `plugins/compound-engineering`, edit or reinstall that source so it points at the repository root with no sparse path.
 
 If a previous Bun-installed copy is still shadowing native plugin skills, run the current cleanup command from a checkout of this repository:
@@ -49,7 +71,7 @@ bun run cleanup --target all
 
 ## Remove the legacy Codex tool map (pre-native installs)
 
-If you previously installed Compound Engineering with the Bun `convert` / `install --to codex` CLI (before native Codex plugin support), that path may have inserted a managed block into your **global** Codex instructions file:
+If you previously installed Compound Engineering with the Bun `convert` / `install --to codex` CLI (retired; it predates native Codex plugin support), that path may have inserted a managed block into your **global** Codex instructions file:
 
 `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` … `<!-- END COMPOUND CODEX TOOL MAP -->`
 
@@ -65,5 +87,3 @@ Remove the obsolete Compound Engineering Codex tool-map block from my Codex home
 3. Leave the rest of the file untouched, and delete the file if nothing is left. Do not add a replacement tool map, and do not edit project/repo AGENTS.md.
 4. Show a short before/after summary of what you changed (or say the block was already absent).
 ```
-
-Re-running the Bun convert/install CLI for Codex also strips the block if it is still present; it no longer inserts it.

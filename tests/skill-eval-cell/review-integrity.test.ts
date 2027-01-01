@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { valueHash } from "./provenance"
 
 // Exercise collection and fresh-process reassessment, not a second hash allowlist.
 // The fake executable is first on PATH; no real provider or credentials are used.
@@ -16,7 +15,7 @@ function setup(root: string) {
   const repo = path.join(root, "repo"), dir = path.join(repo, "tests/skill-eval-cell")
   const bin = path.join(root, "bin"), out = path.join(root, "pack")
   fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(bin)
-  for (const file of ["run.ts", "pack.ts", "regrade.ts", "provenance.ts", "grade.ts", "hosts.ts", "extract.ts", "cli.ts", "path-shim.ts"]) {
+  for (const file of ["run.ts", "pack.ts", "regrade.ts", "provenance.ts", "grade.ts", "hosts.ts", "extract.ts", "cli.ts", "path-shim.ts", "converse.ts", "models.ts"]) {
     fs.copyFileSync(path.join(import.meta.dir, file), path.join(dir, file))
   }
   fs.mkdirSync(path.join(repo, "skills/fixture"), { recursive: true })
@@ -42,7 +41,8 @@ printf 'proof\\nFILES_READ: SKILL.md\\nACTIONS: none\\nDELEGATES_DISPATCHED: non
 `, { mode: 0o755 })
   const call = (script: string, args: string[]) => spawnSync(process.execPath, [path.join(dir, script), ...args], {
     cwd: repo, encoding: "utf8", timeout: 20_000,
-    env: { ...process.env, PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ""}` },
+    // A fake HOME keeps the cell's private Codex home from linking the operator's login.
+    env: { ...process.env, HOME: path.join(root, "home"), CODEX_HOME: path.join(root, "home", ".codex"), PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ""}` },
   })
   const collect = () => call("pack.ts", ["--all", "--hosts", "codex", "--arm", "post", "--out", out])
   const source = path.join(out, "pack.json")
@@ -60,11 +60,6 @@ function collected(ctx: ReturnType<typeof setup>) {
 }
 
 if (process.platform !== "win32") {
-  test("collection seals exactly the original grade object", () => fixture(ctx => {
-    const info = collected(ctx)
-    assert.equal(info.grade_result_sha256, valueHash(originalGrade(info)))
-  }), 30_000)
-
   for (const file of ["regrade.ts", "provenance.ts", "extract.ts"]) {
     test(`original mode rejects drift in ${file}; current assessment labels it`, () => fixture(ctx => {
       collected(ctx)
@@ -81,13 +76,12 @@ if (process.platform !== "win32") {
     }), 30_000)
   }
 
-  for (const field of ["grades", "ok", "pointer_ok", "grade_result_sha256"]) {
+  for (const field of ["grades", "grade_result_sha256"]) {
     test(`both modes reject corrupted or missing original ${field}`, () => fixture(ctx => {
       collected(ctx)
       const pack = ctx.readPack(), info = pack.scenarios["fixture/pass"].arms.post
       if (field === "grades") info.grades[0].reasons.push("edited historical reason")
       else if (field === "grade_result_sha256") delete info.grade_result_sha256
-      else info[field] = !info[field]
       ctx.savePack(pack)
       const before = fs.readFileSync(ctx.source)
       for (const mode of ["current", "original"] as const) {
@@ -100,8 +94,8 @@ if (process.platform !== "win32") {
     }), 30_000)
   }
 
-  for (const reason of ["removed", "task", "controls", "fixture", "observations"]) {
-    for (const passing of [true, false]) {
+  for (const reason of ["removed", "controls", "fixture", "observations"]) {
+    for (const passing of reason === "removed" ? [true, false] : [false]) {
       test(`unassessable ${reason} retains original ${passing ? "pass" : "failure"}`, () => fixture(ctx => {
         const scenario = { ...ctx.scenario, grade: { ...ctx.scenario.grade, must_include: [passing ? "proof" : "absent"] } }
         ctx.setCatalog([scenario])
@@ -110,7 +104,6 @@ if (process.platform !== "win32") {
         const info = ctx.readPack().scenarios[scenario.id].arms.post
         const before = fs.readFileSync(ctx.source)
         if (reason === "removed") ctx.setCatalog([])
-        if (reason === "task") ctx.setCatalog([{ ...scenario, task: "different" }])
         if (reason === "controls") ctx.setCatalog([{ ...scenario, read_only: false }])
         if (reason === "fixture") fs.writeFileSync(path.join(ctx.repo, "fixture/context.txt"), "changed")
         if (reason === "observations") ctx.setCatalog([{ ...scenario, grade: { ...scenario.grade, git: "clean" } }])

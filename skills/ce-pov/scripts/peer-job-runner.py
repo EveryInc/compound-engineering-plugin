@@ -13,9 +13,11 @@ lives on disk:
           older than 24 hours (best-effort, owner-checked).
   status  print each job's state word without blocking.
   wait    bounded poll (~1s cadence, never longer than --max-secs) that
-          returns early once every watched job has settled.
+          returns early once every watched job has settled. With
+          --deadline-secs it also ends at the aggregate deadline and closes
+          with one line naming what to do next.
   result  ownership-checked bounded read of a done job's published artifact.
-  reap    ask the detached supervisor to terminate the job now; returns fast.
+  reap    ask each job's detached supervisor to terminate it now; returns fast.
           If the supervisor itself is gone, reap kills the worker tree and
           writes the terminal record itself. Reaping a terminal job is a
           safe no-op.
@@ -111,7 +113,9 @@ POSIX path is behaviorally unchanged:
             th32ParentProcessID on its live children. A recycled pid that is
             now this process (or whose GetProcessTimes identity does not
             match the pid file) is not the original leader: sweep stale-PPID
-            descendants, do not TerminateProcess the live reused process.
+            descendants, do not TerminateProcess the live reused process. The
+            leader's own pid may be recycled too, so an older process can name
+            it as parent: only one that started after its parent is swept.
   ownership st_uid == geteuid becomes: the object's owner SID is one this token
             creates objects as (user or default-owner SID), checked on the opened
             handle (GetSecurityInfo) exactly like the POSIX fstat-by-fd check.
@@ -123,8 +127,10 @@ POSIX path is behaviorally unchanged:
 Pure stdlib. No third-party dependencies.
 """
 import argparse
+import calendar
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -153,7 +159,7 @@ if IS_WINDOWS:
     # No geteuid on Windows; the current-user SID is the ownership identity
     # (see the Windows security section below), and the per-user jobs root lives
     # under LOCALAPPDATA (falling back to the user temp dir) with a hardened ACL
-    # so R6 has a working default rather than a required override.
+    # so the jobs root has a working default rather than a required override.
     _WIN_ROOT_BASE = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
     DEFAULT_ROOT = os.path.join(_WIN_ROOT_BASE, "compound-engineering-jobs")
 elif _EFFECTIVE_UID is not None:
@@ -172,6 +178,8 @@ CLAIM_ATTEMPTS = 16
 STATUS_READ_CAP = 256
 REASON_READ_CAP = 1024
 META_READ_CAP = 64 * 1024
+STARTED_AT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+REAP_SETTLE_SECS = 15
 
 EXIT_CODES_DOC = """\
 exit codes:
@@ -179,7 +187,8 @@ exit codes:
      it says nothing about job outcomes — parse stdout (or --json) for states.
      For `result` it means a done job's artifact (or a --path file) was emitted;
      for reap it includes the safe no-op on an already-terminal job.
-  1  runtime error (preflight failure, unknown job, detach failure)
+  1  runtime error (preflight failure, unknown job, detach failure); for a
+     multi-job reap, also the code when its jobs failed in different ways
   2  usage error; for `result`: the job is still running
   3  for `result`: job settled but not done (failed / timeout /
      died-without-result / never-started), or the result file is missing
@@ -490,21 +499,6 @@ if IS_WINDOWS:
             _kernel32.CloseHandle(ctypes.c_void_p(snap))
         return children
 
-    def _win_descendants_deepest_first(root_pid: int, children=None):
-        """Children before parents, via a process snapshot. This is the direct
-        analog of the POSIX `ps`-based walk and carries the same pid-reuse
-        exposure. It works on an EXITED leader because Windows never reparents
-        orphans: a dead pid still appears as th32ParentProcessID on its live
-        children (unlike POSIX, where orphans are reparented to init)."""
-        if children is None:
-            children = _win_process_children_map()
-        order, queue = [], [root_pid]
-        while queue:
-            for child in children.get(queue.pop(0), []):
-                order.append(child)
-                queue.append(child)
-        return list(reversed(order))
-
     def _win_process_identity(pid: int):
         """Creation time plus image path — analog of `ps -o lstart= -o command=`.
 
@@ -748,7 +742,7 @@ if IS_WINDOWS:
     def _win_kill_tree(
         root_pid: int, grace: float, job_name=None, expected_identity=None,
     ) -> bool:
-        """Terminate the worker tree (KTD3). Returns whether the LEADER was
+        """Terminate the worker tree. Returns whether the LEADER was
         alive when the kill began -- the reap classification signal -- which is
         independent of how much of the tree we then sweep.
 
@@ -776,10 +770,8 @@ if IS_WINDOWS:
         the worker exits (the orphan-grandchild smoke). Never terminate this
         process, and never terminate a live pid whose GetProcessTimes identity
         does not match the recorded worker. Stale-PPID orphans still show the
-        dead leader as parent. When the pid was reused, the start-time cutoff
-        applies only to *direct* children of that pid (the new process's own
-        children vs stale-PPID orphans). A pre-reuse child's full subtree is
-        still original-tree work, including descendants spawned after reuse."""
+        dead leader as parent, and so can older processes that have nothing to
+        do with it; _tree_descendant_pids tells them apart by start time."""
         self_pid = os.getpid()
         is_self = root_pid == self_pid
         alive = (not is_self) and _win_pid_alive(root_pid)
@@ -791,23 +783,21 @@ if IS_WINDOWS:
         # that raced outside the job before AssignProcessToJobObject completed
         # are not members, and TerminateJobObject alone would leave them.
         # CREATE_SUSPENDED closes that spawn race; this remains the belt.
-        children_map = _win_process_children_map()
-        reuse_cutoff = None
-        if not recorded_leader and (is_self or alive):
-            reuse_cutoff = _win_process_start_time(root_pid)
-        if reuse_cutoff is not None:
-            def _predates_reuse(pid):
-                started = _win_process_start_time(pid)
-                return started is None or started < reuse_cutoff
-            kill_set = _pre_reuse_descendant_pids(
-                root_pid, children_map, _predates_reuse, self_pid)
+        holder_start = _win_process_start_time(root_pid)
+        if expected_identity:
+            started = str(expected_identity).split(" ", 1)[0]
+            root_start = int(started) if started.isdigit() else None
         else:
-            kill_set = None
-        for pid in _win_descendants_deepest_first(root_pid, children_map):
-            if pid == self_pid:
-                continue
-            if kill_set is not None and pid not in kill_set:
-                continue
+            # An exited leader's start time is readable only while the caller
+            # holds a handle to it; otherwise nothing is swept. This process is
+            # never its own worker.
+            root_start = None if is_self else holder_start
+        reused = not recorded_leader and (is_self or alive)
+        if reused and holder_start is None:
+            root_start = None  # nothing separates the new holder's children
+        for pid in _tree_descendant_pids(
+                root_pid, root_start, _win_process_children_map(),
+                _win_process_start_time, holder_start if reused else None, self_pid):
             _win_terminate_pid(pid)
         if recorded_leader:
             _win_terminate_pid(root_pid)
@@ -1122,32 +1112,32 @@ def _signal_group_or_tree(pid: int, sig: int) -> None:
         _kill_quiet(pid, sig)
 
 
-def _pre_reuse_descendant_pids(root_pid, children, predates_reuse, skip_pid=None):
-    """Direct children that predate a recycled leader pid, plus each of those
-    children's full subtree.
+def _tree_descendant_pids(
+        root_pid, root_start, children, start_time, reuse_start=None, skip_pid=None):
+    """Descendants of the process that started at `root_start`, deepest first.
 
-    Toolhelp still lists the original tree under a dead pid as parent, mixed
-    with the new process's own children. The start-time cutoff applies only to
-    direct children. A pre-reuse child's later descendants stay original-tree
-    work even if they started after the reuse.
-    """
-    keep = set()
-    queue = []
-    for child in children.get(root_pid, []):
-        if skip_pid is not None and child == skip_pid:
-            continue
-        if not predates_reuse(child):
-            continue
-        queue.append(child)
+    `children` maps a parent pid to the pids that name it as parent. Windows
+    recycles pids and never updates a process's parent pid after the parent
+    exits, so an unrelated process can name any pid in the tree. A real child
+    never starts before its parent, so an older one is dropped, and so is one
+    whose start time cannot be read. When another process now holds root_pid
+    (`reuse_start`), its own children are the direct ones that started since;
+    what an original child spawned later still belongs to the tree."""
+    if root_start is None:
+        return []
+    order, seen, queue = [], {root_pid, skip_pid}, [(root_pid, root_start)]
     while queue:
-        pid = queue.pop(0)
-        if skip_pid is not None and pid == skip_pid:
-            continue
-        if pid in keep:
-            continue
-        keep.add(pid)
-        queue.extend(children.get(pid, []))
-    return keep
+        parent, parent_start = queue.pop(0)
+        for pid in children.get(parent, []):
+            started = start_time(pid)
+            if pid in seen or started is None or started < parent_start:
+                continue
+            if parent == root_pid and reuse_start is not None and started >= reuse_start:
+                continue
+            seen.add(pid)
+            order.append(pid)
+            queue.append((pid, started))
+    return list(reversed(order))
 
 
 def kill_tree(root_pid: int, grace: float, job_name=None, expected_identity=None) -> bool:
@@ -1719,7 +1709,7 @@ def supervise(job_dir: str, argv, result_path, conf: dict, ack_fd: int) -> None:
         if _reap_requested(flag, job_dir):
             # Classification is fixed BEFORE the kill: even if the worker
             # publishes and exits 0 during the grace window, the supervisor's
-            # record wins (R3).
+            # record wins.
             _reap_worker(proc, conf, job_name)
             state, reason = "timeout", "reaped on request before completion"
             break
@@ -1909,7 +1899,7 @@ def _win_supervise_from_spec(job_dir: str) -> int:
 # --- subcommands ---------------------------------------------------------------
 
 def sweep_stale_runs(skill_dir: str, keep: str) -> None:
-    """Best-effort retention (R14): remove sibling run roots older than 24h.
+    """Best-effort retention: remove sibling run roots older than 24h.
     Owner-checked via lstat; never raises, never touches the current run."""
     try:
         entries = list(os.scandir(skill_dir))
@@ -2054,7 +2044,7 @@ def cmd_start(args, worker_argv) -> int:
         "run_id": args.run_id,
         "label": args.label,
         "input_digest": args.input_digest,
-        "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "started_at": time.strftime(STARTED_AT_FORMAT, time.gmtime()),
         "worker_argv": argv,
         "result_path": result_path,
         "sweep_enabled": not args.no_sweep,
@@ -2113,9 +2103,105 @@ def cmd_status(args) -> int:
     return 0
 
 
+def _finite_secs(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {raw!r}")
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"must be a finite, nonnegative number of seconds: {raw!r}")
+    return value
+
+
+def _job_meta(job_dir: str) -> dict:
+    try:
+        meta = json.loads(read_owned(os.path.join(job_dir, "meta.json"), META_READ_CAP))
+    except (Unreadable, OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def _started_epoch(job_dir: str, meta: dict):
+    try:
+        return calendar.timegm(time.strptime(meta["started_at"], STARTED_AT_FORMAT))
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        return os.lstat(os.path.join(job_dir, "meta.json")).st_mtime
+    except OSError:
+        return None
+
+
+def _summary_reason(job_dir: str, state: str) -> str:
+    if state == "unreadable":
+        # Never read `reason` from a directory that failed its ownership check.
+        return "state unreadable (ownership or corruption); no result"
+    if state == "never-started":
+        return job_reason(job_dir) or "never started; no result"
+    if state in TERMINAL_STATES and state != "done":
+        return job_reason(job_dir)
+    return ""
+
+
+def _emit_deadline_summary(rows, metas, deadline_at, as_json: bool) -> None:
+    now = time.time()
+    jobs = []
+    for ref, d, state in rows:
+        meta = metas[ref]
+        started = _started_epoch(d, meta)
+        jobs.append({
+            "ref": ref,
+            "job_dir": d,
+            "label": meta.get("label") or "-",
+            "state": state,
+            "elapsed_secs": int(now - started) if started is not None else None,
+            "reason": _summary_reason(d, state),
+        })
+    running = [j["ref"] for j in jobs if j["state"] == "running"]
+    secs_left = max(0, math.ceil(deadline_at - now))
+    deadline_passed = bool(running) and now >= deadline_at
+    if as_json:
+        print(json.dumps({
+            "jobs": jobs,
+            "all_settled": not running,
+            "deadline_passed": deadline_passed,
+            "secs_left": secs_left,
+        }))
+        return
+    for j in jobs:
+        elapsed = "?" if j["elapsed_secs"] is None else f"{j['elapsed_secs']}s"
+        print(f"{j['label']}\t{j['ref']}\t{j['state']}\t{elapsed}" + (f"\t{j['reason']}" if j["reason"] else ""))
+    if not running:
+        print("all settled")
+    elif deadline_passed:
+        print(
+            f"deadline passed: reap {' '.join(running)}, then wait once more; "
+            "a job still running after that counts as timed out"
+        )
+    else:
+        print(f"waiting: {len(running)} of {len(jobs)} still running; {secs_left}s left before the deadline")
+
+
 def cmd_wait(args) -> int:
     dirs = [(ref, resolve_job_dir(ref, args.skill)) for ref in args.jobs]
     deadline = time.monotonic() + max(0.0, args.max_secs)
+    metas = {}
+    deadline_at = None
+    if args.deadline_secs is not None:
+        metas = {ref: _job_meta(d) for ref, d in dirs}
+        starts = [s for s in (_started_epoch(d, metas[ref]) for ref, d in dirs) if s is not None]
+        # No start time anywhere means no way to measure the window: let it pass
+        # now rather than restart it on every call.
+        window = args.deadline_secs + args.deadline_grace_secs
+        last_start = max(starts) if starts else time.time() - window
+        deadline_at = last_start + window
+        until_deadline = deadline_at - time.time()
+        if until_deadline > 0:
+            deadline = min(deadline, time.monotonic() + until_deadline)
+        else:
+            # Past the deadline, poll briefly so jobs just reaped can record
+            # their terminal state before the summary prints.
+            deadline = min(deadline, time.monotonic() + REAP_SETTLE_SECS)
     rows = [(ref, d, "running") for ref, d in dirs]
     while True:
         # Settled states are final; only still-running jobs get re-read.
@@ -2129,7 +2215,10 @@ def cmd_wait(args) -> int:
         if remaining <= 0:
             break
         time.sleep(min(1.0, remaining))
-    _emit_states(rows, args.json)
+    if args.deadline_secs is not None:
+        _emit_deadline_summary(rows, metas, deadline_at, args.json)
+    else:
+        _emit_states(rows, args.json)
     return 0
 
 
@@ -2243,7 +2332,23 @@ def cmd_result(args) -> int:
 
 
 def cmd_reap(args) -> int:
-    job_dir = resolve_job_dir(args.job, args.skill)
+    codes = set()
+    for ref in args.jobs:
+        try:
+            rc = _reap_one(ref, args.skill)
+        except RunnerError as exc:
+            sys.stderr.write(f"peer-job-runner: {exc}\n")
+            rc = 1
+        if rc:
+            sys.stderr.write(f"peer-job-runner: reap {ref}: exit {rc}\n")
+            codes.add(rc)
+    # Exit codes are categories, so a mixed set reports the generic failure and
+    # leaves the per-job detail on stderr.
+    return codes.pop() if len(codes) == 1 else (1 if codes else 0)
+
+
+def _reap_one(ref: str, skill) -> int:
+    job_dir = resolve_job_dir(ref, skill)
     state = job_state(job_dir)
     if state in TERMINAL_STATES or state == "never-started":
         return 0
@@ -2325,12 +2430,7 @@ def cmd_reap(args) -> int:
     # declared result_path and classify from the artifact, mirroring
     # classify_exit. Only with no usable result do we fall back to timeout (leader
     # was alive) / died-without-result (leader gone).
-    result_path = None
-    try:
-        meta = json.loads(read_owned(os.path.join(job_dir, "meta.json"), META_READ_CAP))
-        result_path = meta.get("result_path") if isinstance(meta, dict) else None
-    except (Unreadable, OSError, ValueError):
-        result_path = None
+    result_path = _job_meta(job_dir).get("result_path")
     result_size = None
     if result_path:
         try:
@@ -2398,6 +2498,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_wait.add_argument("--skill", default=None, help="limit job-id lookup to this skill")
     p_wait.add_argument("--max-secs", type=float, default=30.0, dest="max_secs")
+    p_wait.add_argument(
+        "--deadline-secs", type=_finite_secs, default=None, dest="deadline_secs",
+        help=(
+            "aggregate deadline, counted from the last job's start; prints each "
+            "job's label, state and elapsed time, then one line: 'all settled', "
+            "'waiting: ...', or 'deadline passed: reap ...'"
+        ),
+    )
+    p_wait.add_argument(
+        "--deadline-grace-secs", type=_finite_secs, default=0.0, dest="deadline_grace_secs",
+        help="added to --deadline-secs, so a caller can pass a worker cap unchanged",
+    )
     p_wait.add_argument("--json", action="store_true")
     p_wait.add_argument("jobs", nargs="+", help="job ids or job dir paths")
 
@@ -2418,10 +2530,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_reap = sub.add_parser(
-        "reap", help="terminate a running job now; no-op if already terminal"
+        "reap", help="terminate running jobs now; no-op for any already terminal"
     )
     p_reap.add_argument("--skill", default=None, help="limit job-id lookup to this skill")
-    p_reap.add_argument("job")
+    p_reap.add_argument("jobs", nargs="+", help="job ids or job dir paths")
     return parser
 
 

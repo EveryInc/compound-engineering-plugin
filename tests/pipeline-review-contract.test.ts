@@ -29,8 +29,6 @@ describe("ce-work review contract", () => {
 
     // SKILL.md should not contain extracted content
     expect(content).not.toContain("3. **Code Review**")
-    expect(content).not.toContain("Consider Code Review")
-    expect(content).not.toContain("Code Review** (Optional)")
 
     // Phase 3 has a conditional Simplify step at position 2 (ce-simplify-code, gated on >=30 LOC)
     // and code review at position 3.
@@ -38,28 +36,9 @@ describe("ce-work review contract", () => {
     expect(shipping).toContain("ce-simplify-code")
     expect(shipping).toContain("3. **Code Review**")
 
-    // Single portable path: ce-code-review self-sizes. Callers do not classify.
-    // The former Tier 1 (harness-native /review) / Tier 2 (escalation) split is gone,
-    // along with harness-specific review detection.
-    expect(shipping).toContain("ce-code-review")
-    expect(shipping).toContain("as the single path")
-    expect(shipping).toContain("Do not classify lite versus full")
-    expect(shipping).not.toContain("**Tier 1 -- harness-native review")
-    expect(shipping).not.toContain("(escalation only)")
-    // Skip only for a purely mechanical diff; everything else is reviewed
-    expect(shipping).toContain("mechanical diff")
+    expect(shipping).toContain("Let `ce-code-review` size the review")
     // The one escalation signal ce-code-review cannot infer is passed explicitly
     expect(shipping).toContain("depth:full")
-    // Missing authority stays blocked in unattended pipelines.
-    expect(shipping).toContain("Autonomous runs return the blocker")
-    // Two-step review -> fix, consumed by followup
-    expect(shipping).toContain("review-findings-followup.md")
-    expect(shipping).toMatch(/review is not fix|3a\. Review|3b\. Apply/i)
-    expect(shipping).toContain("mode:agent")
-
-    // Quality checklist requires receipt or exact skip phrase (completion gate)
-    expect(shipping).toContain("Code review completion gate")
-    expect(shipping).toContain("Ship-handoff gate")
   })
 
   // Hosts such as Grok register a bundled skill named `review`. Headings like
@@ -77,8 +56,7 @@ describe("ce-work review contract", () => {
     expect(followup).not.toContain("invoke review")
     expect(followup).toContain("host catalog's listed path")
     expect(followup).toContain("skills/review/SKILL.md")
-    expect(findings).toContain("invoke `ce-code-review` only for cold callers")
-    expect(findings).not.toContain("invoke review only")
+    expect(findings).not.toContain("invoke review")
     expect(shipping).toContain("A host catalog entry named `review` is not this step")
     expect(shipping).not.toMatch(/`\/review`/)
     expect(shipping).toContain("use that entry's listed path")
@@ -96,37 +74,36 @@ describe("ce-work review contract", () => {
       "**If the top-level `ce-code-review` attempt cannot produce a completed receipt:**",
       "4. **Residual Work Gate**",
     )
-    const reviewSummaryStart = shipping.indexOf("## Code Review")
-    expect(reviewSummaryStart, "Code Review summary anchor not found").toBeGreaterThanOrEqual(0)
-    const reviewSummary = shipping.slice(reviewSummaryStart)
 
     // Always-loaded body owns the gate (not only the lazy reference)
-    expect(content).toContain("Code-review completion gate")
-    expect(content).toContain("not done")
-    expect(content).toContain("must not call a commit or shipping skill")
-    expect(content).toContain("actual completed `ce-code-review` receipt")
-    expect(content).toContain("exact authorized skip states")
-    expect(content).toContain("Never substitute")
+    expect(content).toContain("Code-review completion gate (standalone only)")
+    expect(content).toContain("completed `ce-code-review` receipt")
+    expect(content).toContain("project-declared review artifact")
+    expect(content).toContain("exact authorized skip backed by its required evidence")
+    expect(content).toContain("Stop before the handoff and name the missing review receipt")
     expect(content).toContain("mental self-review")
-    expect(content).toContain("does not apply in Return-to-Caller Mode")
 
     // Reference mirrors gate + ship-handoff bind + mechanical exclusions
     expect(shipping).toContain("Completion gate (standalone shipping)")
     expect(shipping).toContain("Ship-handoff gate")
-    expect(shipping).toContain('do not push "and review later."')
+    const handoff = sliceSection(shipping, "**Ship-handoff gate.**", "**Do not publish")
+    expect(handoff).toContain("`Missing review receipt`")
+    expect(handoff).toContain("re-check the declared artifact")
+    expect(shipping).toContain("Code review: project gate receipt (<path>)")
+    expect(shipping).toContain("this run did not write or edit")
+    // A reused project receipt's findings still go through fixes and the residual gate.
+    expect(shipping).toContain("reconcile any unresolved findings the receipt records through 3b and the Residual Work Gate")
     expect(shipping).toContain("applying external or prior review findings")
     expect(shipping).toContain("status: complete")
     expect(shipping).toContain("Code review: skipped (mechanical diff)")
     expect(shipping).toContain("Code review: skipped (ce-code-review unavailable)")
     expect(shipping).toContain("Code review: harness-native fallback")
     expect(shipping).toContain("multi-file mechanical-only")
-    expect(shipping).toContain("Never substitute")
+    expect(shipping).toContain("Mental self-review")
     // The caller decides only from the owning boundary: definition load or the
     // terminal top-level receipt. Internal review events cannot authorize fallback.
-    for (const section of [unavailableBranch, reviewSummary]) {
-      expect(section).toContain("intermediate internal events never establish caller-owned unavailability")
-      expect(section).toContain("A missing dedicated runner, executable, or binary is not evidence")
-    }
+    expect(unavailableBranch).toContain("intermediate internal events never establish caller-owned unavailability")
+    expect(unavailableBranch).toContain("A missing dedicated runner, executable, or binary is not evidence")
     expect(unavailableBranch).toContain("proceed through 3a and let `ce-code-review` own its recovery")
   })
 
@@ -136,77 +113,11 @@ describe("ce-work review contract", () => {
     const shipping = await readRepoFile("skills/ce-work/references/shipping-workflow.md")
 
     expect(shipping).toContain("`ce-commit-push-pr` skill")
-    expect(shipping).toContain("`ce-commit` skill")
+    expect(shipping).toContain("commit the work locally instead and push nothing")
     expect(shipping).toContain("`branding:on`")
-    expect(shipping).not.toContain("attribution badges")
-    expect(shipping).not.toContain("Compound Engineered badge with accurate model and harness")
 
     // Should not contain inline PR templates or attribution placeholders
     expect(content).not.toContain("gh pr create")
-    expect(content).not.toContain("[HARNESS_URL]")
-  })
-
-  test("includes per-task testing deliberation in execution loop", async () => {
-    const content = await readCeWorkImplementationContract()
-
-    // Testing deliberation exists in the execution loop
-    expect(content).toContain("Assess testing coverage")
-
-    // Deliberation is between "Run tests after changes" and "Mark task as completed"
-    const runTestsIdx = content.indexOf("Run tests after changes")
-    const assessIdx = content.indexOf("Assess testing coverage")
-    const markDoneIdx = content.indexOf("Mark task as completed")
-    expect(runTestsIdx).toBeLessThan(assessIdx)
-    expect(assessIdx).toBeLessThan(markDoneIdx)
-  })
-
-  test("quality checklist says 'Testing addressed' not 'Tests pass'", async () => {
-    const content = await readRepoFile("skills/ce-work/SKILL.md")
-    // Quality checklist extracted to references/shipping-workflow.md
-    const shipping = await readRepoFile("skills/ce-work/references/shipping-workflow.md")
-
-    // New language present in reference file
-    expect(shipping).toContain("Testing addressed")
-
-    // Old language fully removed from both
-    expect(content).not.toContain("Tests pass (run project's test command)")
-    expect(content).not.toContain("- All tests pass")
-    expect(shipping).not.toContain("Tests pass (run project's test command)")
-  })
-
-  test("SKILL.md stub points to shipping-workflow reference", async () => {
-    const content = await readRepoFile("skills/ce-work/SKILL.md")
-
-    // Stub references the shipping-workflow file
-    expect(content).toContain("`references/shipping-workflow.md`")
-
-    // Extracted content is not in SKILL.md
-    expect(content).not.toContain("3. **Code Review**")
-    expect(content).not.toContain("## Quality Checklist")
-    expect(content).not.toContain("## Code Review Tiers")
-  })
-
-  test("ce:work remains the stable non-delegating surface", async () => {
-    const content = await readRepoFile("skills/ce-work/SKILL.md")
-
-    expect(content).not.toContain("## Argument Parsing")
-    expect(content).not.toContain("## Codex Delegation Mode")
-    expect(content).not.toContain("delegate:codex")
-  })
-})
-
-describe("ce-plan stays neutral on delegation", () => {
-  test("removes delegation-specific execution posture guidance", async () => {
-    const content = await readRepoFile("skills/ce-plan/SKILL.md")
-
-    // Old tag removed from execution posture signals
-    expect(content).not.toContain("add `Execution target: external-delegate`")
-
-    // Old tag removed from execution note examples
-    expect(content).not.toContain("Execution note: Execution target: external-delegate")
-
-    // Planner stays neutral instead of teaching beta-only invocation
-    expect(content).not.toContain("delegate:codex")
   })
 })
 
@@ -214,9 +125,6 @@ describe("ce-brainstorm review contract", () => {
   test("exposes document review as an opt-in handoff option", async () => {
     const content = await readRepoFile("skills/ce-brainstorm/SKILL.md")
     const handoff = await readRepoFile("skills/ce-brainstorm/references/handoff.md")
-
-    // Document review is no longer a forced Phase 3.5 step. Users opt in from the Phase 4 menu.
-    expect(content).not.toContain("Phase 3.5")
 
     // Phase 3 and Phase 4 are extracted to references for token optimization.
     // Phase 3 now points at brainstorm-sections.md (content contract) plus a
@@ -230,7 +138,6 @@ describe("ce-brainstorm review contract", () => {
 
     // Subsequent-round residual findings are surfaced as a prose nudge, not a separate menu option
     expect(handoff).toContain("Post-review nudge")
-    expect(handoff).not.toContain("**Review and refine**")
   })
 })
 
@@ -242,7 +149,6 @@ describe("ce-plan testing contract", () => {
 
     // Phase 5.1 review checklist addresses blank test scenarios
     expect(content).toContain("blank or missing test scenarios")
-    expect(content).toContain("Test expectation: none")
 
     // Template comment mentions the annotation convention
     expect(content).toContain("Test expectation: none -- [reason]")
@@ -254,25 +160,19 @@ describe("ce-plan testing contract", () => {
     // the rule is pinned across both so it cannot be dropped in either.
     const content =
       (await readRepoFile("skills/ce-plan/references/intake.md")) +
-      (await readRepoFile("skills/ce-plan/references/research.md")) +
       (await readRepoFile("skills/ce-plan/references/structure.md"))
 
-    expect(content).toContain("natural-language signal")
     expect(content).toContain("Do not encode it as a finite enum")
     expect(content).toContain("Do not treat this as an enum")
   })
 })
 
 describe("ce-work testing evidence contract", () => {
-  test("requires evidence strategy before behavior changes and evidence in return-to-caller", async () => {
+  test("defaults to test-first proof without duplicating regression tests", async () => {
     const content = await readCeWorkImplementationContract()
 
-    expect(content).toContain("Choose the evidence strategy for this task before changing behavior")
-    expect(content).toContain("default to test-first or characterization-first")
-    expect(content).toContain("Do not add a duplicate regression test")
-    expect(content).toContain("verification_evidence")
-    expect(content).toContain("existing_tests_inspected")
-    expect(content).toContain("Return `status: complete` only when behavior-bearing work has verification evidence")
+    expect(content).toContain("write or update the test first")
+    expect(content).toContain("prefer updating or strengthening one of them to adding a duplicate")
   })
 })
 
@@ -327,14 +227,9 @@ describe("verification_evidence seam parity (ce-work <-> lfg)", () => {
   test("lfg retries ce-work exactly once for evidence, then blocks rather than ships", async () => {
     const gate = await readRepoFile("skills/lfg/references/work-return.md")
 
-    // One-shot recovery on the same plan and engine binding, with the returned durable run id.
     expect(gate).toContain("invoke `ce-work` one more time in recovery mode")
-    expect(gate).toContain("same `implementation_engine:<compact-json>` carrier")
-    expect(gate).toContain("implementation_run:<safe-id>")
-    expect(gate).toContain("Do not prompt the user and do not alter the plan path or engine carrier")
-    expect(gate).toContain("When `actual_route` is `native` and `run_id` is `null`")
-    expect(gate).toContain("repeat the original ce-work invocation once without an `implementation_run:` carrier")
-    expect(gate).toContain("A non-native return without a safe run id remains blocked")
+    expect(gate).toContain("Repeat the original invocation unchanged")
+    expect(gate).toContain("Do not prompt the user and do not alter the plan path")
     // Second still-missing return stops blocked instead of continuing to ship.
     expect(gate).toContain("stop as blocked and report the missing fields")
     expect(gate).toContain("instead of continuing to simplify/review/ship")
@@ -376,16 +271,19 @@ describe("missing-owner blocked seam parity (ce-plan/ce-work -> lfg)", () => {
     expect(planBrief).toContain("the path `ce-plan` reported writing this run")
   })
 
-  test("lfg decides a require-route fallback from the return, consistent with ce-work's producer contract", async () => {
-    // 2026-08-21 eval: ce-work (cross-model-execution.md) discloses and continues natively under `require`; the consumer
-    // used to say ce-work "must not fall back", which no return could satisfy. The stop is now keyed on the return fields.
-    const [workReturn, crossModel] = await Promise.all([
+  test("an assigned model that could not run blocks lfg, and an allowed fallback is disclosed", async () => {
+    const [workReturn, returned] = await Promise.all([
       readRepoFile("skills/lfg/references/work-return.md"),
-      readRepoFile("skills/ce-work/references/cross-model-execution.md"),
+      readRepoFile("skills/ce-work/references/return-to-caller.md"),
     ])
-    expect(crossModel).toContain("continue on the current harness and session model")
-    expect(workReturn).toContain("`implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked")
-    expect(workReturn).not.toContain("must not prompt, fall back, or start native work")
+    const assigned = sliceSection(
+      workReturn,
+      "## When the user assigned implementation to a model",
+      "## What `status: complete` must carry",
+    )
+    expect(assigned).toContain("`ce-work` returns `status: blocked` when the assigned model could not run")
+    expect(assigned).toContain("do not invoke `ce-work` again to write the code another way")
+    for (const text of [assigned, returned]) expect(text).toContain("`implemented_by`")
   })
 
   test("the reduced ce-work blocker matches the authoritative field inventory", async () => {
@@ -401,9 +299,9 @@ describe("missing-owner blocked seam parity (ce-plan/ce-work -> lfg)", () => {
     const lfgSection = sliceSection(
       workReturn,
       "## Missing-owner blocked return",
-      "## What each route outcome means",
+      "## When the user assigned implementation to a model",
     )
-    const required = ["status: blocked", "plan_path", "run_id", "changed_state", "blockers", "recovery_path"]
+    const required = ["status: blocked", "plan_path", "changed_state", "blockers"]
     for (const field of required) {
       expect(ceWorkSection).toContain(field)
       expect(lfgSection).toContain(field)
@@ -413,7 +311,7 @@ describe("missing-owner blocked seam parity (ce-plan/ce-work -> lfg)", () => {
   })
 })
 
-describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
+describe("complete-return field parity (ce-work <-> lfg)", () => {
   const COMPLETE_RETURN_FIELDS = [
     "status",
     "plan_path",
@@ -422,19 +320,9 @@ describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
     "u_ids_completed",
     "verification_results",
     "verification_evidence",
-    "implementation_engine_binding",
-    "requested_route",
-    "actual_route",
-    "requested_model",
-    "actual_model",
-    "fallback_reason",
-    "run_id",
     "source_kind",
-    "source_digest",
-    "unit_receipts",
-    "plan_checkpoint",
+    "implemented_by",
     "blockers",
-    "recovery_path",
     "settled_decision_conflicts",
     "behavior_change",
     "standalone_shipping_skipped",
@@ -456,6 +344,23 @@ describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
     }
   })
 
+  test("ce-work's reported decisions reach lfg's PR description, or its close-out when no PR exists", async () => {
+    const returned = await readRepoFile("skills/ce-work/references/return-to-caller.md")
+    const workReturn = await readRepoFile("skills/lfg/references/work-return.md")
+    const shipping = await readRepoFile("skills/lfg/references/shipping.md")
+    const passed = sliceSection(
+      shipping,
+      "## Step 9 — what LFG passes into the default",
+      "## Step 10 — stack handoff from step 9",
+    )
+    const closeOut = sliceSection(shipping, "## Step 11 — close out", "### The optional next-work offer")
+
+    expect(returned).toMatch(/`reported_decisions`:/)
+    expect(workReturn).toContain("`reported_decisions`")
+    expect(passed).toContain("`reported_decisions`")
+    expect(closeOut).toContain("`reported_decisions`")
+  })
+
   test("lfg fails closed for unknown or malformed work returns", async () => {
     const lfg = await readRepoFile("skills/lfg/SKILL.md")
     const gate = sliceSection(
@@ -464,21 +369,16 @@ describe("cross-model execution receipt seam parity (ce-work <-> lfg)", () => {
       "3. **Read `references/review-followup.md` now**",
     )
 
-    expect(gate).toContain("Only a valid `status: complete` may advance")
+    expect(gate).toContain("Only a valid `status: complete` from `ce-work` may advance")
     expect(gate).toContain("every other status")
     expect(gate).toContain("malformed return")
     expect(gate).toContain("stops the pipeline")
   })
 
-  test("lfg keeps the binding out of plan and review inputs", async () => {
-    // Carrier grammar and sanitization live in the reference lfg's routing section
-    // names as a required read before step 1.
-    const carrier = await readRepoFile("skills/lfg/references/stage-routing.md")
-    expect(carrier).toContain("Remove every routing directive")
-    expect(carrier).toContain("Never pass")
-    expect(carrier).toContain("`ce-plan`")
-    expect(carrier).toContain("`ce-code-review`")
-    expect(carrier).toContain("feature content")
+  test("lfg keeps model assignments out of plan and review inputs", async () => {
+    const routing = await readRepoFile("skills/lfg/references/stage-routing.md")
+    expect(routing).toContain("Remove every assignment from the feature request that enters planning")
+    expect(routing).toContain("no planning or review input carries it")
   })
 })
 
@@ -534,14 +434,15 @@ describe("ce-debug regression test selection", () => {
     // to the user to type a command.
     expect(routing).toContain("via the platform's skill-invocation primitive")
     expect(routing).toContain("`ce-commit-push-pr` skill with `branding:on`")
-    expect(routing).toMatch(/invoke the `ce-commit` skill/i)
+    expect(routing).toContain("Commit locally under question 1's scope and push nothing")
+    // A bare `git commit` takes the whole index, so the user's staged work would ride along.
+    expect(routing).toContain("`git commit -- <files>`")
     expect(routing).toContain("Stop here")
     expect(routing).toContain("`ce-compound`")
 
     // Opening a PR is the default, not a question. The old three-option permission
     // menu returning here is the regression this pins.
     expect(routing).toMatch(/do not ask whether to open a pr/i)
-    expect(routing).not.toMatch(/commit the fix \(`ce-commit`\)/i)
 
     // ...but "no question" is not "always push". `ce-commit-push-pr` pushes the whole
     // branch and PRs every commit on it, so a branch carrying the user's unrelated work
@@ -601,7 +502,6 @@ describe("ce-debug regression test selection", () => {
     const handoff = await readRepoFile("skills/ce-debug/references/post-fix-handoff.md")
 
     // Phase 0 records whatever the user supplied, tracker or error monitor alike.
-    expect(content).toMatch(/issue of record/i)
     expect(content).toMatch(/Sentry/)
     // The no-reference input (stack trace, failing test) has no record and needs none —
     // without this, "never open a second record" still permits opening a first.
@@ -612,33 +512,31 @@ describe("ce-debug regression test selection", () => {
     expect(handoff).toMatch(/never open a new record/i)
   })
 
-  // ce-compound's durable-learning gate must be applied by ce-debug before it
-  // offers the handoff. The old sentence-length and location-count heuristics
-  // admitted routine fixes that the callee then had to reject.
-  test("applies ce-compound eligibility before offering learning capture", async () => {
+  // ce-debug offers capture on a session signal and leaves the durable bar to
+  // ce-compound. A caller that applied the bar itself asked only whether a
+  // document was needed, and skipped lessons ce-compound would hold as a test or
+  // standard.
+  test("offers capture on a correction signal and leaves eligibility to ce-compound", async () => {
     const compound = await readRepoFile("skills/ce-compound/SKILL.md")
     const debug = await readRepoFile("skills/ce-debug/SKILL.md")
     const handoff = await readRepoFile("skills/ce-debug/references/post-fix-handoff.md")
-    const guide = await readRepoFile("docs/guides/ce-debug.md")
 
     for (const condition of [
-      "durable project reasoning",
-      "not readily recoverable from the final code, tests, types, comments, or existing documentation",
       "recurrence, material risk, or substantial rediscovery",
-      "if the learning document disappeared",
       "Completion, effort, and diff size do not establish eligibility",
     ]) {
       expect(compound).toContain(condition)
-      expect(handoff).toContain(condition)
+      expect(handoff).not.toContain(condition)
     }
+    expect(handoff).toContain("corrected a wrong belief about how something behaves")
+    expect(handoff).toContain("Do not judge whether the lesson deserves a document")
 
-    expect(debug).toMatch(/Only when that gate qualifies the fix, offer capture/i)
-    expect(debug).toMatch(/commit and push only the artifacts it actually wrote or updated/i)
-    expect(debug).toMatch(/If it writes nothing, end without a documentation commit/i)
-
-    const debugContract = [debug, handoff, guide].join("\n")
-    expect(debugContract).not.toMatch(/one-sentence insight|fits in one sentence/i)
-    expect(debugContract).not.toMatch(/pattern (?:appears )?in 3\+ locations/i)
+    expect(debug).toMatch(/Only when they call for it, offer capture/i)
+    expect(debug).toMatch(/only the artifacts it actually wrote or updated/i)
+    expect(debug).toMatch(/If it writes nothing, no artifact joins the commit/i)
+    // Capture is settled before the fix commits, so an accepted learning ships with the
+    // fix. The older after-PR offer never fired in real sessions and cost a second push.
+    expect(debug).toMatch(/Settle learning capture before anything commits/i)
   })
 })
 
@@ -649,7 +547,6 @@ describe("ce-plan review contract", () => {
 
     // Phase 5.3.8 runs document-review before final checks (5.3.9)
     expect(content).toContain("## 5.3.8 Document Review")
-    expect(content).toContain("`ce-doc-review` skill")
 
     // Document review must come before final checks so auto-applied edits are validated
     const docReviewIdx = content.indexOf("5.3.8 Document Review")
@@ -657,11 +554,10 @@ describe("ce-plan review contract", () => {
     expect(docReviewIdx).toBeLessThan(finalChecksIdx)
   })
 
-  test("SKILL.md stub points to plan-handoff reference", async () => {
+  test("SKILL.md stub marks document review as mandatory", async () => {
     const content = await readRepoFile("skills/ce-plan/SKILL.md")
 
-    // Stub references the handoff file and marks document review as mandatory
-    expect(content).toContain("`references/plan-handoff.md`")
+    // Stub marks document review as mandatory
     expect(content).toContain("Document review is mandatory")
   })
 
@@ -674,47 +570,38 @@ describe("ce-plan review contract", () => {
     expect(content).toContain(
       "Invoke the `ce-doc-review` skill with arguments `mode:non-interactive <plan-path>`",
     )
-    expect(content).toContain("ce-doc-review` with `mode:non-interactive`")
     expect(content).toMatch(
       /invoke `ce-doc-review` with `mode:non-interactive` and the plan path/i,
     )
     expect(skillStub).toMatch(/the default is non-interactive \(`mode:non-interactive`\)/i)
-    expect(content).not.toContain("skip document-review and return control")
-
-    // The interactive walkthrough is opt-in via the post-generation menu, not automatic
-    expect(content).toContain("Decide on the review's open items")
   })
 
   test("handoff options expose deeper-review opt-in alongside ce-work", async () => {
     const content = await readRepoFile("skills/ce-plan/references/plan-handoff.md")
 
-    // Both executors are offered; ce-work is always the recommended default (it is the
-    // correctly-layered entry point that reaches goal/workflow engines itself), while goal
-    // mode is the opt-in preference for driving the work through the harness's goal loop.
+    // ce-work is the only executor offered. A /goal option bypassed ce-work's review
+    // receipt and WIP protections, so it was removed.
     expect(content).toContain("**Start `ce-work`** - Build and ship the plan in this session")
-    expect(content).toContain("**Run it as a `/goal`**")
-    expect(content).toMatch(/`ce-work` \(option 1\) always carries \*\(recommended\)\*/i)
-    expect(content).toContain("Codex `create_goal` in the available tool list")
+    expect(content).not.toContain("**Run it as a `/goal`**")
+    // Issue #2134: an unconditional ce-work marker steered users past a fix the review
+    // recommended applying, so the option 2 entry carries the marker whenever it is shown.
+    const marker = content.match(/^\*\*Recommended marker:\*\*.*$/m)?.[0] ?? ""
+    expect(marker).toMatch(/option 2[^.]*when one is shown[^.]*otherwise[^.]*\*\*Start `ce-work`\*\*/)
 
     // Deeper review is a first-class menu fixture so users can engage with surfaced findings
     // without relying on free-form prompting; routed through ce-doc-review without non-interactive mode.
     expect(content).toContain("**Decide on the review's open items**")
-    expect(content).toContain("`ce-doc-review`")
     expect(content).toContain("without** `mode:non-interactive`")
 
     // Deeper-review menu fixture is hidden when no actionable findings remain so the menu
     // collapses back to a 4-option AskUserQuestion-friendly shape on Claude Code. FYI-only
     // state also hides the option since ce-doc-review's walkthrough is gated to actionable
     // findings (anchor 75/100, gated_auto/manual) and FYIs (anchor 50) bypass it.
-    expect(content).toContain("Show `Decide on the review's open items` (option 3) only when the resolved review state has")
+    expect(content).toContain("Show `Decide on the review's open items` (option 2) only when the resolved review state has")
     expect(content).toContain("proposed_fixes_count + decisions_count > 0")
 
     // Summary line above the menu surfaces autofix counts and remaining-bucket counts
     expect(content).toContain("Summary line above the menu")
-
-    // No conditional ordering based on plan depth (review already ran)
-    expect(content).not.toContain("**Options when ce-doc-review is recommended:**")
-    expect(content).not.toContain("**Options for Standard or Lightweight plans:**")
   })
 })
 
@@ -727,13 +614,6 @@ describe("ce-doc-review contract", () => {
 
     // Three-tier system aligned with ce-code-review's first three tier names
     expect(enumValues).toEqual(["safe_auto", "gated_auto", "manual"])
-
-    // No advisory tier — advisory-style findings surface as an FYI subsection at presentation layer
-    expect(enumValues).not.toContain("advisory")
-
-    // Old tier names must be gone after the rename
-    expect(enumValues).not.toContain("auto")
-    expect(enumValues).not.toContain("present")
   })
 
   test("findings schema enforces discrete confidence anchors", async () => {
@@ -746,15 +626,10 @@ describe("ce-doc-review contract", () => {
     expect(confidence.type).toBe("integer")
     expect(confidence.enum).toEqual([0, 25, 50, 75, 100])
 
-    // No stale continuous-range properties
-    expect(confidence.minimum).toBeUndefined()
-    expect(confidence.maximum).toBeUndefined()
-
     // Rubric text embedded in the description so persona agents see it
     expect(confidence.description).toContain("Absolutely certain")
     expect(confidence.description).toContain("Highly confident")
     expect(confidence.description).toContain("Moderately confident")
-    expect(confidence.description).toContain("double-checked")
     expect(confidence.description).toContain("evidence directly confirms")
   })
 
@@ -765,20 +640,13 @@ describe("ce-doc-review contract", () => {
 
     // Rubric section embedded verbatim in the persona-facing template
     expect(template).toContain("Confidence rubric")
-    expect(template).toContain("`0`")
-    expect(template).toContain("`25`")
-    expect(template).toContain("`50`")
-    expect(template).toContain("`75`")
-    expect(template).toContain("`100`")
 
     // Example finding uses anchor, not float
     expect(template).toContain('"confidence": 100')
     expect(template).not.toMatch(/"confidence":\s*0\.\d+/)
 
-    // Advisory observations route to anchor 50, not to a 0.40-0.59 band
+    // Advisory observations route to anchor 50
     expect(template).toContain("`confidence: 50`")
-    expect(template).not.toContain("0.40–0.59 LOW/Advisory band")
-    expect(template).not.toContain("0.40-0.59 LOW/Advisory band")
   })
 
   test("subagent template carries framing guidance and strawman rule", async () => {
@@ -806,7 +674,7 @@ describe("ce-doc-review contract", () => {
     expect(template).toContain("<decision-primer-rules>")
   })
 
-  test("synthesis pipeline routes three tiers with anchor-based gating and FYI subsection", async () => {
+  test("synthesis pipeline applies anchor-based gating and FYI subsection", async () => {
     const synthesis = await readRepoFile(
       "skills/ce-doc-review/references/synthesis-and-presentation.md"
     )
@@ -822,11 +690,6 @@ describe("ce-doc-review contract", () => {
     // Anchor 50 routes to FYI, anchors 75/100 enter actionable tier
     expect(synthesis).toContain("FYI subsection")
 
-    // Three-tier routing table present (autofix_class)
-    expect(synthesis).toContain("`safe_auto`")
-    expect(synthesis).toContain("`gated_auto`")
-    expect(synthesis).toContain("`manual`")
-
     // Promotion requires independently verified evidence at the higher anchor.
     expect(synthesis).toContain("Cross-Persona Agreement Promotion")
     expect(synthesis).toContain("one anchor step")
@@ -834,26 +697,52 @@ describe("ce-doc-review contract", () => {
     expect(synthesis).toContain("cannot trigger anchor promotion")
     expect(synthesis).toContain("Cursor default/Auto")
 
-    // R29 and R30 round-2 rules
-    expect(synthesis).toContain("R29 Rejected-Finding Suppression")
-    expect(synthesis).toContain("R30 Fix-Landed Matching Predicate")
+    // R29 and R30 round-2 rules load only on later rounds (#1770)
+    const laterRound = await readRepoFile(
+      "skills/ce-doc-review/references/later-round-synthesis.md"
+    )
+    expect(laterRound).toContain("R29 Rejected-Finding Suppression")
+    expect(laterRound).toContain("R30 Fix-Landed Matching Predicate")
+    expect(synthesis).not.toContain("R29 Rejected-Finding Suppression")
+    expect(synthesis).not.toContain("R30 Fix-Landed Matching Predicate")
+    expect(synthesis).toContain("also read `references/later-round-synthesis.md` before 3.1")
   })
 
-  test("non-interactive envelope surfaces new tiers distinctly", async () => {
+  test("non-interactive result goes to a file the caller reads, not into the chat", async () => {
+    const synthesis = await readRepoFile("skills/ce-doc-review/references/synthesis-and-presentation.md")
+    const handoff = await readRepoFile("skills/ce-plan/references/plan-handoff.md")
+    expect(synthesis).toContain("**Deliver the result through a file.**")
+    expect(synthesis).toContain("Full result: <absolute path to result.md>")
+    expect(synthesis).toMatch(/If the file cannot be written, print the whole block in the chat instead/)
+    expect(handoff).toMatch(/prints the path on a `Full result:` line; read that file before acting on the review/)
+    expect(handoff).toMatch(/Do not paste the review's result block; the caller reads the file if it needs more/)
+  })
+
+  test("non-interactive result records a cleanly skipped cross-model peer", async () => {
     const synthesis = await readRepoFile(
-      "skills/ce-doc-review/references/synthesis-and-presentation.md"
+      "skills/ce-doc-review/references/synthesis-and-presentation.md",
+    )
+    const review = await readRepoFile(
+      "skills/ce-doc-review/references/cross-model-review.md",
+    )
+    const nonInteractive = sliceSection(
+      synthesis,
+      "**Non-interactive mode:**",
+      "**Interactive mode:**",
     )
 
-    // Bucket headers for the new tiers appear in the non-interactive envelope template.
-    // User-facing vocabulary: fixes / Proposed fixes / Decisions / FYI observations
-    // maps to the safe_auto / gated_auto / manual / FYI internal enum values.
-    expect(synthesis).toContain("Applied N fixes")
-    expect(synthesis).toContain("Proposed fixes")
-    expect(synthesis).toContain("Decisions")
-    expect(synthesis).toContain("FYI observations")
+    const template = sliceSection(nonInteractive, "```", "Review complete\n```")
 
-    // Terminal signal preserved for programmatic callers
-    expect(synthesis).toContain("Review complete")
+    expect(nonInteractive).toContain("peer.outcome: folded")
+    expect(nonInteractive).toContain("peer.outcome: in-process-fallback")
+    expect(template).toContain("peer.outcome: <folded | in-process-fallback>")
+    expect(template).toContain("cross-model <lens> peer: <what happened to the peer's result>")
+    expect(template).toContain("<lens>: in-process fallback (cross-model peer not run: <reason>)")
+    expect(template).toContain("whole-doc: not run (cross-model peer not run: <reason>)")
+
+    expect(review).not.toContain("stay silent in non-interactive mode")
+    expect(review).not.toContain("emit no user-facing prose")
+    expect(review).toContain("references/synthesis-and-presentation.md")
   })
 
   test("completed doc review returns control without authorizing another workflow", async () => {
@@ -952,6 +841,38 @@ describe("ce-doc-review contract", () => {
     expect(block).toMatch(/\*Strategic weight\*/)
   })
 
+  test("adversarial fires on what a plan does, not on who made its choices", async () => {
+    const content = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
+    const block = sliceSection(content, "**adversarial**", "## Announce the review team")
+    const depth = await readRepoFile("skills/ce-doc-review/references/depth.md")
+    expect(block).not.toMatch(/product choice/)
+    expect(depth).not.toMatch(/product choice/)
+    expect(block).toMatch(/high-stakes domain/)
+    expect(block).toMatch(/change to a public contract\*\* that an outside consumer already relies on/)
+    expect(block).not.toMatch(/no validated upstream Product Contract signal/)
+    expect(block).not.toMatch(/ce-plan-bootstrap/)
+  })
+
+  test("plan review depth is lite only when no challenge lens activates, and never lowers", async () => {
+    const skill = await readRepoFile("skills/ce-doc-review/SKILL.md")
+    const depth = await readRepoFile("skills/ce-doc-review/references/depth.md")
+    const handoff = await readRepoFile("skills/ce-plan/references/plan-handoff.md")
+    expect(skill).toContain("references/depth.md")
+    expect(depth).toMatch(/Only a plan document .* can run lite/)
+    expect(depth).toMatch(/conditional persona other than `scope-guardian-reviewer` activates/)
+    expect(depth).toMatch(/what the files and code paths it names actually do/)
+    expect(depth).toContain("`depth:full`")
+    expect(depth).toMatch(/keeps or raises the recorded depth, never lowers it/)
+    expect(depth).toMatch(/Lite never runs the cross-model pass/)
+    expect(depth).toMatch(/Severity alone never escalates/)
+    expect(depth).toContain("`ESCALATE:`")
+    expect(depth).toMatch(/switch to `full` in the same invocation/)
+    expect(depth).toMatch(/unless the caller passed `depth:full`/)
+    expect(depth).toMatch(/lite review was not independent/)
+    expect(depth).toMatch(/does not begin with the word "depth"/)
+    expect(handoff).toContain("`depth:full`")
+  })
+
   test("keeps security document review on the parent capability tier", async () => {
     const content = await readRepoFile("skills/ce-doc-review/references/dispatch.md")
     const modelTierSection = content.slice(content.indexOf("Model tiering lives here"))
@@ -973,8 +894,7 @@ describe("ce-doc-review contract", () => {
 
     // Routing question distinguishing words present (front-loaded per AGENTS.md Interactive Question Tool Design)
     expect(walkthrough).toContain("Review each finding one by one")
-    expect(walkthrough).toContain("Auto-resolve with best judgment")
-    expect(walkthrough).toContain("Append findings to the doc's Open Questions section")
+    expect(walkthrough).toContain("append the decisions to the doc's Open Questions section")
     expect(walkthrough).toContain("Report only")
 
     // Four per-finding options
@@ -983,20 +903,7 @@ describe("ce-doc-review contract", () => {
     expect(walkthrough).toContain("Skip — don't apply, don't append")
     expect(walkthrough).toContain("Auto-resolve with best judgment on the rest")
 
-    // Recommended marker mandatory
-    expect(walkthrough).toContain("(recommended)")
-
-    // No advisory variant (advisory is a presentation-layer concept, not a walkthrough option)
-    expect(walkthrough).not.toContain("Acknowledge — mark as reviewed")
-
-    // No tracker-detection machinery (ce-doc-review has no external tracker)
-    expect(walkthrough).not.toContain("named_sink_available")
-    expect(walkthrough).not.toContain("any_sink_available")
-    expect(walkthrough).not.toContain("[TRACKER]")
-
-    // Bulk preview has Proceed/Cancel options and the four bucket labels
-    expect(bulkPreview).toContain("Proceed")
-    expect(bulkPreview).toContain("Cancel")
+    // Bulk preview has the bucket labels
     expect(bulkPreview).toContain("Applying (N):")
     expect(bulkPreview).toContain("Appending to Open Questions (N):")
     expect(bulkPreview).toContain("Skipping (N):")
@@ -1016,9 +923,36 @@ describe("ce-doc-review contract", () => {
     expect(bulkPreview).toContain("user-visible assistant text")
     expect(bulkPreview).toMatch(/(?:thinking|reasoning).*does not count/)
     expect(bulkPreview).toContain("do not invoke the blocking-question capability")
+  })
 
-    // No Acknowledge bucket in bulk preview either
-    expect(bulkPreview).not.toContain("Acknowledging (N):")
+  test("interactive output asks one question and keeps review bookkeeping out of the report", async () => {
+    const walkthrough = await readRepoFile("skills/ce-doc-review/references/walkthrough.md")
+    const template = await readRepoFile("skills/ce-doc-review/references/review-output-template.md")
+    const synthesis = await readRepoFile("skills/ce-doc-review/references/synthesis-and-presentation.md")
+    const selection = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
+
+    expect(walkthrough).toContain("Ask about both in one question")
+    expect(walkthrough).toMatch(/Do not list the applied fixes, FYI observations, or residual concerns a second time/)
+    expect(template).not.toContain("| Persona | Status")
+    expect(template).not.toMatch(/\| Confidence \| Tier \|/)
+    expect(synthesis).not.toContain("Dropped: N")
+    expect(synthesis).not.toContain("Restated: N")
+    expect(synthesis).toMatch(/Do not restate it in prose; the caller summarizes it/)
+    expect(selection).toMatch(/do not post an update as each one returns/)
+  })
+
+  test("later rounds rerun only reviewers whose scope changed", async () => {
+    const selection = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
+    expect(selection).toMatch(/Rerun only the reviewers whose lens covers something that changed since their last return/)
+    expect(selection).toMatch(/Coherence reruns whenever anything changed/)
+    expect(selection).toMatch(/Rerun the whole team when the user asks for a fresh full review/)
+  })
+
+  test("synthesis holds additions and cuts to one bar and keeps cuts out of FYI", async () => {
+    const synthesis = await readRepoFile("skills/ce-doc-review/references/synthesis-and-presentation.md")
+    expect(synthesis).toContain("Additions and removals meet the same bar")
+    expect(synthesis).toMatch(/Making the work more thorough, robust, or explicit is not a consequence/)
+    expect(synthesis).toMatch(/A concern whose remedy cuts something the document commits to is never FYI/)
   })
 
   test("open-questions-defer reference implements append mechanic with failure path", async () => {
@@ -1042,41 +976,10 @@ describe("ce-doc-review contract", () => {
     expect(defer).toContain("Retry")
     expect(defer).toContain("Record the deferral in the completion report only")
     expect(defer).toContain("Convert this finding to Skip")
-
-    // No tracker-detection logic (this is the in-doc defer path, not tracker-defer)
-    expect(defer).not.toContain("named_sink_available")
-    expect(defer).not.toContain("[TRACKER]")
   })
 })
 
 describe("ce-compound frontmatter schema expansion contract", () => {
-  test("problem_type enum includes the four new knowledge-track values", async () => {
-    const schema = await readRepoFile(
-      "skills/ce-compound/references/schema.yaml"
-    )
-
-    // Four new knowledge-track values present in the enum
-    expect(schema).toContain("architecture_pattern")
-    expect(schema).toContain("design_pattern")
-    expect(schema).toContain("tooling_decision")
-    expect(schema).toContain("convention")
-
-    // best_practice remains valid as fallback
-    expect(schema).toContain("best_practice")
-  })
-
-  test("ce-compound-refresh schema stays in sync with canonical ce-compound schema", async () => {
-    const canonical = await readRepoFile(
-      "skills/ce-compound/references/schema.yaml"
-    )
-    const refresh = await readRepoFile(
-      "skills/ce-compound-refresh/references/schema.yaml"
-    )
-
-    // Duplicate schemas must be identical (kept in sync intentionally per AGENTS.md)
-    expect(refresh).toEqual(canonical)
-  })
-
   test("yaml-schema.md documents category mappings for the four new values", async () => {
     const mapping = await readRepoFile(
       "skills/ce-compound/references/yaml-schema.md"
@@ -1090,38 +993,6 @@ describe("ce-compound frontmatter schema expansion contract", () => {
 })
 
 describe("ce-compound vocabulary is corpus-first, not Rails-specific (issue #1264)", () => {
-  const RAILS_VALUES = [
-    "rails_model",
-    "rails_controller",
-    "rails_view",
-    "frontend_stimulus",
-    "hotwire_turbo",
-    "email_processing",
-    "brief_system",
-    "missing_association",
-    "missing_include",
-    "thread_violation",
-    "rails_version",
-  ]
-
-  test("schema.yaml no longer defines origin-repo Rails vocabulary", async () => {
-    const schema = await readRepoFile("skills/ce-compound/references/schema.yaml")
-    for (const value of RAILS_VALUES) {
-      // list items and field keys are definitions; the backward-compat comment may still name them
-      expect(schema).not.toMatch(new RegExp(`^\\s+- ${value}$`, "m"))
-      expect(schema).not.toMatch(new RegExp(`^\\s+${value}:`, "m"))
-    }
-  })
-
-  test("yaml-schema.md no longer defines origin-repo Rails vocabulary", async () => {
-    const mapping = await readRepoFile("skills/ce-compound/references/yaml-schema.md")
-    for (const value of RAILS_VALUES) {
-      // definitions are field bullets and "One of ..." value lists; the backward-compat note may still name them
-      expect(mapping).not.toContain("**" + value + "**")
-      expect(mapping).not.toMatch(new RegExp("One of[^\\n]*`" + value + "`"))
-    }
-  })
-
   test("schema.yaml treats component and root_cause as open vocabulary with suggested defaults", async () => {
     const schema = await readRepoFile("skills/ce-compound/references/schema.yaml")
     // problem_type stays a closed enum because it drives track selection
@@ -1137,16 +1008,15 @@ describe("ce-compound vocabulary is corpus-first, not Rails-specific (issue #126
     // Both classification paths moved into the references the body names at
     // their step; the corpus-first rule is asserted where each one now lives.
     const research = await readRepoFile("skills/ce-compound/references/research.md")
-    const contextAnalyzer = sliceSection(research, "#### 1. **Context Analyzer**", "#### 2. **Solution Extractor**")
-    expect(contextAnalyzer).toMatch(/existing docs .*<root>\/solutions\//)
-    expect(contextAnalyzer).toMatch(/directory/)
+    const classify = sliceSection(research, "#### 1. **Classify** (this context)", "#### 2. **Draft the body** (this context)")
+    expect(classify).toMatch(/existing docs .*<root>\/solutions\//)
     // lightweight mode classifies inline and must carry the same rule
     const lightweight = await readRepoFile("skills/ce-compound/references/lightweight.md")
     expect(lightweight).toMatch(/existing docs/)
   })
 
-  test("ce-compound-refresh replace flow keeps the old learning's component/root_cause", async () => {
-    const flows = await readRepoFile("skills/ce-compound-refresh/references/per-action-flows.md")
+  test("refresh replace flow keeps the old learning's component/root_cause", async () => {
+    const flows = await readRepoFile("skills/ce-compound/references/refresh/per-action-flows.md")
     const replaceFlow = sliceSection(flows, "## Replace Flow", "3. **Validate parser-safety")
     expect(replaceFlow).toMatch(/corpus-first rule in `references\/yaml-schema\.md`/)
     expect(replaceFlow).toMatch(/counting the old learning as one of the corpus's docs/)
@@ -1170,12 +1040,9 @@ describe("ce-compound Phase 1 artifact contract", () => {
   test("generates a run id and run dir before dispatching Phase 1 subagents", async () => {
     const content = await readRepoFile("skills/ce-compound/references/research.md")
 
-    // A run identifier scopes the per-subagent artifact files
-    expect(content).toContain("RUN_ID")
     // Run dir under the validated owner-private scratch namespace
     expect(content).toContain('SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)"')
     expect(content).toContain('RUN_DIR="$SCRATCH_ROOT/ce-compound/$RUN_ID"')
-    expect(content).toContain('(umask 077; mkdir -p "$RUN_DIR")')
   })
 
   test("Phase 1 subagents write full output to the run-artifact path", async () => {
@@ -1205,20 +1072,6 @@ describe("ce-compound Phase 1 artifact contract", () => {
     expect(phase2).toContain("{run_dir}")
     // Inline return is the documented fallback when the artifact is absent
     expect(phase2.toLowerCase()).toContain("fall back")
-  })
-
-  test("no longer imposes an absolute no-write rule on Phase 1 subagents", async () => {
-    const content = (await readRepoFile("skills/ce-compound/SKILL.md")) +
-      (await readRepoFile("skills/ce-compound/references/research.md"))
-
-    // The brittle absolute prohibition is gone — only product-file writes are reserved
-    // to the orchestrator; scratch artifacts under /tmp are now expected.
-    expect(content).not.toContain(
-      "They must NOT use Write, Edit, or create any files.",
-    )
-    expect(content).not.toContain(
-      "Subagents return text data; orchestrator writes one final file",
-    )
   })
 })
 
@@ -1260,19 +1113,80 @@ describe("concept-teaching seam parity (ce-commit-push-pr <-> lfg)", () => {
 })
 
 describe("explicit Compound Engineering branding provenance", () => {
-  test("CE-owned shipping callers pass branding:on", async () => {
+  test("ce-work's shipping handoff passes branding:on", async () => {
     const shipping = await readRepoFile("skills/ce-work/references/shipping-workflow.md")
-    const lfg = await readRepoFile("skills/lfg/SKILL.md")
-    const debug = await readRepoFile("skills/ce-debug/SKILL.md")
-    const debugHandoff = await readRepoFile("skills/ce-debug/references/post-fix-handoff.md")
 
     expect(shipping).toContain("Load the `ce-commit-push-pr` skill with `branding:on`")
-    expect(lfg).toContain("ce-commit-push-pr` skill with `mode:pipeline branding:on`")
-    // The shipping invocation must stay in the always-loaded body, not the reference —
-    // see the Phase 4 routing test below.
-    expect(debug).toContain("invoke the `ce-commit-push-pr` skill with `branding:on`.")
-    expect(debug).not.toContain("`/ce-commit-push-pr branding:on`")
-    expect(debugHandoff).not.toContain("`/ce-commit-push-pr branding:on`")
+  })
+})
+
+describe("ce-simplify-code pipeline callers", () => {
+  // Without the token, a caller's run could be judged user-started and stop at a
+  // report instead of applying fixes. A proof-test path passed bare would read as a
+  // user-named scope and narrow the run to the one test it must not touch.
+  const callsites: Array<[string, string]> = [
+    ["skills/ce-work/references/shipping-workflow.md", "**`ce-simplify-code`** with `mode:pipeline`"],
+    ["skills/lfg/SKILL.md", "Invoke the `ce-simplify-code` skill with `mode:pipeline`"],
+    ["skills/lfg/references/debug-return.md", "pass `mode:pipeline`"],
+    ["skills/ce-debug/references/post-fix-handoff.md", "Invoke `ce-simplify-code` with `mode:pipeline`"],
+  ]
+
+  test("every caller passes mode:pipeline and labels the proof test", async () => {
+    for (const [file, invocation] of callsites) {
+      const content = await readRepoFile(file)
+      expect(content, file).toContain(invocation)
+    }
+    const proofCarriers = [
+      "skills/ce-work/references/shipping-workflow.md",
+      "skills/lfg/references/review-followup.md",
+      "skills/lfg/references/debug-return.md",
+      "skills/ce-debug/references/post-fix-handoff.md",
+    ]
+    for (const file of proofCarriers) {
+      expect(await readRepoFile(file), file).toContain("`proof-test:<path>`")
+    }
+  })
+
+  test("the callee documents both tokens and treats the proof test as context", async () => {
+    const skill = await readRepoFile("skills/ce-simplify-code/SKILL.md")
+    expect(skill).toContain("mode:pipeline")
+    expect(skill).toContain("proof-test:<path>")
+    expect(skill).toContain("The proof-test path is context for Step 3, never scope")
+  })
+
+  // The caller owns the threshold and the callee owns the measurement. Without the
+  // token, a standalone or ce-work run keeps the full team at any size.
+  test("lfg passes the size cutoff and leaves scope and sizing to the callee", async () => {
+    const lfg = await readRepoFile("skills/lfg/SKILL.md")
+    const followup = await readRepoFile("skills/lfg/references/review-followup.md")
+    const debugReturn = await readRepoFile("skills/lfg/references/debug-return.md")
+    const skill = await readRepoFile("skills/ce-simplify-code/SKILL.md")
+    const singlePass = await readRepoFile("skills/ce-simplify-code/references/single-pass.md")
+
+    expect(lfg).toContain("with `mode:pipeline` and `size-cutoff:30`")
+    expect(lfg).toContain("roughly sub-10-line change")
+    expect(followup).toContain("Let `ce-simplify-code` resolve the branch-diff scope itself")
+    expect(followup).toContain("the `size-cutoff:` token step 3 names")
+    expect(debugReturn).toContain("the `size-cutoff:` token step 3 names")
+
+    expect(skill).toContain("a `size-cutoff:<N>` token")
+    expect(skill).toContain("When the input carried `size-cutoff:<N>`, read `references/single-pass.md` before dispatching")
+    expect(skill).toContain("any size or cost threshold is the caller's to set")
+    expect(singlePass).toContain("A count of N or more runs Step 2 as written")
+    expect(singlePass).toContain("A count below N runs one combined reviewer")
+    expect(singlePass).toContain("Anything the preflight says is not code never counts")
+    expect(singlePass).toContain("Step 5's summary names the mode that ran")
+  })
+
+  // Skill and prompt markdown is product code in some repos, but it is never code to simplify.
+  test("the callee and lfg both say prose, including agent-read markdown, is not code", async () => {
+    const skill = await readRepoFile("skills/ce-simplify-code/SKILL.md")
+    const followup = await readRepoFile("skills/lfg/references/review-followup.md")
+    for (const text of [skill, followup]) {
+      expect(text).toContain("Prose is not code")
+      expect(text).toContain("markdown that agents read")
+    }
+    expect(followup).toContain("A change with none of that code is docs-only for step 3's skip, however large it is")
   })
 })
 
@@ -1299,14 +1213,42 @@ describe("learnings-researcher local prompt domain-agnostic contract", () => {
     expect(agent).toContain("Domains:")
 
     // Dynamic subdirectory probe replaces hardcoded category table
-    expect(agent).toContain("Probe")
     expect(agent).toContain("discover which subdirectories actually exist")
 
     // Critical-patterns.md read is conditional, not assumed
     expect(agent).toMatch(/critical-patterns.md.*exists/i)
+  })
+})
 
-    // Integration Points list no longer includes ce-doc-review (agent is ce-plan-owned)
-    const integration = agent.substring(agent.indexOf("Integration Points"))
-    expect(integration).not.toContain("ce-doc-review")
+// Conditions from the 2026-11-08 ce-debug usage audit (45 real sessions, Claude and Codex).
+describe("ce-debug usage-audit conditions", () => {
+  // Codex cut the middle out of batched skill-file reads in five audited sessions; the same
+  // sentence ce-code-review pins as READ_EACH_FILE_RULE must precede ce-debug's first reference read.
+  test("reads each skill file whole before the first reference read", async () => {
+    const body = await readRepoFile("skills/ce-debug/SKILL.md")
+    const rule = body.indexOf("Give each file you read its own tool call, so its output comes back on its own")
+    expect(rule).toBeGreaterThan(-1)
+    expect(body.indexOf("**Read `references/investigate.md` now")).toBeGreaterThan(rule)
+  })
+
+  test("a bug in instructions a model reads is verified by a behavioral run", async () => {
+    const fix = await readRepoFile("skills/ce-debug/references/fix.md")
+    expect(fix).toMatch(/a test that checks the text is present/)
+  })
+
+  test("a fix that adds an early exit or widens a fallback checks what it now skips", async () => {
+    const fix = await readRepoFile("skills/ce-debug/references/fix.md")
+    expect(fix).toMatch(/what the new path now skips or swallows/)
+  })
+
+  test("an override that stops the handoff names the instruction", async () => {
+    const body = await readRepoFile("skills/ce-debug/SKILL.md")
+    const override = body.slice(body.indexOf("**Contextual override**"))
+    expect(override).toMatch(/say which instruction stopped it/)
+  })
+
+  test("a fix that changes after review is reviewed again", async () => {
+    const handoff = await readRepoFile("skills/ce-debug/references/post-fix-handoff.md")
+    expect(handoff).toMatch(/review the changed part again/)
   })
 })

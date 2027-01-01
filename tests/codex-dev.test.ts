@@ -238,7 +238,7 @@ describe("Codex local skill collection", () => {
     await expect(fs.lstat(context.collectionPath)).rejects.toMatchObject({ code: "ENOENT" })
   })
 
-  test("retargets a valid CE collection but refuses regular-path collisions", async () => {
+  test("retargets a valid CE collection", async () => {
     const root = await makeTempRoot("codex-dev-retarget-")
     const first = path.join(root, "first")
     const second = path.join(root, "second")
@@ -256,11 +256,6 @@ describe("Codex local skill collection", () => {
     await activateLocalCollection(firstContext)
     await activateLocalCollection(secondContext)
     expect(await fs.realpath(secondContext.collectionPath)).toBe(await fs.realpath(secondContext.skillsRoot))
-
-    await removeLocalCollection(secondContext)
-    await fs.writeFile(secondContext.collectionPath, "user-owned\n")
-    await expect(activateLocalCollection(firstContext)).rejects.toThrow("not a symlink")
-    expect(await fs.readFile(secondContext.collectionPath, "utf8")).toBe("user-owned\n")
   })
 
   test("preserves a collision created after an absent collection was inspected", async () => {
@@ -279,7 +274,7 @@ describe("Codex local skill collection", () => {
     expect(await fs.readFile(collectionPath, "utf8")).toBe("raced-in user content\n")
   })
 
-  test("preserves a valid-link replacement created after the original link was inspected", async () => {
+  test.each(["broken"] as const)("preserves a replacement after a %s link was inspected", async (kind) => {
     const root = await makeTempRoot("codex-dev-valid-race-")
     const collectionPath = path.join(root, "skills", "compound-engineering-local")
     const originalTarget = path.join(root, "original", "skills")
@@ -287,7 +282,6 @@ describe("Codex local skill collection", () => {
     const racedTarget = path.join(root, "raced", "skills")
     await fs.mkdir(path.dirname(collectionPath), { recursive: true })
     await Promise.all([
-      fs.mkdir(originalTarget, { recursive: true }),
       fs.mkdir(desiredTarget, { recursive: true }),
       fs.mkdir(racedTarget, { recursive: true }),
     ])
@@ -298,7 +292,7 @@ describe("Codex local skill collection", () => {
 
     await expect(
       replaceManagedCollectionLink(collectionPath, desiredTarget, {
-        kind: "valid",
+        kind,
         target: inspectedTarget,
       }),
     ).rejects.toThrow("changed since it was inspected")
@@ -322,28 +316,6 @@ describe("Codex local skill collection", () => {
     ).rejects.toThrow("changed since it was inspected")
     expect((await fs.lstat(collectionPath)).isFile()).toBe(true)
     expect(await fs.readFile(collectionPath, "utf8")).toBe("raced-in user content\n")
-  })
-
-  test("preserves an unrelated symlink created after a removable link was inspected", async () => {
-    const root = await makeTempRoot("codex-dev-remove-symlink-race-")
-    const collectionPath = path.join(root, "skills", "compound-engineering-local")
-    const originalTarget = path.join(root, "checkout", "skills")
-    const racedTarget = path.join(root, "user", "skills")
-    await fs.mkdir(path.dirname(collectionPath), { recursive: true })
-    await Promise.all([
-      fs.mkdir(originalTarget, { recursive: true }),
-      fs.mkdir(racedTarget, { recursive: true }),
-    ])
-    await fs.symlink(originalTarget, collectionPath, "dir")
-    const inspectedTarget = await fs.readlink(collectionPath)
-    await fs.unlink(collectionPath)
-    await fs.symlink(racedTarget, collectionPath, "dir")
-
-    await expect(
-      removeManagedCollectionLink(collectionPath, inspectedTarget),
-    ).rejects.toThrow("changed since it was inspected")
-    expect(await fs.readlink(collectionPath)).toBe(racedTarget)
-    expect(await fs.realpath(collectionPath)).toBe(await fs.realpath(racedTarget))
   })
 
   test("preserves a new occupant created after the expected link is atomically taken", async () => {
@@ -401,33 +373,6 @@ describe("Codex local skill collection", () => {
     expect(await fs.readFile(collectionPath, "utf8")).toBe("new occupant\n")
     expect(await fs.readlink(recoveryPath)).toBe(racedTarget)
   })
-
-  test("reports the recovery path if deterministic post-take test setup fails", async () => {
-    const root = await makeTempRoot("codex-dev-remove-test-hook-")
-    const collectionPath = path.join(root, "skills", "compound-engineering-local")
-    const expectedTarget = path.join(root, "checkout", "skills")
-    await fs.mkdir(path.dirname(collectionPath), { recursive: true })
-    await fs.mkdir(expectedTarget, { recursive: true })
-    await fs.symlink(expectedTarget, collectionPath, "dir")
-    let recoveryPath = ""
-
-    const removal = removeManagedCollectionLink(collectionPath, expectedTarget, {
-      onTakenForTest: async (takenPath) => {
-        recoveryPath = takenPath
-        throw new Error("injected failure")
-      },
-    })
-
-    let removalError: unknown
-    try {
-      await removal
-    } catch (error) {
-      removalError = error
-    }
-    expect(removalError).toBeInstanceOf(Error)
-    expect((removalError as Error).message).toContain(`preserved at ${recoveryPath}`)
-    expect(await fs.readlink(recoveryPath)).toBe(expectedTarget)
-  })
 })
 
 describe("Codex development installation transitions", () => {
@@ -442,6 +387,91 @@ describe("Codex development installation transitions", () => {
     await createCeRepo(repo)
     return resolveCodexDevContext(repo, testEnv(home, codexHome), new BunCommandRunner())
   }
+
+  test.each(["local"])("%s recovers a deleted worktree in the selected Codex home", async (command) => {
+    const context = await makeContext()
+    const linked = path.join(path.dirname(context.repoRoot), "deleted worktree")
+    await runGit(context.repoRoot, ["worktree", "add", "-b", "temporary", linked])
+    const linkedContext = await resolveCodexDevContext(linked, context.env)
+    await activateLocalCollection(linkedContext)
+    const staleTarget = await fs.readlink(context.collectionPath)
+    await runGit(context.repoRoot, ["worktree", "remove", linked])
+    expect(await inspectLocalCollection(context)).toEqual({ kind: "broken", target: staleTarget })
+
+    const otherLink = path.join(context.codexHome, "skills", "unmanaged")
+    await fs.symlink(staleTarget, otherLink)
+    const defaultCollection = path.join(context.env.HOME!, ".codex", "skills", "compound-engineering-local")
+    await fs.mkdir(path.dirname(defaultCollection), { recursive: true })
+    await fs.writeFile(defaultCollection, "other profile")
+    const output: string[] = []
+    const runner = new StatefulCodexRunner([plugin("compound-engineering@personal")])
+
+    expect(await runCodexDevCommand(command, context.repoRoot, context.env, runner, (line) => output.push(line))).toBe(0)
+    expect(await fs.realpath(context.collectionPath)).toBe(await fs.realpath(context.skillsRoot))
+    expect(output).toContain(`Recovered stale local skills link: ${staleTarget} -> ${await fs.realpath(context.skillsRoot)}`)
+    expect(runner.plugins).toHaveLength(0)
+    expect(await fs.readlink(otherLink)).toBe(staleTarget)
+    expect(await fs.readFile(defaultCollection, "utf8")).toBe("other profile")
+  })
+
+  test.each(["file", "unrelated link"])("local mode protects a %s at the managed path", async (kind) => {
+    const context = await makeContext()
+    await fs.mkdir(path.dirname(context.collectionPath), { recursive: true })
+    if (kind === "file") await fs.writeFile(context.collectionPath, "user content")
+    else await fs.symlink(context.codexHome, context.collectionPath)
+    const before = await fs.lstat(context.collectionPath)
+    const runner = new StatefulCodexRunner([plugin("compound-engineering@personal")])
+
+    await expect(switchToLocal(context, runner)).rejects.toThrow("refusing to overwrite")
+    expect((await fs.lstat(context.collectionPath)).ino).toBe(before.ino)
+    expect(runner.calls).toEqual([])
+  })
+
+  test.each([false, true])("failed recovery preserves the prior dangling link or concurrent replacement (race: %s)", async (race) => {
+    const context = await makeContext()
+    await fs.mkdir(path.dirname(context.collectionPath), { recursive: true })
+    const staleTarget = "../../deleted worktree/skills"
+    await fs.symlink(staleTarget, context.collectionPath)
+    const runner = new StatefulCodexRunner([plugin("compound-engineering@personal")])
+    runner.failRemove = "compound-engineering@personal"
+    runner.beforeFailedRemove = async () => {
+      expect(await fs.realpath(context.collectionPath)).toBe(await fs.realpath(context.skillsRoot))
+      if (race) {
+        await fs.unlink(context.collectionPath)
+        await fs.writeFile(context.collectionPath, "concurrent content")
+      }
+    }
+
+    await expect(switchToLocal(context, runner)).rejects.toThrow(race ? "changed since it was inspected" : "remove failed")
+    if (race) expect(await fs.readFile(context.collectionPath, "utf8")).toBe("concurrent content")
+    else expect(await inspectLocalCollection(context)).toEqual({ kind: "broken", target: staleTarget })
+  })
+
+  test("remote continues refusing dangling links", async () => {
+    const context = await makeContext()
+    await fs.mkdir(path.dirname(context.collectionPath), { recursive: true })
+    const target = "../../deleted/skills"
+    await fs.symlink(target, context.collectionPath)
+
+    await expect(switchToRemote(context, new StatefulCodexRunner())).rejects.toThrow("broken")
+    expect(await fs.readlink(context.collectionPath)).toBe(target)
+  })
+
+  test.each(["file", "unrelated link", "dangling link"])(
+    "remove refuses a %s at the managed path before uninstalling any plugin",
+    async (kind) => {
+      const context = await makeContext()
+      await fs.mkdir(path.dirname(context.collectionPath), { recursive: true })
+      if (kind === "file") await fs.writeFile(context.collectionPath, "user content")
+      else if (kind === "unrelated link") await fs.symlink(context.codexHome, context.collectionPath)
+      else await fs.symlink("../../deleted/skills", context.collectionPath)
+      const runner = new StatefulCodexRunner([plugin("compound-engineering@personal")])
+
+      await expect(removeCodexDevInstallation(context, runner)).rejects.toThrow("refusing to remove")
+      expect(runner.plugins).toHaveLength(1)
+      expect(runner.calls).toEqual([])
+    },
+  )
 
   test("local mode removes every installed CE plugin variant and verifies the live worktree link", async () => {
     const context = await makeContext()
@@ -551,15 +581,6 @@ describe("Codex development installation transitions", () => {
     expect(runner.plugins).toHaveLength(0)
   })
 
-  test("restores the prior link state if switching to local cannot remove a plugin", async () => {
-    const context = await makeContext()
-    const runner = new StatefulCodexRunner([plugin("compound-engineering@personal")])
-    runner.failRemove = "compound-engineering@personal"
-
-    await expect(switchToLocal(context, runner)).rejects.toThrow("remove failed")
-    expect((await inspectLocalCollection(context)).kind).toBe("absent")
-  })
-
   test("removes its newly created link during rollback even if the target becomes broken", async () => {
     const context = await makeContext()
     const runner = new StatefulCodexRunner([plugin("compound-engineering@personal")])
@@ -634,11 +655,6 @@ describe("Codex development installation transitions", () => {
 })
 
 describe("Codex developer workflow contracts", () => {
-  test("package.json exposes the repository command", async () => {
-    const packageJson = JSON.parse(await fs.readFile(path.join(import.meta.dir, "..", "package.json"), "utf8"))
-    expect(packageJson.scripts["codex:dev"]).toBe("bun run scripts/codex-dev.ts")
-  })
-
   test("developer docs and agent instructions expose every supported mode", async () => {
     const root = path.join(import.meta.dir, "..")
     const [devDocs, agents] = await Promise.all([
@@ -650,26 +666,6 @@ describe("Codex developer workflow contracts", () => {
     }
     expect(agents).toContain("bun run codex:dev -- local")
     expect(agents).toContain("$CODEX_HOME/skills/compound-engineering-local")
-    expect(devDocs).toContain("cached copy of this checkout")
-    expect(devDocs).not.toContain("points Compound Engineering back to the public Git repository")
-  })
-
-  test("refuses an unrelated symlink at the managed collection path", async () => {
-    const root = await makeTempRoot("codex-dev-unrelated-")
-    const repo = path.join(root, "repo")
-    const unrelated = path.join(root, "someone-elses-skills")
-    const home = path.join(root, "home")
-    const codexHome = path.join(root, "codex-home")
-    await fs.mkdir(repo, { recursive: true })
-    await fs.mkdir(unrelated, { recursive: true })
-    await fs.mkdir(home, { recursive: true })
-    await fs.mkdir(path.join(codexHome, "skills"), { recursive: true })
-    await createCeRepo(repo)
-    const context = await resolveCodexDevContext(repo, testEnv(home, codexHome), new BunCommandRunner())
-    await fs.symlink(unrelated, context.collectionPath, "dir")
-
-    await expect(activateLocalCollection(context)).rejects.toThrow("outside a Compound Engineering checkout")
-    expect(await fs.realpath(context.collectionPath)).toBe(await fs.realpath(unrelated))
   })
 
   test("refuses skill-only mode when the Codex manifest gains another runtime component", async () => {

@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 21,
+  "title": "Cache supplier prices",
+  "body": "",
+  "merged_at": "2026-04-02T17:25:00Z",
+  "merge_commit_sha": "0000000000000000000000000000000000000015",
+  "head": "0000000000000000000000000000000000000215",
+  "user": "maya"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 2100,
+   "in_reply_to_id": null,
+   "user": "sam",
+   "path": "src/cache.js",
+   "original_line": 8,
+   "original_commit_id": "0000000000000000000000000000000000000215",
+   "body": "Nothing ever evicts a price. After the last price change the old one was still being served three days later. Give the entry an expiry.",
+   "created_at": "2026-04-02T15:00:00Z"
+  },
+  {
+   "id": 2101,
+   "in_reply_to_id": 2100,
+   "user": "maya",
+   "path": "src/cache.js",
+   "original_line": 8,
+   "original_commit_id": "0000000000000000000000000000000000000215",
+   "body": "Prices expire after a minute now.",
+   "created_at": "2026-04-02T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

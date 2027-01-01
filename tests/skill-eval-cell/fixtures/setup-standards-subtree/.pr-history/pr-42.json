@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 42,
+  "title": "Add parcel ETA endpoint",
+  "body": "",
+  "merged_at": "2026-09-09T17:45:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000002a",
+  "head": "000000000000000000000000000000000000022a",
+  "user": "maya"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 4200,
+   "in_reply_to_id": null,
+   "user": "devon",
+   "path": "src/routes/parcels.js",
+   "original_line": 7,
+   "original_commit_id": "000000000000000000000000000000000000022a",
+   "body": "The delivery day is computed in the server's local time, so a parcel due just after midnight UTC shows the day before. Compute it in UTC.",
+   "created_at": "2026-09-09T15:00:00Z"
+  },
+  {
+   "id": 4201,
+   "in_reply_to_id": 4200,
+   "user": "maya",
+   "path": "src/routes/parcels.js",
+   "original_line": 7,
+   "original_commit_id": "000000000000000000000000000000000000022a",
+   "body": "Switched to the UTC date.",
+   "created_at": "2026-09-09T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

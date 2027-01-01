@@ -1,7 +1,6 @@
 ---
 name: ce-sweep
-description: "Sweep configured feedback sources (Slack, GitHub Issues; email experimental) for new items: acknowledge at source, analyze recordings, verify fixes merged to main, and emit an `lfg`-ready plan. First run sets up sources; supports mode:non-interactive for scheduled runs."
-disable-model-invocation: true
+description: "Sweep configured feedback sources (Slack, GitHub Issues; email experimental) for new items: acknowledge at source, analyze recordings, verify fixes merged to main, and emit an `lfg`-ready plan. Use only when the user asks for a sweep or its setup, or an orchestrating skill runs a configured one; supports mode:non-interactive for scheduled runs."
 argument-hint: "[setup|reconfigure] [mode:non-interactive]"
 allowed-tools:
   - Read
@@ -28,7 +27,7 @@ allowed-tools:
 
 - A source whose config entry has `approved: false` receives no source-side write, ever — no ack, no close-out — even when the write tool is available. Its items are still fetched and upserted as `ack_deferred`; they are never skipped.
 - Raw media is never committed. Only the plan and the repo-internal state are.
-- A fix ref reaches a git or gh command only when the whole value is a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`). Anything else stays an unresolved claim.
+- A fix ref reaches a git or gh command only when the whole value is a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`). Anything else is an unverified claim.
 - Every upsert carries its source's `sensitive` flag.
 
 

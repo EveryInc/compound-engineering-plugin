@@ -7,8 +7,8 @@
 #   EXPLICIT_PORT  a port the caller already knows (the user's --port, or an in-context
 #                  project instruction that states the dev-server port)
 #
-# Resolution order: EXPLICIT_PORT, a --port flag in package.json, PORT= in .env /
-# .env.local / .env.development, then 3000.
+# Resolution order: EXPLICIT_PORT, a --port flag in the package.json dev script, then
+# start, PORT= in .env / .env.local / .env.development, then 3000.
 set -u
 
 free=0
@@ -23,9 +23,12 @@ for arg in "$@"; do
 done
 
 port="$explicit"
-if [ -z "$port" ]; then
-  port=$(grep -Eo -- '--port[= ]+[0-9]{2,5}' package.json 2>/dev/null | grep -Eo '[0-9]{2,5}' | head -1)
-fi
+# Other scripts (storybook, preview) name the ports of other servers. Join the lines
+# first: grep reads one at a time, and a value may follow its key's line.
+for script in dev start; do
+  [ -z "$port" ] || break
+  port=$(tr '\n' ' ' 2>/dev/null <package.json | grep -Eo '"'"$script"'"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | grep -Eo -- '--port[= ]+[0-9]{2,5}' | grep -Eo '[0-9]{2,5}' | head -1)
+done
 if [ -z "$port" ]; then
   # take the first digit run after PORT=, so quotes and a trailing "# comment" drop out
   port=$(grep -h '^PORT=' .env .env.local .env.development 2>/dev/null | tail -1 | grep -Eo '[0-9]+' | head -1)

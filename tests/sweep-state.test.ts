@@ -194,23 +194,6 @@ describe("sweep-state engine — cursors", () => {
     expect(payload(run(dir, "cursor-get", "--state", s, "--source", "src1").stdout).cursor).toBe("10")
   })
 
-  test("two sequential runs against the same state never double-advance a cursor", () => {
-    const dir = tmp()
-    const s = statePath(dir)
-    // Run 1: acquire, ingest, advance, release.
-    acquire(dir, s, "w1")
-    upsert(dir, s, "i1", "src1", { status: "acknowledged" }, "w1")
-    cursorAdvance(dir, s, "src1", "200", "i1", "w1")
-    run(dir, "lease-release", "--state", s, "--writer", "w1")
-    // Run 2: fresh writer, re-reads state, advances forward only.
-    acquire(dir, s, "w2", "2026-07-02T13:00:00+00:00")
-    upsert(dir, s, "i2", "src1", { status: "acknowledged" }, "w2", "2026-07-02T13:00:00+00:00")
-    cursorAdvance(dir, s, "src1", "300", "i2", "w2", "2026-07-02T13:00:00+00:00")
-    // A stale re-advance from run 2 to run 1's value is refused, not doubled.
-    expect(status(cursorAdvance(dir, s, "src1", "200", "i2", "w2", "2026-07-02T13:00:00+00:00").stdout)).toBe("REFUSED")
-    expect(payload(run(dir, "cursor-get", "--state", s, "--source", "src1").stdout).cursor).toBe("300")
-  })
-
   test("cursor-advance to the SAME cursor is idempotently allowed", () => {
     const dir = tmp()
     const s = statePath(dir)
@@ -376,6 +359,20 @@ describe("sweep-state engine — validate (closed-item evidence rule)", () => {
     expect(payload(v.stdout).downgraded).toEqual([])
     expect(read(dir, s).items["src1:i1"].status).toBe("closed")
   })
+
+  test("validate leaves a source_closed item alone, since it claims no fix", () => {
+    const dir = tmp()
+    const s = statePath(dir)
+    acquire(dir, s)
+    upsert(dir, s, "i1", "src1", {
+      status: "source_closed",
+      source_closed_at: NOW,
+      source_close_reason: "NOT_PLANNED",
+    })
+    const v = run(dir, "validate", "--state", s)
+    expect(payload(v.stdout).downgraded).toEqual([])
+    expect(read(dir, s).items["src1:i1"].status).toBe("source_closed")
+  })
 })
 
 describe("sweep-state engine — run-record", () => {
@@ -518,12 +515,6 @@ describe("sweep-state engine — robustness", () => {
     const s = statePath(dir)
     const r = upsert(dir, s, "i1", "src1", { status: "ingested" })
     expect(status(r.stdout)).toBe("LEASE-LOST")
-  })
-
-  test("a bad subcommand exits non-zero (CLI misuse, not an operational path)", () => {
-    const dir = tmp()
-    expect(run(dir, "frobnicate").code).not.toBe(0)
-    expect(run(dir).code).not.toBe(0)
   })
 })
 

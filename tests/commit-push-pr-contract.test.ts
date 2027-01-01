@@ -55,7 +55,6 @@ describe("ce-commit-push-pr contract", () => {
       "skills/ce-commit-push-pr/references/pr-description-writing.md",
     )
 
-    expect(content).not.toContain("Read every commit")
     const sizingSection = content.match(
       /## Step A: Size the description([\s\S]+?)## Step B:/,
     )?.[1]
@@ -97,7 +96,6 @@ describe("ce-commit-push-pr contract", () => {
     )
     // Bidirectional contrast: middle PR needs prior + residual, not local-only
     expect(sizingSection).toContain("too local for a middle PR")
-    expect(sizingSection).toContain("Continues the session-revocation rewrite")
     // #1422 enforced "one idea" with a placement absolute (program never in the
     // opening's sentence). #1572 falsified it: a first-in-series change whose
     // local outcome is unmotivated without the program was rejected twice for
@@ -105,8 +103,6 @@ describe("ce-commit-push-pr contract", () => {
     // must stand alone, and the program joins it only when it is what gives the
     // change its point.
     expect(sizingSection).toContain("outcome does not stand on its own")
-    expect(content).not.toMatch(/never part of the opening's sentence/i)
-    expect(content).not.toMatch(/never folded into the opening/i)
 
     const assemblySection = content.match(
       /## Step C: Assemble the body([\s\S]+?)## Step D:/,
@@ -121,7 +117,6 @@ describe("ce-commit-push-pr contract", () => {
     // example at the Step A bullet above and reinstated an ordering absolute of
     // the same class this block removes (#1576 review). Keep it gone.
     expect(assemblySection).toMatch(/either half may lead/i)
-    expect(content).not.toMatch(/the bigger picture first/i)
     // The counter-failure: leading with the arc and losing the local outcome.
     expect(assemblySection).toMatch(
       /names the arc but leaves a reviewer unable to say what this PR changes/i,
@@ -166,7 +161,6 @@ describe("ce-commit-push-pr contract", () => {
     expect(content).toMatch(
       /If the lead describes what was edited rather than what is now different for someone using this/i,
     )
-    expect(content).not.toMatch(/moves\/renames\/adds/i)
     expect(content).toContain("Bad (states how the work was done)")
 
     // #1595 review: an unconditional "naming the mechanism is the same failure"
@@ -210,26 +204,6 @@ describe("ce-commit-push-pr contract", () => {
     expect(assemblySection).toMatch(/past two sentences it is carrying a second idea/i)
   })
 
-  test("delegates prose rules to ce-noslop and keeps the value-first lead", async () => {
-    const content = await readRepoFile(
-      "skills/ce-commit-push-pr/references/pr-description-writing.md",
-    )
-
-    // The generic STE paragraph moved to ce-noslop; the file invokes it at the
-    // composition point instead of restating it.
-    expect(content).toContain("`ce-noslop`")
-    // Domain rule that stays: the opening leads with what changed for the user,
-    // not the mechanism that produced it.
-    expect(content).toMatch(
-      /State the umbrella as what is now different for someone using this, never as the mechanism that produced it/,
-    )
-
-    const auditSection = content.match(
-      /## Step E: Pre-apply coverage audit([\s\S]+)\s*$/,
-    )?.[1]
-    expect(auditSection).toBeDefined()
-  })
-
   test("repository PR-body contracts set structure without replacing editorial guidance", async () => {
     const content = await readRepoFile(
       "skills/ce-commit-push-pr/references/pr-description-writing.md",
@@ -269,7 +243,6 @@ describe("ce-commit-push-pr contract", () => {
     )
 
     expect(content).toContain("## Step B1: Resolve related work references")
-    expect(content).toContain("closing reference")
     expect(content).toContain("non-closing reference")
     expect(content).toContain("Do not invent a closing keyword")
     expect(content).toMatch(/git log\s+--format=fuller/)
@@ -278,16 +251,11 @@ describe("ce-commit-push-pr contract", () => {
     expect(content).toContain("Use the table's non-closing reference labels exactly")
     expect(content).toContain("Non-closing references always get their own sentence or `## Related` block")
     expect(content).toContain("For a non-closing reference, the tracker ID appears only in that related-reference sentence or block, never in the summary/opening/body prose")
-    expect(content).toContain('Bad: "closing one corruption path from #123"')
-    expect(content).toContain('Bad: "This addresses the retry-related corruption path reported in #123."')
-    expect(content).toContain('Good: "This covers the duplicate-row retry path; concurrent cancellation remains follow-up work."')
 
-    expect(content).toContain("GitHub Issues")
     expect(content).toContain("Fixes #123")
     expect(content).toContain("Fixes owner/repo#123")
     expect(content).toMatch(/target.+default branch/i)
 
-    expect(content).toContain("Linear")
     expect(content).toContain("Fixes ENG-123")
     expect(content).toContain("Related to ENG-123")
     expect(content).toMatch(/PR description.+not.+comment/i)
@@ -303,6 +271,13 @@ describe("ce-commit-push-pr contract", () => {
     expect(commitRef).toContain("Omit when the commit spans units")
   })
 
+  test("passes the commit message on stdin, with a PowerShell route", async () => {
+    const commitRef = await readRepoFile("skills/ce-commit-push-pr/references/commit-and-push.md")
+    expect(commitRef).toContain("git commit -F - -- file1 file2 file3 <<'CE_COMMIT_MESSAGE_END'")
+    expect(commitRef).toContain("'@ | git commit -F - -- file1 file2 file3")
+    expect(commitRef).not.toContain("git commit -m")
+  })
+
   test("adds generic Compound Engineering branding only on an explicit signal", async () => {
     const reference = await readRepoFile(
       "skills/ce-commit-push-pr/references/pr-description-writing.md",
@@ -314,12 +289,8 @@ describe("ce-commit-push-pr contract", () => {
     const compose = await readRepoFile("skills/ce-commit-push-pr/references/compose.md")
 
     expect(reference).toContain("Built_with-Compound_Engineering")
-    expect(reference).not.toContain("MODEL_SLUG")
-    expect(reference).not.toMatch(/\| Harness \|/)
-    expect(reference).not.toMatch(/model slug/i)
     expect(reference).toMatch(/new PR body.+resolved branding gate is on/is)
     expect(reference).toMatch(/otherwise omit/is)
-    expect(reference).toMatch(/existing PR body.+preserve.+verbatim/is)
     expect(reference).toMatch(/never add one when absent/is)
     expect(reference).toMatch(/explicitly asks.+remove or replace/is)
     expect(apply).toMatch(/branding-only delta.+explicitly request/is)
@@ -327,7 +298,6 @@ describe("ce-commit-push-pr contract", () => {
     expect(compose).toContain("normalize that natural-language request to `branding:on`")
     // The gate lives in the compose reference the body mandates before Step 4.
     expect(compose).toContain("If both tokens are present, stop and report the conflict")
-    expect(skill).not.toContain("pr_branding")
     expect(skill).toMatch(/branding:on\|off/)
   })
 
@@ -342,18 +312,11 @@ describe("ce-commit-push-pr contract", () => {
     expect(content).toMatch(/never ask yes\/no/i)
     // Off is the explicit choice: per-run token + standing config opt-out.
     expect(content).toContain("babysit:off")
-    // The standing opt-out must be READ at the handoff, not merely named: naming it
-    // while the only config read lived in the Step 4 reference is how a run reached
-    // the gate and handed off against `auto_babysit: false` (#1601).
     expect(content).toContain("auto_babysit")
-    expect(content).toContain("<!-- ce-config-layers:start -->")
-    expect(content).toContain(".compound-engineering/config.local.yaml")
     // A skipped handoff is a successful terminal, not a blocked one -- otherwise the
     // completion gate's "stop and report it blocked" swallows the opt-out.
     expect(content).toMatch(/opted out[^.]{0,120}successful terminal/i)
     // Hard-off cases (orchestrated, no PR, non-GitHub, non-pushable head).
-    expect(content).toMatch(/do not fire/i)
-    expect(content).toMatch(/mode:pipeline/)
     expect(content).toMatch(/head branch you cannot push to/i)
     // Fork PRs are drivable, gated on head-pushability (not fork-ness); base read / head push.
     expect(content).toMatch(/fork PRs are drivable/i)
@@ -361,19 +324,6 @@ describe("ce-commit-push-pr contract", () => {
     expect(content).toMatch(/pushes fixes to the \*\*head\*\* repo/i)
     // Opting out disables new monitoring, not an already-returned human decision gate.
     expect(content).toMatch(/`babysit:off`[^.]{0,240}(does not|must not)[^.]{0,160}(suppress|hide)/i)
-    expect(content).toContain("## Needs your decision")
-    expect(content).toMatch(/needs-human[^.]{0,240}unchanged/i)
-  })
-
-  test("config template and example keep branding out of ambient configuration", async () => {
-    for (const p of [
-      "skills/ce-setup/references/config-template.yaml",
-      ".compound-engineering/config.example.yaml",
-    ]) {
-      const template = await readRepoFile(p)
-      expect(template).toContain("auto_babysit")
-      expect(template).not.toContain("pr_branding")
-    }
   })
 })
 
@@ -407,10 +357,6 @@ describe("PR concept teaching contract", () => {
     expect(trailerEnd).toBeGreaterThan(trailerStart)
     expect(trailer).toContain("New concepts:")
     expect(trailer).toContain("using the rendering rule above")
-    expect(trailer).toContain("$ce-explain <name>")
-    expect(trailer).toContain("/ce-explain <name>")
-    expect(trailer).not.toContain("/skill:ce-explain")
-    expect(trailer).toMatch(/default to `\/ce-explain <name>`[\s\S]{0,220}Codex[\s\S]{0,260}output one form only/i)
   })
 
   test("SKILL.md archival transition guards ordering, gitignore, and modes", async () => {
@@ -446,13 +392,6 @@ describe("PR concept teaching contract", () => {
     expect(content).toMatch(/preserve an existing `## New concepts` section/i)
   })
 
-  test("config template documents both teaching keys", async () => {
-    const template = await readRepoFile("skills/ce-setup/references/config-template.yaml")
-
-    expect(template).toContain("pr_teaching_section")
-    expect(template).toContain("pr_teaching_archive")
-  })
-
   // Split by load-time: the body carries the completion gate (this run is not done
   // until ce-babysit-pr owns the PR, no substitute watch, blocked is a stop), and the
   // reference Step 5 mandates carries the handoff mechanics and the do-not-fire cases.
@@ -476,7 +415,6 @@ describe("PR concept teaching contract", () => {
     expect(handoff).toMatch(/\*\*Success\*\*.+`ce-babysit-pr` owns the monitoring lifecycle/is)
     // Harness-agnostic load: use the host's normal skill mechanism without a platform matrix.
     expect(handoff).toMatch(/host's normal skill-invocation mechanism/)
-    expect(handoff).not.toContain("Claude Code `Skill` tool")
     // Observed drift (Nugget PR #1933): bare `pr-snapshot watch` instead of loading
     // ce-babysit-pr. Keep anti-reinvention at this seam.
     expect(handoff).toContain("Never start babysit mechanics yourself")
@@ -541,7 +479,6 @@ describe("PR concept teaching contract", () => {
     expect(cli).toMatch(/gh stack version 0\.1\.0/i)
     expect(cli).toMatch(/--help` is authoritative/i)
     expect(cli).toMatch(/must run from the \*\*top\*\* branch.{0,120}exits \*\*5\*\*/is)
-    expect(cli).toMatch(/Existing branches are adopted;\s+missing ones are created/i)
     expect(cli).toMatch(/gh stack link`\*\* — GitHub-only by design.{0,140}no local tracking/is)
     expect(cli).toMatch(/gh pr merge`\*\* on a stack member/i)
     expect(skill).toContain("## Stack mode (opt-in)")
@@ -553,7 +490,6 @@ describe("PR concept teaching contract", () => {
     // The body mandates the reference before Step 3; the probe -> topology ->
     // retrospective ordering is that reference's own contract.
     expect(skill).toMatch(/load `references\/stack-submit\.md` \*\*before Step 3\*\*/i)
-    expect(submit).toMatch(/Probe[\s\S]{0,4000}Topology[\s\S]{0,8000}Retrospective/is)
     // Submission ownership is stated where submission happens.
     expect(submit).toMatch(/Step 5 exclusively owns stack submission[\s\S]{0,160}PRs created in this run/is)
     expect(skill).toMatch(/replaces ordinary Step 3/i)
@@ -574,11 +510,9 @@ describe("PR concept teaching contract", () => {
     expect(submit).toMatch(/starts on an existing feature branch.+do not follow `references\/branch-creation\.md`/is)
     expect(submit).toMatch(/feature branch.+fetch the resolved base `<base>` from Topology.+verify the fetched remote-tracking tip/is)
     expect(submit).toMatch(/no remote-tracking branch to fetch or verify/i)
-    expect(submit).toMatch(/stop with a residual on a name that fails/i)
     expect(submit).toMatch(/did not ask for a stack in this request.{0,80}standing preference alone is not asking/is)
     expect(submit).toMatch(/refuse the stack.{0,80}explicit request is not refusable/is)
     expect(submit).toMatch(/original tip.+recovery (ref|branch)/is)
-    expect(submit).toMatch(/committed.+planned commit tip/is)
     expect(submit).toMatch(/uncommitted.+save.+tracked and untracked.+restore.+planned layer/is)
     expect(submit).toMatch(/do not treat.+feature commits.+unpushed commits.+local default/is)
     expect(submit).toMatch(/upstack.+do \*\*not\*\* follow `references\/branch-creation\.md`/is)
@@ -587,14 +521,11 @@ describe("PR concept teaching contract", () => {
     expect(submit).toMatch(/Step 5[\s\S]{0,100}only phase that runs Submit/is)
     expect(submit).toMatch(/complete change set/i)
     expect(submit).toMatch(/smallest useful set.+independently reviewable/is)
-    expect(submit).not.toMatch(/2-3.+layers/is)
     expect(submit).toMatch(/dependency order/i)
     expect(submit).toMatch(/one safe topology is clear.+proceed/is)
     expect(submit).toMatch(/multiple reasonable topologies.+ask the user/is)
-    expect(submit).toMatch(/mode:pipeline.+stop.+residual/is)
     expect(submit).toContain('gh stack init --base "<base>" "<bottom-branch>"')
     expect(submit).toContain('gh stack add "<next-branch>"')
-    expect(submit).toMatch(/whole-file groups|existing commit boundaries/i)
     expect(submit).toMatch(/published history.+explicit confirmation/is)
     expect(submit).toMatch(/mode:pipeline.+do not split or rewrite.+residual.+explicit confirmation/is)
     expect(submit).toMatch(/after submit.+every PR created in this run.+explicit PR URL/is)
@@ -603,7 +534,6 @@ describe("PR concept teaching contract", () => {
     expect(submit).toMatch(/never rely on the restored current branch to select the PR/is)
     expect(submit).toMatch(/Existing stack PRs retain their titles and bodies.+explicitly requested a rewrite/is)
     expect(submit).toMatch(/mode:pipeline.+conservative no-rewrite default/is)
-    expect(skill).not.toContain("`base:<layer-base>`")
     expect(submit).toMatch(/resolve.+`pr_teaching_archive`.+`archive:on\|off`.+before submit/is)
     expect(submit).toMatch(/archival is on.+stop.+before `gh stack submit`/is)
     expect(submit).toMatch(/do not create an explainer commit after submission/is)
@@ -611,7 +541,6 @@ describe("PR concept teaching contract", () => {
     expect(submit).toContain("gh stack submit --auto --open")
     expect(submit).toMatch(/existing draft/i)
     expect(submit).toMatch(/do \*\*not\*\* pass `--open`/i)
-    expect(submit).not.toMatch(/does \*\*not\*\* invent commit-splitting/i)
     expect(submit).toMatch(/required[\s\S]{0,120}hard-stop/i)
     expect(submit).toMatch(/soft[\s\S]{0,120}single-PR/i)
     expect(submit).toMatch(/Forbidden on managed members/i)

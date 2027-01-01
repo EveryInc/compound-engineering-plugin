@@ -12,6 +12,7 @@ wrapping when bash is on PATH.
 
 from __future__ import annotations
 
+import faulthandler
 import importlib.util
 import json
 import os
@@ -289,6 +290,38 @@ class WindowsPeerJobSmoke(unittest.TestCase):
             _pid_alive(grandchild_pid),
             "reap must sweep the orphan grandchild",
         )
+
+    def test_sweep_spares_an_older_process_with_a_stale_parent_pid(self):
+        # Windows never rewrites a process's parent pid after the parent exits,
+        # and it recycles pids. A worker can therefore be given the pid an older,
+        # unrelated process still names as its parent. The process list is patched
+        # to show that collision; the processes and terminations are real.
+        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+        bystander = subprocess.Popen(sleeper)
+        self.addCleanup(bystander.wait)
+        self.addCleanup(bystander.kill)
+        marker = os.path.join(self.root, "child.pid")
+        leader = subprocess.Popen([
+            sys.executable, "-c",
+            "import subprocess, sys\n"
+            f"child = subprocess.Popen({sleeper!r})\n"
+            f"open({marker!r}, 'w').write(str(child.pid))\n",
+        ])
+        self.assertEqual(leader.wait(timeout=30), 0)
+        with open(marker, encoding="utf-8") as f:
+            child_pid = int(f.read())
+        self.assertTrue(_pid_alive(child_pid))
+
+        children = {leader.pid: [bystander.pid, child_pid]}
+        with unittest.mock.patch.object(
+                MOD, "_win_process_children_map", return_value=children):
+            MOD._win_kill_tree(leader.pid, 0.0)
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and _pid_alive(child_pid):
+            time.sleep(0.1)
+        self.assertFalse(_pid_alive(child_pid), "the worker's own child must be swept")
+        self.assertIsNone(bystander.poll(), "an older process is not the worker's child")
 
     def _write_stub_sh(self):
         stub = os.path.join(self.root, "stub.sh")
@@ -870,6 +903,11 @@ class RunRetryGateUnit(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    deadline = os.environ.get("PEER_SMOKE_DEADLINE_SECS")
+    if deadline:
+        # A C-level watchdog: it dumps every thread's stack and exits even when
+        # the main thread is stuck inside a blocking call holding the GIL.
+        faulthandler.dump_traceback_later(float(deadline), exit=True)
     if not IS_WINDOWS:
         suite = unittest.TestLoader().loadTestsFromTestCase(RunRetryGateUnit)
         result = unittest.TextTestRunner(verbosity=2).run(suite)

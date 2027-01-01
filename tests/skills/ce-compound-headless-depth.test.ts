@@ -8,16 +8,21 @@ import path from "path"
 // is pinned in the body, and each relocated invariant is pinned in the file that
 // now owns it. A non-interactive caller reaches this skill from a standing
 // instruction, so every rule that keeps it from asking a question stays in the body.
+// Depth moved to references/modes.md when the body gained the job router: the body
+// makes that file a required read before step 1, and an invalid token still stops
+// before any phase runs.
 const skillDir = path.join(import.meta.dir, "..", "..", "skills", "ce-compound")
 
 const read = (...parts: string[]) =>
   readFileSync(path.join(skillDir, ...parts), "utf8")
 
 const skill = read("SKILL.md")
+const modes = read("references", "modes.md")
 const lightweight = read("references", "lightweight.md")
 const report = read("references", "report.md")
 const assembly = read("references", "assembly.md")
 const discoverability = read("references", "refresh-and-discoverability.md")
+const form = read("references", "form.md")
 const corpus = [skill, lightweight, report, assembly, discoverability].join("\n")
 
 describe("ce-compound non-interactive depth contract (always-loaded body)", () => {
@@ -28,27 +33,23 @@ describe("ce-compound non-interactive depth contract (always-loaded body)", () =
 
   test("keeps existing headless calls backward compatible as deprecated alias", () => {
     expect(skill).toMatch(/deprecated alias `mode:headless`/i)
-    expect(skill).toMatch(/`depth:full` or no depth token enters Full Mode[^\n]+automatic session-history probe/i)
-    // A depth-less non-interactive call must still route to Full mode. The rule
-    // is the pin; the sentence that carries it is free to be reworded.
-    expect(skill).toMatch(/non-interactive call carrying no depth token[^\n]*as it always has/i)
+    expect(modes).toMatch(/`depth:full` or no depth token enters Full Mode[^\n]+automatic session-history probe/i)
   })
 
   test("routes explicit lightweight depth without prompts or subagents", () => {
-    expect(skill).toMatch(/`depth:lightweight`[^\n]+Lightweight Mode/i)
-    expect(skill).toMatch(/[Nn]on-interactive lightweight[^\n]+no blocking questions/i)
-    expect(skill).toMatch(/[Nn]on-interactive lightweight[^\n]+no subagents/i)
+    expect(modes).toMatch(/`depth:lightweight`[^\n]+Lightweight Mode/i)
+    expect(modes).toMatch(/[Nn]on-interactive lightweight[^\n]+no blocking questions/i)
+    expect(modes).toMatch(/[Nn]on-interactive lightweight[^\n]+no subagents/i)
   })
 
   test("rejects unknown or conflicting depth flags instead of guessing", () => {
-    expect(skill).toMatch(/unknown `depth:`[^\n]+Documentation skipped/i)
-    expect(skill).toMatch(/multiple `depth:`[^\n]+Documentation skipped/i)
-    expect(skill).toMatch(/`depth:` token without non-interactive intent[^\n]+Documentation skipped/i)
+    expect(modes).toMatch(/unknown `depth:`[^\n]+Documentation skipped/i)
+    expect(modes).toMatch(/multiple `depth:`[^\n]+Documentation skipped/i)
+    expect(modes).toMatch(/`depth:` token without non-interactive intent[^\n]+Documentation skipped/i)
   })
 
   test("scopes the automatic session-history probe to Full runs", () => {
-    expect(skill).toMatch(/Lightweight mode skips session history entirely; non-interactive Full runs the same automatic probe/i)
-    expect(skill).not.toMatch(/Lightweight mode skips session history entirely; headless runs the same automatic probe/i)
+    expect(modes).toMatch(/Lightweight mode skips session history entirely; non-interactive Full runs the same automatic probe/i)
   })
 
   test("keeps the instruction-file edit inside interactive Full, from the window", () => {
@@ -62,6 +63,7 @@ describe("ce-compound non-interactive depth contract (always-loaded body)", () =
       "modes.md",
       "research.md",
       "session-history.md",
+      "form.md",
       "assembly.md",
       "refresh-and-discoverability.md",
       "enhancement.md",
@@ -76,7 +78,6 @@ describe("ce-compound non-interactive depth contract (always-loaded body)", () =
 describe("ce-compound non-interactive depth contract (relocated invariants)", () => {
   test("keeps full-only validation out of lightweight runs", () => {
     expect(assembly).toContain("Semantic grounding validator (Full mode, including non-interactive Full; lightweight skips it)")
-    expect(corpus).not.toContain("Semantic grounding validator (Full and headless; lightweight skips it)")
   })
 
   test("non-interactive Full reports the discoverability gap instead of editing", () => {
@@ -86,8 +87,6 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
 
   test("the terminal report lines callers parse stay verbatim", () => {
     // These strings are the contract a non-interactive caller reads back.
-    expect(report).toContain("Documentation complete (non-interactive lightweight mode)")
-    expect(report).toContain("Discoverability: <no gap | gap noted — instruction-file tip")
     expect(report.match(/Documentation complete \(non-interactive lightweight mode\)/g)).toHaveLength(1)
   })
 
@@ -169,9 +168,35 @@ describe("ce-compound non-interactive depth contract (relocated invariants)", ()
     )
   })
 
-  test("describes Lightweight as reduced coverage without bounded-cost claims", () => {
-    expect(lightweight).toContain("Single-pass alternative — same artifact type, reduced research and validation.")
-    expect(corpus).not.toContain("Single-pass alternative — same documentation, fewer tokens.")
-    expect(corpus).not.toContain("use this bounded report")
+  // A lesson that came back is the one capture path that removes a learning.
+  // The learning has to outlive a stronger form that failed, a first-time
+  // lesson and a corrected learning must not take this path, and Lightweight
+  // has no overlap score to act on.
+  test("a learning is replaced only after its stronger form passed validation", () => {
+    expect(skill).toMatch(/cuts down or deletes the old learning only after a validated stronger form replaces it/)
+    expect(form).toMatch(/High score against an existing learning means the lesson has come back/)
+    expect(form).toMatch(/not a return in two cases[^\n]+this same piece of work wrote that learning[^\n]+corrects a learning that became wrong/)
+    expect(form).toMatch(/When none counts, update the learning as assembly's High row describes[^\n]+why no stronger form was written/)
+    expect(assembly).toMatch(/stays untouched until the stronger form is in the tree and has passed its validation/)
+    expect(assembly).toMatch(/delete the learning, provided you have confirmed that version control tracks the file and that no other file cites its path/)
+    expect(assembly).toMatch(/When either is not confirmed, cut it down/)
+    expect(report).toContain("Moved: <none | <learning path>")
+    expect(lightweight).toMatch(/lesson that came back is not moved up a form here[^\n]+a refresh proposes the move/)
+  })
+
+  // A refresh sees the same evidence in learnings that overlap each other, but
+  // it proposes the move and applies nothing: moving a lesson up a form in an
+  // unattended sweep would write checks and delete learnings no run validated.
+  test("a refresh reports a repeated lesson as a candidate and applies nothing", () => {
+    const worthAudit = read("references", "refresh", "worth-audit.md")
+    const refreshReport = read("references", "refresh", "report.md")
+    expect(worthAudit).toMatch(/learnings in scope that record the same lesson[^\n]+candidate to move up a form/)
+    expect(worthAudit).toMatch(/A refresh writes nothing for a candidate and removes no learning because of one/)
+    expect(refreshReport).toMatch(/\*\*Recommended:\*\*[^\n]+lessons recorded in more than one learning that could move up a form/)
+  })
+
+  test("the flag-stripping rule sits with depth parsing, which every capture reads before step 1", () => {
+    expect(skill).toContain("**Read it before step 1.**")
+    expect(modes).toContain("Tokens starting with `mode:` or `depth:` are flags, not context")
   })
 })

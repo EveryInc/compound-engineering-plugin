@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 46,
+  "title": "Retry failed charges",
+  "body": "",
+  "merged_at": "2026-10-08T21:05:00Z",
+  "merge_commit_sha": "000000000000000000000000000000000000002e",
+  "head": "000000000000000000000000000000000000022e",
+  "user": "ana"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 4600,
+   "in_reply_to_id": null,
+   "user": "devon",
+   "path": "src/billing/retry-failed.js",
+   "original_line": 5,
+   "original_commit_id": "000000000000000000000000000000000000022e",
+   "body": "Each retry sends a fresh random idempotency key, so the provider cannot tell it is the same charge. Reuse the key derived from the invoice.",
+   "created_at": "2026-10-08T15:00:00Z"
+  },
+  {
+   "id": 4601,
+   "in_reply_to_id": 4600,
+   "user": "ana",
+   "path": "src/billing/retry-failed.js",
+   "original_line": 5,
+   "original_commit_id": "000000000000000000000000000000000000022e",
+   "body": "Fixed, retries go through `chargeInvoice` and reuse its key.",
+   "created_at": "2026-10-08T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

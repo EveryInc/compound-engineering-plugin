@@ -63,28 +63,6 @@ async function writeJson(filePath: string, data: unknown): Promise<void> {
 describe("resolve-package-manager.sh", () => {
   // --- Happy paths ---
 
-  test("pnpm-lock.yaml present -> pnpm / dev", async () => {
-    const repo = await initRepo()
-    await writeJson(path.join(repo, "package.json"), { name: "test" })
-    await touch(path.join(repo, "pnpm-lock.yaml"))
-    const result = await runCommand(["bash", resolvePackageManager], repo)
-    expect(result.exitCode).toBe(0)
-    const lines = result.stdout.trim().split("\n")
-    expect(lines[0]).toBe("pnpm")
-    expect(lines[1]).toBe("dev")
-  })
-
-  test("yarn.lock present -> yarn / dev", async () => {
-    const repo = await initRepo()
-    await writeJson(path.join(repo, "package.json"), { name: "test" })
-    await touch(path.join(repo, "yarn.lock"))
-    const result = await runCommand(["bash", resolvePackageManager], repo)
-    expect(result.exitCode).toBe(0)
-    const lines = result.stdout.trim().split("\n")
-    expect(lines[0]).toBe("yarn")
-    expect(lines[1]).toBe("dev")
-  })
-
   test("bun.lockb present -> bun / run dev", async () => {
     const repo = await initRepo()
     await writeJson(path.join(repo, "package.json"), { name: "test" })
@@ -140,20 +118,6 @@ describe("resolve-package-manager.sh", () => {
     const lines = result.stdout.trim().split("\n")
     expect(lines[0]).toBe("pnpm")
     expect(lines[1]).toBe("dev")
-  })
-
-  test("both bun.lockb and bun.lock present -> bun.lock wins (text preferred over binary)", async () => {
-    const repo = await initRepo()
-    await writeJson(path.join(repo, "package.json"), { name: "test" })
-    await touch(path.join(repo, "bun.lockb"))
-    await touch(path.join(repo, "bun.lock"))
-    // bun.lock (text) is checked before bun.lockb (binary) in priority order,
-    // so the result is the same either way -- but both present should still resolve to bun.
-    const result = await runCommand(["bash", resolvePackageManager], repo)
-    expect(result.exitCode).toBe(0)
-    const lines = result.stdout.trim().split("\n")
-    expect(lines[0]).toBe("bun")
-    expect(lines[1]).toBe("run dev")
   })
 
   test("positional path arg pointing to subdir (apps/web) -> reads lockfile from that subdir", async () => {

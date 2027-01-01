@@ -16,10 +16,11 @@ import {
   type Cohort,
   type Scenario,
 } from "./catalog"
-import { arg, flag } from "./cli"
+import { arg, checkArgs, flag } from "./cli"
+import { requestedModels, type HostModels } from "./models"
 import { REPO_ROOT } from "./extract"
 import { gradeArm, type EvalArm } from "./grade"
-import { PACK_SCHEMA_VERSION, graderFingerprint, prepareOutput, valueHash, verifyEvidence, verifyWorkspaceGradePaths, writeJSON } from "./provenance"
+import { PACK_SCHEMA_VERSION, graderFingerprint, prepareOutput, valueHash, verifyEvidence, verifyWorkspaceGradePaths, workspaceGradePaths, writeJSON } from "./provenance"
 
 type Arm = EvalArm | "ab"
 
@@ -47,7 +48,9 @@ function hasBaseline(scenario: Scenario): boolean {
   return scenario.cohort === "resized" || Boolean(scenario.baseline_ref)
 }
 
-function runCell(scenario: Scenario, arm: EvalArm, out: string, hosts?: string) {
+const CELL_FLAGS = ["--hosts", "--model", "--tier", "--reasoning-effort"] as const
+
+function runCell(scenario: Scenario, arm: EvalArm, out: string) {
   const ref = resolveArmRef(scenario, arm)
   if (!ref) throw new Error(`${scenario.id}: no ref for arm ${arm}`)
   const taskFile = path.join(path.dirname(out), `${arm}-task.md`)
@@ -69,9 +72,14 @@ function runCell(scenario: Scenario, arm: EvalArm, out: string, hosts?: string) 
   ]
   if (scenario.read_only) argv.push("--read-only")
   if (scenario.git_init) argv.push("--git-init")
+  if (scenario.with_skill?.length) argv.push("--with-skill", scenario.with_skill.join(","))
+  if (scenario.handoff_probe?.length) argv.push("--handoff-probe", scenario.handoff_probe.join(","))
   if (scenario.git_untracked?.length) argv.push("--git-untracked", scenario.git_untracked.join(","))
   if (scenario.git_staged?.length) argv.push("--git-staged", scenario.git_staged.join(","))
+  if (scenario.git_deleted?.length) argv.push("--git-deleted", scenario.git_deleted.join(","))
   if (scenario.git_remote) argv.push("--git-remote")
+  if (scenario.fixture_omit?.length) argv.push("--fixture-omit", scenario.fixture_omit.join(","))
+  if (scenario.git_change) argv.push("--git-change", JSON.stringify(scenario.git_change))
   if (scenario.shim_git_push) {
     argv.push("--shim-git-push")
     if (typeof scenario.shim_git_push === "object") {
@@ -83,9 +91,13 @@ function runCell(scenario: Scenario, arm: EvalArm, out: string, hosts?: string) 
   }
   if (scenario.shim_gh_pr) argv.push("--shim-gh-pr")
   if (scenario.fixture) argv.push("--fixture", path.join(REPO_ROOT, scenario.fixture))
-  if (hosts) argv.push("--hosts", hosts)
+  for (const name of CELL_FLAGS) {
+    const value = arg(name)
+    if (value) argv.push(name, value)
+  }
   const r = spawnSync(argv[0], argv.slice(1), {
     cwd: REPO_ROOT,
+    env: { ...process.env, ...scenario.env },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -120,40 +132,25 @@ selectors (at least one, or --all for the whole catalog):
 options:
   --list                  print the matching scenarios and exit; runs nothing
   --arm pre|post|preview|ab   default ab
-  --hosts claude,codex,grok,opencode   default: the cell driver's default
+  --hosts claude,codex,agy,grok,opencode   default: the cell driver's default
+  --model host=<id>,host=<id>   pin a host's model, e.g. claude=<id>,codex=<id>;
+                          an unpinned host runs its own default
+  --tier frontier|floor   pin every host to that row of models.ts instead of --model
+  --reasoning-effort <level>   passed to every host
   --out <dir>             default: a new directory under OS temp
   --help, -h              print this and exit`
-
-const VALUE_FLAGS = ["--id", "--skill", "--cohort", "--arm", "--hosts", "--out"]
-const BOOLEAN_FLAGS = ["--wave1", "--all", "--list", "--help", "-h"]
 
 // A flag this script does not know must not fall through to "no selector",
 // which used to mean the whole catalog: a mistyped flag became a billed full run.
 // A value flag with its value missing is refused too: `--all --arm` would
 // otherwise fall back to the default arm and start the whole catalog.
-function argErrors(): string[] {
-  const errors: string[] = []
-  const args = process.argv.slice(2)
-  for (let i = 0; i < args.length; i++) {
-    if (VALUE_FLAGS.includes(args[i])) {
-      const value = args[i + 1]
-      if (value === undefined || value.startsWith("-")) errors.push(`${args[i]} needs a value`)
-      else i++
-    } else if (!BOOLEAN_FLAGS.includes(args[i])) errors.push(`unknown argument: ${args[i]}`)
-  }
-  return errors
+const FLAGS = {
+  values: ["--id", "--skill", "--cohort", "--arm", "--out", ...CELL_FLAGS],
+  booleans: ["--wave1", "--all", "--list"],
 }
 
 function main() {
-  if (flag("--help") || flag("-h")) {
-    console.log(USAGE)
-    return
-  }
-  const errors = argErrors()
-  if (errors.length > 0) {
-    console.error(`${errors.join("\n")}\n\n${USAGE}`)
-    process.exit(2)
-  }
+  checkArgs(FLAGS, USAGE)
   const hasSelector = ["--id", "--skill", "--cohort"].some((name) => arg(name)) || flag("--wave1") || flag("--all")
   if (!hasSelector && !flag("--list")) {
     console.error(`no selector given; pass --all to run the whole catalog\n\n${USAGE}`)
@@ -177,7 +174,11 @@ function main() {
     console.error("usage: --arm pre|post|preview|ab")
     process.exit(2)
   }
-  const hosts = arg("--hosts")
+  let explicitPins: HostModels
+  try { explicitPins = requestedModels(arg("--tier"), arg("--model"), []) } catch (error) {
+    console.error((error as Error).message)
+    process.exit(2)
+  }
   const selected = selectedScenarios()
   if (selected.length === 0) {
     console.error("no scenarios matched")
@@ -189,6 +190,9 @@ function main() {
   const root = prepareOutput(explicitOut ?? fs.mkdtempSync(path.join(os.tmpdir(), `ce-skill-eval-pack-${stamp}-`)))
   const pack: Record<string, unknown> = {
     schema_version: PACK_SCHEMA_VERSION, root, arm: requested,
+    requested_model: Object.keys(explicitPins).length > 0 ? explicitPins : null,
+    requested_tier: arg("--tier") ?? null,
+    reasoning_effort: arg("--reasoning-effort") ?? null,
     started_at: new Date().toISOString(), grader: graderFingerprint(), scenarios: {},
   }
   const packPath = path.join(root, "pack.json")
@@ -216,8 +220,8 @@ function main() {
       ;(row.arms as Record<string, unknown>)[arm] = info
       writeJSON(packPath, pack)
       try {
-        verifyWorkspaceGradePaths((snapshot.grade.workspace_contains ?? []).map((check) => check.path))
-        info.summary = runCell(snapshot, arm, out, hosts)
+        verifyWorkspaceGradePaths(workspaceGradePaths(snapshot.grade))
+        info.summary = runCell(snapshot, arm, out)
         verifyEvidence(out)
         info.evidence_sha256 = valueHash(JSON.parse(fs.readFileSync(path.join(out, "evidence-manifest.json"), "utf8")))
         if (graderFingerprint().sha256 !== (pack.grader as { sha256: string }).sha256) {

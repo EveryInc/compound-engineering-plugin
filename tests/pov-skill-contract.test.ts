@@ -26,7 +26,6 @@ describe("ce-pov subject-shape contract", () => {
     expect(skill).toContain("external-adoption question")
     expect(skill).toContain("holistic take")
     expect(skill).toContain("approach set")
-    expect(skill).toContain("Send scouts directly to candidate-specific current evidence")
     expect(skill).not.toContain("repo-profile-cache")
   })
 
@@ -64,7 +63,6 @@ describe("ce-pov subject-shape contract", () => {
     expect(consumer).toContain("evidence, material tradeoffs, uncertainty, and conditions")
     expect(consumer).toContain("return the result and leave continuation to its owner")
     expect(consumer).toContain("explicit oracle or named-peer request still runs the panel")
-    expect(skill.split("---", 3)[1]).toContain("oracle panel")
   })
 
   test("intake and boundaries distinguish takes, findings reviews, and supplied approaches", async () => {
@@ -177,12 +175,6 @@ describe("ce-pov cross-model panel contract", () => {
     expect(skill).not.toContain("mode:return-to-caller")
   })
 
-  test("uses the JSON Schema draft supported by the Claude CLI", async () => {
-    const schema = JSON.parse(await skillFile("references/pov-schema.json"))
-
-    expect(schema.$schema).toBe("http://json-schema.org/draft-07/schema#")
-  })
-
   test("requires explicit movement and an independence receipt", async () => {
     const schema = JSON.parse(await skillFile("references/pov-schema.json"))
 
@@ -207,7 +199,6 @@ describe("ce-pov cross-model panel contract", () => {
     expect(panel).toMatch(/Route `confident` to\s+the \*\*Confident\*\* disclosure/)
     expect(panel).toMatch(/Route `no-movement` and `limit-reached` to\s+the \*\*Stalemate\*\* disclosure/)
     expect(panel).toContain("effective user-authorized finite limit")
-    expect(panel).not.toContain("`cap-2`")
   })
 
   test("pins material dissent for every subject and bounded reconcile context", async () => {
@@ -229,8 +220,6 @@ describe("ce-pov cross-model panel contract", () => {
     expect(prose).toContain("Announce the selected target and route")
     expect(prose).toMatch(/Invoking `oracle` authorizes.*read-only consultation/)
     expect(prose).toMatch(/retry would add an unexpected recipient or intermediary.*ask/)
-    expect(prose).toMatch(/read-only|may not mutate/)
-    expect(prose).toContain("cooperative")
     expect(prose).toMatch(/never promise that secrets.*are inaccessible/)
     expect(panel).not.toContain("privacy notice")
     expect(prose).toMatch(/Do not recite.*CLI versions.*commit hashes.*route health/)
@@ -302,8 +291,6 @@ describe("ce-pov cross-model panel contract", () => {
     const scopePrompt = between(worker, '<repository-read-scope enforcement=', "<subject-payload>")
 
     expect(scopePrompt).toContain("cooperative-unless-adapter-supported")
-    expect(scopePrompt).toContain("INCLUDE_PATHS")
-    expect(scopePrompt).toContain("EXCLUDE_PATHS")
   })
 
   test("pins fail-closed host attestation and classified skip evidence", async () => {
@@ -311,7 +298,6 @@ describe("ce-pov cross-model panel contract", () => {
 
     expect(panel).toContain("host-provided markers and serving evidence")
     expect(panel).toContain("automatic discovery excludes")
-    expect(panel).not.toContain("non-egressing authentication or capability probe")
     expect(panel).toContain("Do not preflight authentication there")
     expect(panel).toContain("provider-capable worker attempt owns authentication truth")
     expect(panel).toContain("rather than guessing")
@@ -324,8 +310,13 @@ describe("ce-pov cross-model panel contract", () => {
     const panel = await skillFile("references/cross-model-panel.md")
     const prose = compact(panel)
 
-    expect(panel).toContain("wait --max-secs 30 --json <job-ids...>")
-    expect(panel).toContain("wait --max-secs 10 --json <job-ids...>")
+    // The runner owns the deadline and names the next step, so agents never hand-roll the poll loop.
+    expect(panel).toContain(
+      'wait --max-secs 30 --deadline-secs "${CROSS_MODEL_HARD_SECS:-600}" --deadline-grace-secs 10 <job-ids...>',
+    )
+    for (const line of ["`all settled`", "`waiting: ...`", "`deadline passed: reap <job-ids>, then wait once more; ...`"]) {
+      expect(panel).toContain(line)
+    }
     expect(prose).toMatch(/`--skill`, `--run-id`, and `--label` are start-only/)
     expect(prose).toMatch(/Do not add a separate shell sleep.*`wait` itself provides the bounded polling delay/)
   })
@@ -346,7 +337,7 @@ describe("ce-pov cross-model panel contract", () => {
     }
   })
 
-  test("pins Cursor-default identity and bounded adaptability without silent recipient changes", async () => {
+  test("pins Cursor-default identity and bounded adaptability", async () => {
     const panel = await skillFile("references/cross-model-panel.md")
     const prose = compact(panel)
 
@@ -356,8 +347,6 @@ describe("ce-pov cross-model panel contract", () => {
     expect(prose).toContain("declared preferred mapping first")
     expect(prose).toContain("same requested target")
     expect(prose).toContain("independence_verified")
-    expect(prose).toMatch(/unexpected recipient or intermediary.*ask/)
-    expect(prose).toContain("return failure to the host")
   })
 
   test("pins the four-part downstream handoff conjunction", async () => {

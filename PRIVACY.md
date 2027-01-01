@@ -2,7 +2,7 @@
 
 This repository contains:
 - a root plugin package made of markdown/config content
-- a CLI (`@every-env/compound-plugin`) that converts and installs plugin content for different AI coding tools
+- a `cleanup` command, run from a checkout, that moves artifacts left by the retired converter and installer CLI into a local backup folder
 
 ## Summary
 
@@ -27,7 +27,7 @@ If you do not invoke these integrations, they do not transmit your project data.
 
 3. Package/installer infrastructure
 
-Installing dependencies or packages (for example `npm`, `bunx`) communicates with package registries/CDNs according to your package manager configuration.
+Installing dependencies or packages (for example `npm`, `bun install`) communicates with package registries/CDNs according to your package manager configuration.
 
 ## Data Ownership and Retention
 

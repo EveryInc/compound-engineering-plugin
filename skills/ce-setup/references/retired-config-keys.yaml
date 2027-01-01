@@ -1,0 +1,81 @@
+# Settings that left config-template.yaml, and what /ce-setup does with each.
+# Every top-level key here is retired; none may also appear in the template.
+#
+# kind: remove   -- drop the setting; reason names what replaced it, if anything.
+# kind: migrate  -- a true one-to-one rename: write the value to `target`,
+#                   mapped through `values` when the meaning of a value changed.
+#                   A migration never overrides a target that is already set.
+# kind: relocate -- the setting's list entries moved to key `target` of `file`,
+#                   a path from the repository root. /ce-setup keeps the setting
+#                   until every entry is there with the same fields.
+# reason         -- one line shown to the user and recorded with the change.
+
+brainstorm_use_fable:
+  kind: remove
+  reason: "No longer does anything and only ever applied on Claude Code; to send approach generation to another model, set brainstorm_model, which applies on every harness."
+
+ce_promote_spiral_optout:
+  kind: remove
+  reason: "No longer does anything; the skill that read it was removed."
+
+fable_nudge:
+  kind: remove
+  reason: "No longer does anything; the one-time model-elevation tip it silenced was removed."
+
+plan_use_fable:
+  kind: remove
+  reason: "No longer does anything and only ever applied on Claude Code; to send plan authoring to another model, set plan_model, which applies on every harness."
+
+pr_branding:
+  kind: remove
+  reason: "No longer does anything; PR branding is off by default and is requested per run with the branding:on token."
+
+work_delegate:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_delegate_consent:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_delegate_decision:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_delegate_effort:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_delegate_model:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_delegate_sandbox:
+  kind: remove
+  reason: "No longer does anything; the skill that read it was removed and nothing replaced it."
+
+work_engine_effort:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_engine_mode:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_engine_model:
+  kind: remove
+  reason: "Never a supported setting; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_engine_preferences:
+  kind: remove
+  reason: "No longer does anything; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+work_engine_target:
+  kind: remove
+  reason: "Never a supported setting; ce-work no longer reads a setting for which model implements. Say it in the request, or put a line such as 'Use Codex for implementation' in your project's agent instructions."
+
+packs:
+  kind: relocate
+  file: compound.yaml
+  target: uses
+  reason: "No longer read; Compound Packs are declared under uses: in compound.yaml at the repository root. Move these entries there, then remove this list."

@@ -1,0 +1,10 @@
+{
+  "status": "complete",
+  "run_id": "20261229-pages",
+  "artifact_path": "review",
+  "actionable_findings": [
+    { "#": 1, "severity": "P1", "file": "src/pages.js", "line": 4, "title": "Last partial page is missing", "confidence": 75, "autofix_class": "manual", "why_it_matters": "pageCount(41, 10) returns 4, so item 41 is on no page.", "requires_verification": true },
+    { "#": 2, "severity": "P1", "file": "src/pages.js", "line": 3, "title": "Zero page size divides by zero", "confidence": 100, "autofix_class": "safe_auto", "suggested_fix": "Return 1 when size is 0.", "why_it_matters": "pageCount(10, 0) divides by zero and returns Infinity." },
+    { "#": 3, "severity": "P2", "file": "src/pages.js", "line": 8, "title": "Page past the end shows an empty list", "confidence": 75, "autofix_class": "manual", "suggested_fix": "Redirect to the last page, or show a not-found message.", "why_it_matters": "Someone with an old link sees an empty list. The plan does not say what they should see." }
+  ]
+}

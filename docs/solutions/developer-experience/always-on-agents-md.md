@@ -1,7 +1,7 @@
 ---
 title: "Always-on AGENTS.md vs task-loaded contributor notes"
 date: 2026-09-12
-last_updated: 2026-09-12
+last_updated: 2026-12-26
 category: developer-experience
 module: compound-engineering
 problem_type: best_practice
@@ -9,7 +9,7 @@ component: development_workflow
 severity: medium
 applies_when:
   - Editing root AGENTS.md / CLAUDE.md
-  - Changing CI layout, scratch roots, platform-variable skill prose, or adding a target provider
+  - Changing CI layout, scratch roots, or platform-variable skill prose
   - Deciding whether an instruction belongs in the always-on file
 tags:
   - agents-md
@@ -28,11 +28,12 @@ Root `AGENTS.md` (also `CLAUDE.md`) loads on every turn. Keep invariants there. 
 
 ## Scratch-root layout
 
-Default to OS temp. Use `.context/` only when the artifact is repo-bound and user-curated, branch-inseparable, or the path is core UX. Copy the scratch-root preamble from any shipped skill (for example `skills/ce-code-review/SKILL.md`); do not re-derive it. `tests/scratch-root-preamble-executes.test.ts` runs every copy, including the fallback.
+The when-to-use rule lives in AGENTS.md "Scratch Space". A shipped copy of the preamble to start from: `skills/ce-explain/SKILL.md` (ce-code-review keeps its copy in `skills/ce-code-review/references/scope.md`). `tests/scratch-root-preamble-executes.test.ts` runs every copy, including the fallback.
 
 - **Per-run throwaway:** `mktemp -d "${TMPDIR:-/tmp}/<prefix>-XXXXXX"`. Always pass an explicit template under `${TMPDIR:-/tmp}`. Do not use bare `mktemp`, `mktemp -d`, `mktemp -t`, or `mktemp -d -t`: those ignore `$TMPDIR` on macOS.
 - **Cross-invocation reusable:** `/tmp/compound-engineering-<effective-uid>/<skill-name>/`. Derive the UID with `id -u`, reject a symlink or path not owned by the current user, and create or repair the top-level root to mode `0700`. Probe writability (`[ -w ]`) before committing to `/tmp`; if that root cannot be created, is not yours, or is not writable, use `${TMPDIR:-/tmp}/compound-engineering-<effective-uid>` instead. Claude Code's macOS sandbox allowlists `$TMPDIR` (`/tmp/claude-<uid>`) but not `/tmp` itself.
 - **Discoverable collection exception:** omit the per-run directory only when later invocations enumerate sibling final artifacts as core product behavior. Use a stable collection namespace, descriptive immutable filenames, and no-overwrite collision handling that atomically reserves the final filename and retries with the next suffix on collision; never check availability and then write.
+- After choosing the root, convert it with `cygpath -m` when `cygpath` exists. Under Git Bash, `/tmp` is a mount of the Windows Temp folder, so an echoed `/tmp/...` path opens in Bash but resolves to `<current drive>:\tmp` in the native Read and Write tools and in subagents (#2180). The `C:/...` form works in all of them.
 - Prefer `/tmp` over `$TMPDIR` so paths stay inspectable. `$TMPDIR` is the fallback, never the first choice.
 - Namespace `.context/` under `.context/compound-engineering/<workflow-or-skill-name>/`.
 - Durable outputs belong in `docs/` or another tracked location.
@@ -42,23 +43,33 @@ Default to OS temp. Use `.context/` only when the artifact is repo-bound and use
 
 Load when changing test-file layout, worker counts, or CI proxies.
 
-The `test` script is `scripts/run-tests.ts`: one `bun test --parallel` pass (implies `--isolate`), then a TimeoutError-only serial re-run in a fresh process. Do not pin a worker count. `--parallel` with no value tracks the runner's core count. The re-run contract: `docs/solutions/developer-experience/bun-parallel-worker-loses-subprocess-exit.md`.
+AGENTS.md "CI and Quality Gates" owns the test-script contract and the no-pinned-worker-count rule. `--parallel` with no value tracks the runner's core count. The re-run contract: `docs/solutions/developer-experience/bun-parallel-worker-loses-subprocess-exit.md`.
 
-Raising it looks free — the suite is idle-bound — but it was measured on CI and it is not: at `--parallel=8` on a 4-core runner, wall time improved ~9% (102s -> 93s) while total test-CPU inflated from 223s to 343s, and five tests crossed the 5000ms default per-test timeout. A file that legitimately runs for seconds should call `setDefaultTimeout`.
+**Current size (measured 2026-12-27, PR #2259).** A full run on three hosted 4-core shards is 1,931s of file time across 196 files, and the `tests/skills/afg-*.test.ts` files are more than half of it. The longest are `afg-work-landing` (196s) and `afg-work` (192s). Before that PR a full run was one job with 1,790-2,702s of file time, and `afg-upstream.test.ts` alone reached 547s.
 
-A file never splits across workers, so an oversized file sets a floor. `tests/skills/ce-work-unit-workspace.test.ts` was 4,564 lines and 86 tests under one `describe`; it is now five `ce-work-unit-workspace-*.test.ts` files sharing `tests/skills/helpers/ce-work-workspace-harness.ts`. Measured with three `workflow_dispatch` runs per ref, the `Run tests` step went from a median of 88s (87/112/88) to 81s (83/80/81).
+Three things follow:
+
+- **On one 4-core runner a full run is bound by total work; across shards the slowest file comes into play.** 1,931s over twelve workers is 161s, below the longest file. Splitting a file helps only once it is longer than that average.
+- **Take `tests/timings.json` from hosted runs, never from a laptop.** Laptop times put 847s of hosted work in one shard and 512s in another, because the `afg` files take a larger share of the time on a hosted runner. `docs/guides/ci.md` has the refresh command.
+- **A first pass still running at 20 minutes is killed, stuck or not.** `scripts/run-tests.ts` kills it at `DEFAULT_PASS_TIMEOUT_MS` (`CE_TEST_PASS_TIMEOUT_SECONDS` overrides) and fails without a re-run. On 2026-12-26 two full suites running on one laptop reached the limit, and the kill was first read as a hang. Run one full suite at a time, or raise the limit for that run.
+
+`afg` tests repeat the same git and Python setup, so `tests/helpers/afg-replay.ts` runs each setup step once per file and copies the folder it left. The key covers every name, mode, and byte under the test's root, so a changed starting state runs for real. The rest of their time is the script's own work: a sampled section ran about 20 git processes per script call.
+
+**Worker count (measured 2026-09, not repeated at the current size).** Raising it looks free — the suite is idle-bound — but it was measured on CI and it is not: at `--parallel=8` on a 4-core runner, wall time improved ~9% (102s -> 93s) while total test-CPU inflated from 223s to 343s, and five tests crossed the 5000ms default per-test timeout. A file that legitimately runs for seconds should call `setDefaultTimeout`.
+
+A file never splits across workers, so an oversized file sets a floor. `tests/skills/ce-work-unit-workspace.test.ts` was 4,564 lines and 86 tests under one `describe`; it was split into five `ce-work-unit-workspace-*.test.ts` files (six today) sharing `tests/skills/helpers/ce-work-workspace-harness.ts`. Measured in 2026-09 with three `workflow_dispatch` runs per ref on the five-file split, the `Run tests` step went from a median of 88s (87/112/88) to 81s (83/80/81).
 
 Splitting bought ~8% of CI wall time and most of the run-to-run variance — baseline spread 25s, split spread 3s. Do not use `bun test --parallel=4` on a many-core laptop as a CI proxy. It predicted a 26% CI win where the real number was 8%. Dispatch the real workflow on both refs instead.
 
-Size a test file by its measured time, not its line count. A file is a wall-time problem when it approaches the suite's slowest-file ceiling. Get per-file times with:
+Where workers outnumber the work, a file is a wall-time problem when it approaches the suite's slowest file. Hosted per-file times are in the `linux-test-timings-<shard>` artifacts of any CI run. Get local ones with:
 
 ```bash
 bun test --parallel --reporter=junit --reporter-outfile=/tmp/t.xml
 ```
 
-The `ce-work-unit-workspace-*` shards run 10-23s each against a ~36s ceiling (`tests/ce-babysit-pr-snapshot.test.ts`). Put shared fixtures in `tests/skills/helpers/`.
+In 2026-09 the `ce-work-unit-workspace-*` shards ran 10-23s each and the slowest file took about 36s (`tests/ce-babysit-pr-snapshot.test.ts`). The slowest files now are the `afg` ones above. Put shared fixtures in `tests/skills/helpers/`.
 
-A test that runs a bundled script which inspects the repository must point that script at a throwaway repo, never this checkout. The fixture pattern is `dirtyFixtureRepo()` in `tests/skills/ce-code-review-cross-model-routes.test.ts`.
+For the AGENTS.md throwaway-repo rule, the fixture pattern is `dirtyFixtureRepo()` in `tests/skills/ce-code-review-cross-model-routes.test.ts`.
 
 ## Plugin-cache confirmation
 
@@ -68,7 +79,7 @@ A version-matched cache is not automatically stale — confirm by content, not b
 
 ## Adding a target provider
 
-Load when adding a `--to` / `--also` provider.
+> **Retired:** the converter and installer CLI this section describes was removed from the repository (#2228), so no `--to` / `--also` provider can be added. It is kept as a historical record because other retired documents point here.
 
 Only add a provider when the target format is stable, documented, and has a clear mapping for tools/permissions/hooks.
 

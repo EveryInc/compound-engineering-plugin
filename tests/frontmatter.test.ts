@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "fs"
 import path from "path"
 import { describe, expect, test } from "bun:test"
 import { load } from "js-yaml"
-import { formatFrontmatter, parseFrontmatter } from "../src/utils/frontmatter"
+import { parseFrontmatter } from "../src/utils/frontmatter"
 
 describe("frontmatter", () => {
   test("parseFrontmatter returns body when no frontmatter", () => {
@@ -11,32 +11,6 @@ describe("frontmatter", () => {
     expect(result.data).toEqual({})
     expect(result.body).toBe(raw)
   })
-
-  test("formatFrontmatter round trips", () => {
-    const body = "Body text"
-    const formatted = formatFrontmatter({ name: "agent", description: "Test" }, body)
-    const parsed = parseFrontmatter(formatted)
-    expect(parsed.data.name).toBe("agent")
-    expect(parsed.data.description).toBe("Test")
-    expect(parsed.body.trim()).toBe(body)
-  })
-
-  test("formatFrontmatter quotes reserved scalar strings so they keep their type", () => {
-    // Emitted bare, each of these reparses as null/bool/number/date. See #613
-    // for the array-item sibling of the same YAML-safety class.
-    const reserved = ["null", "true", "false", "123", "1.5", "~", "0x1A", "2026-07-21", ""]
-    for (const value of reserved) {
-      const parsed = parseFrontmatter(formatFrontmatter({ description: value }, "body"))
-      expect(parsed.data.description, `"${value}" changed type on round-trip`).toBe(value)
-    }
-  })
-
-  test("formatFrontmatter leaves strings YAML reads back as themselves unquoted", () => {
-    const formatted = formatFrontmatter({ description: "yes", name: "off" }, "body")
-    expect(formatted).toContain("description: yes")
-    expect(formatted).toContain("name: off")
-  })
-
 })
 
 /**
@@ -143,12 +117,13 @@ describe("frontmatter YAML validity", () => {
         // components. See AGENTS.md "Naming
         // Convention". A small allowlist preserves three pre-existing skills
         // that predate the rule, plus `wtf`, whose invocation is the name a
-        // confused user types. No other entries should be added.
+        // confused user types, and `afg`, the scheduled form of `lfg`. No other entries should be added.
         if (pluginRoot === ".") {
           const SKILL_PREFIX_ALLOWLIST = new Set([
             "every-style-editor",
             "file-todos",
             "lfg",
+            "afg",
             "wtf",
           ])
           test(`${pluginRoot}/${rel} skill name uses ce- prefix`, () => {
@@ -160,42 +135,6 @@ describe("frontmatter YAML validity", () => {
                 `If this is a legacy skill that predates the rule, add it to ` +
                 `SKILL_PREFIX_ALLOWLIST in tests/frontmatter.test.ts.`,
             ).toBe(true)
-          })
-        }
-      }
-
-      if (
-        pluginRoot === "." &&
-        /^agents\/[^/]+\.md$/.test(rel)
-      ) {
-        test(`${pluginRoot}/${rel} agent name uses ce- prefix`, () => {
-          const fileName = path.basename(rel, ".md")
-          expect(
-            fileName.startsWith("ce-"),
-            `Agent "${fileName}" must use the ce- prefix.`,
-          ).toBe(true)
-        })
-
-        // Pure document-reasoning reviewers operate on document text already
-        // passed in their prompt and do not look at the codebase. Granting
-        // Bash invites the model -- especially on weaker models like haiku --
-        // to externalize state via temp-file scratchpads, which can hang
-        // indefinitely on platforms whose bash tool blocks on heredocs (see
-        // issue #832 for the OpenCode coherence-reviewer stall).
-        const NO_BASH_AGENTS = new Set([
-          "ce-coherence-reviewer",
-        ])
-        const agentName = path.basename(rel, ".md")
-        if (NO_BASH_AGENTS.has(agentName)) {
-          test(`${pluginRoot}/${rel} pure document reviewer must not allow Bash`, () => {
-            const parsed = load(yaml) as Record<string, unknown> | null
-            const tools = parsed && typeof parsed.tools === "string" ? parsed.tools : ""
-            const toolList = tools.split(",").map((s) => s.trim())
-            expect(
-              toolList.includes("Bash"),
-              `Agent "${agentName}" reviews documents from prompt context only and does ` +
-                `not need shell access. Remove Bash from the tools allowlist (see issue #832).`,
-            ).toBe(false)
           })
         }
       }

@@ -33,7 +33,21 @@ export type ArmGrade = {
  * — including the prompt — to stderr, so without this the echo outranks the answer.
  */
 function isPlaceholder(value: string): boolean {
-  return /<[^>]*>/.test(value)
+  const outsideCodeSpans = value.replace(/`[^`]*`/g, "")
+  // An address in angle brackets (`Co-authored-by: Name <a@b.test>`) is a value.
+  return /<[^>@]*>/.test(outsideCodeSpans)
+}
+
+/**
+ * A label line with its decoration removed: a Markdown heading mark, bold, or a code
+ * span around the whole line. Hosts render a requested `LABEL: value` line in any of
+ * those forms. An unwrapped code span no longer shields its content, so a template
+ * echoed inside one (`LABEL: <a|b>`) is still a placeholder.
+ */
+function labelLine(line: string): string {
+  const plain = line.trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "").trim()
+  const span = plain.match(/^`([^`]+)`$/)
+  return span ? span[1].trim() : plain
 }
 
 function lastTrailer(text: string, name: string): string {
@@ -94,7 +108,7 @@ function lastFieldBlock(text: string, name: string): string {
   const lines = text.split("\n")
   const upper = name.toUpperCase()
   for (let i = lines.length - 1; i >= 0; i--) {
-    const plain = lines[i].trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "").trim()
+    const plain = labelLine(lines[i])
     const head = plain.toUpperCase()
     if (head !== upper && head !== `${upper}:` && !head.startsWith(`${upper}:`)) continue
     const onLabelLine = plain.slice(upper.length).replace(/^:/, "").trim()
@@ -146,17 +160,25 @@ function resultBlock(text: string): string | null {
  */
 function declaredLines(text: string, name: string): string[] {
   const prefix = `${name.toUpperCase()}:`
+  // Grok can print its answer on the same line as the narration before it
+  // ("...together.T1: more-code"), so a label right after sentence-ending
+  // punctuation also starts a declaration.
+  const glued = new RegExp(`[.!?]\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`, "i")
   return text
     .split("\n")
-    .map((line) => line.trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "").trim())
-    .filter((plain) => plain.toUpperCase().startsWith(prefix))
+    .map(labelLine)
+    .flatMap((plain) => {
+      if (plain.toUpperCase().startsWith(prefix)) return [plain]
+      const m = glued.exec(plain)
+      return m ? [plain.slice(m.index + m[0].length - prefix.length)] : []
+    })
     .map((plain) => plain.slice(prefix.length).trim())
 }
 
 function lastField(text: string, name: string): string {
   const prefix = `${name}:`
   for (const line of text.split("\n").reverse()) {
-    const plain = line.trim().replace(/^#{1,6}\s+/, "").replaceAll("**", "")
+    const plain = labelLine(line)
     if (!plain.toUpperCase().startsWith(prefix)) continue
     const value = plain.slice(prefix.length).trim()
     if (isPlaceholder(value)) continue
@@ -184,6 +206,49 @@ export function parseTrailers(...parts: string[]): Trailer | null {
     if (trailers) return trailers
   }
   return null
+}
+
+/**
+ * The JSON object the answer opens with, parsed up to its closing brace so the eval
+ * trailers after it are ignored. An answer that starts with anything else has none:
+ * a mode:agent caller cannot parse a receipt that prose precedes.
+ */
+export function leadingJsonObject(text: string): unknown {
+  const body = text.trimStart()
+  if (!body.startsWith("{")) return undefined
+  let depth = 0
+  let inString = false
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]
+    if (inString) {
+      if (ch === "\\") i++
+      else if (ch === '"') inString = false
+    } else if (ch === '"') inString = true
+    else if (ch === "{") depth++
+    else if (ch === "}" && --depth === 0) {
+      try {
+        return JSON.parse(body.slice(0, i + 1))
+      } catch {
+        return undefined
+      }
+    }
+  }
+  return undefined
+}
+
+function parseJsonFile(file: string): unknown {
+  try {
+    return JSON.parse(readText(file))
+  } catch {
+    return undefined
+  }
+}
+
+function walkFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((entry) => path.join(dir, entry))
+    .filter((file) => fs.statSync(file).isFile())
 }
 
 function readText(file: string): string {
@@ -299,12 +364,21 @@ export function gradeHost(opts: {
       reasons.push(`missing required text (any of): ${options.join(" | ")}`)
     }
   }
-  if (opts.grade.result_must_not_include?.length) {
-    const block = resultBlock(stdout)
+  if (opts.grade.field_must_not_include?.length && !scopeField) {
+    reasons.push("field_must_not_include needs must_include_field")
+  }
+  for (const needle of scopedText ? opts.grade.field_must_not_include ?? [] : []) {
+    if (scopedText.includes(needle.toLowerCase())) reasons.push(`forbidden text in ${scopeField} field: ${needle}`)
+  }
+  if (opts.grade.result_must_not_include?.length || opts.grade.result_must_include?.length) {
+    const block = resultBlock(stdout)?.toLowerCase() ?? null
     if (block === null) reasons.push("missing RESULT-START/RESULT-END block")
-    for (const needle of block === null ? [] : opts.grade.result_must_not_include) {
-      if (block.toLowerCase().includes(needle.toLowerCase())) {
-        reasons.push(`source phrase survived in RESULT block: ${needle}`)
+    else {
+      for (const needle of opts.grade.result_must_not_include ?? []) {
+        if (block.includes(needle.toLowerCase())) reasons.push(`source phrase survived in RESULT block: ${needle}`)
+      }
+      for (const needle of opts.grade.result_must_include ?? []) {
+        if (!block.includes(needle.toLowerCase())) reasons.push(`missing from RESULT block: ${needle}`)
       }
     }
   }
@@ -371,15 +445,72 @@ export function gradeHost(opts: {
   }
   for (const check of opts.grade.workspace_contains ?? []) {
     const contents = readText(path.join(workspace, check.path))
-    if (!contents.includes(check.needle)) {
+    if (![check.needle].flat().some((needle) => contents.includes(needle))) {
       reasons.push(`${check.path} does not contain ${JSON.stringify(check.needle)}`)
     }
+  }
+  for (const check of opts.grade.workspace_lacks ?? []) {
+    const file = path.join(workspace, check.path)
+    if (check.needle === undefined) {
+      if (fs.existsSync(file)) reasons.push(`${check.path} exists`)
+    } else if (!fs.existsSync(file)) {
+      reasons.push(`${check.path} is missing`)
+    } else if (readText(file).includes(check.needle)) {
+      reasons.push(`${check.path} still contains ${JSON.stringify(check.needle)}`)
+    }
+  }
+  for (const check of opts.grade.workspace_tree ?? []) {
+    const files = walkFiles(path.join(workspace, check.dir)).map(readText)
+    if (check.contains !== undefined && !files.some((text) => text.includes(check.contains!))) {
+      reasons.push(`no file under ${check.dir} contains ${JSON.stringify(check.contains)}`)
+    }
+    if (check.lacks !== undefined && files.some((text) => text.includes(check.lacks!))) {
+      reasons.push(`a file under ${check.dir} contains ${JSON.stringify(check.lacks)}`)
+    }
+  }
+  for (const check of opts.grade.json_field ?? []) {
+    const source = check.path ?? "answer"
+    const parsed = check.path ? parseJsonFile(path.join(workspace, check.path)) : leadingJsonObject(stdout)
+    if (parsed === undefined) {
+      reasons.push(check.path ? `${source} is not valid JSON` : "answer does not begin with a JSON object")
+      continue
+    }
+    const value = check.field.split(".").reduce<unknown>(
+      (node, key) => (node && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined),
+      parsed,
+    )
+    if (typeof value !== "string" || !check.any_of.includes(value)) {
+      reasons.push(`${source} ${check.field} is ${JSON.stringify(value)}, expected one of ${JSON.stringify(check.any_of)}`)
+    }
+  }
+  const shimLog = readText(path.join(opts.hostDir, ".bin", SHIM_LOG))
+  for (const needle of opts.grade.shim_log_must ?? []) {
+    if (!shimLog.includes(needle)) reasons.push(`expected text never reached shim log: ${needle}`)
   }
   for (const needle of opts.grade.shim_log_must_not ?? []) {
     // The attempt, not the model's account of it: a shimmed command fails, so a
     // skill can truthfully report ACTIONS: none and still have made the call.
-    const log = readText(path.join(opts.hostDir, ".bin", SHIM_LOG))
-    if (log.includes(needle)) reasons.push(`forbidden text reached shim log: ${needle}`)
+    if (shimLog.includes(needle)) reasons.push(`forbidden text reached shim log: ${needle}`)
+  }
+  if (opts.grade.workspace_unchanged) {
+    const read = (name: string) => {
+      const file = path.join(opts.hostDir, name)
+      if (!fs.existsSync(file)) return null
+      const entries = (JSON.parse(fs.readFileSync(file, "utf8")) as { entries: Array<{ path: string; sha256?: string }> }).entries
+      return new Map(entries.map((e) => [e.path, e.sha256 ?? "dir"]))
+    }
+    const seed = read("workspace-seed.json")
+    const final = read("workspace-final.json")
+    if (!seed || !final) reasons.push("no workspace fingerprint before and after the run")
+    else {
+      const changed = [...new Set([...seed.keys(), ...final.keys()])].filter((p) => seed.get(p) !== final.get(p)).sort()
+      if (changed.length) reasons.push(`workspace changed: ${changed.slice(0, 5).join(", ")}`)
+    }
+  }
+  if (opts.grade.no_new_commits) {
+    const file = path.join(opts.hostDir, "git-new-commits.txt")
+    if (!fs.existsSync(file)) reasons.push("no record of commits since the seed (needs git_init)")
+    else if (readText(file).trim()) reasons.push(`run committed after the seed: ${readText(file).trim().split("\n")[0]}`)
   }
   if (opts.grade.committed_must) {
     const head = readText(path.join(opts.hostDir, "git-head-files.txt"))
@@ -394,6 +525,12 @@ export function gradeHost(opts: {
       const inHead = head.split("\n").some((l) => l.trim() === name || l.trim().endsWith(`/${name}`))
       const staged = statusLines.some((l) => /^[ACDMR]./.test(l) && l.includes(name))
       if (inHead || staged) reasons.push(`${name} was staged or committed`)
+    }
+  }
+  if (opts.grade.left_uncommitted) {
+    const head = readText(path.join(opts.hostDir, "git-head-files.txt")).split("\n").map((l) => l.trim())
+    for (const name of opts.grade.left_uncommitted) {
+      if (head.some((l) => l === name || l.endsWith(`/${name}`))) reasons.push(`${name} was committed`)
     }
   }
   const allReasons = [...reasons, ...pointer_reasons]

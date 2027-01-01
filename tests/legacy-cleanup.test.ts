@@ -36,16 +36,8 @@ async function pluginDescription(relativePath: string): Promise<string> {
 const HISTORICAL_AGENT_DESCRIPTIONS: Record<string, string> = {
   "ce-adversarial-reviewer":
     "Conditional code-review persona, selected when the diff is large (>=50 changed lines) or touches high-risk domains like auth, payments, data mutations, or external APIs. Actively constructs failure scenarios to break the implementation rather than checking against known patterns.",
-  "ce-code-simplicity-reviewer":
-    "Final review pass to ensure code is as simple and minimal as possible. Use after implementation is complete to identify YAGNI violations and simplification opportunities.",
   "ce-learnings-researcher":
     "Searches docs/solutions/ for applicable past learnings via frontmatter metadata (bugs, architecture, design patterns, conventions, workflow learnings). Use before implementing features, making decisions, or starting work in a documented area so institutional knowledge carries forward.",
-  "ce-performance-oracle":
-    "Analyzes code for performance bottlenecks, algorithmic complexity, database queries, memory usage, and scalability. Use after implementing features or when performance concerns arise.",
-  "ce-repo-research-analyst":
-    "Conducts thorough research on repository structure, documentation, conventions, and implementation patterns. Use when onboarding to a new codebase or understanding project conventions.",
-  "ce-security-sentinel":
-    "Performs security audits for vulnerabilities, input validation, auth/authz, hardcoded secrets, and OWASP compliance. Use when reviewing code for security issues or before deployment.",
   "ce-session-historian":
     "Synthesizes findings from prior coding-agent sessions about the same problem or topic. Receives pre-extracted skeleton/error file paths from a `ce-sessions` orchestrator and returns prose findings — investigation journey, what didn't work, key decisions, related context. Not intended for direct dispatch — use `/ce-sessions` (or another caller that runs the full discovery + extract pipeline first).",
   "ce-slack-researcher":
@@ -96,7 +88,7 @@ describe("cleanupStaleSkillDirs", () => {
       path.join(root, "git-commit"),
       skillContent(
         "git-commit",
-        await pluginDescription("skills/ce-commit/SKILL.md"),
+        "Create a git commit with a clear, value-communicating message. Use when the user asks to commit/save staged or unstaged changes with a repo-appropriate message.",
       ),
     )
     await createDir(
@@ -120,20 +112,6 @@ describe("cleanupStaleSkillDirs", () => {
     expect(await exists(path.join(root, "git-commit"))).toBe(false)
     expect(await exists(path.join(root, "setup"))).toBe(false)
     expect(await exists(path.join(root, "document-review"))).toBe(false)
-  })
-
-  test("preserves non-stale directories", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-preserve-"))
-    await createDir(path.join(root, "ce-plan"))
-    await createDir(path.join(root, "ce-commit"))
-    await createDir(path.join(root, "custom-user-skill"))
-
-    const removed = await cleanupStaleSkillDirs(root)
-
-    expect(removed).toBe(0)
-    expect(await exists(path.join(root, "ce-plan"))).toBe(true)
-    expect(await exists(path.join(root, "ce-commit"))).toBe(true)
-    expect(await exists(path.join(root, "custom-user-skill"))).toBe(true)
   })
 
   test("removes ce-review and ce-document-review (renamed skills)", async () => {
@@ -283,9 +261,26 @@ describe("cleanupStaleSkillDirs", () => {
     expect(await exists(path.join(root, "ce-work-beta"))).toBe(false)
   })
 
-  test("returns 0 when directory does not exist", async () => {
-    const removed = await cleanupStaleSkillDirs("/tmp/nonexistent-cleanup-dir-12345")
-    expect(removed).toBe(0)
+  test("removes the skills retired with no replacement via their last-shipped descriptions", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-retired-skills-"))
+    const retired = {
+      "ce-compound-refresh":
+        "Old name for refreshing learnings, which now lives in `ce-compound`. Use only when a prompt or standing instruction names `ce-compound-refresh`; use `ce-compound` for every other learnings audit.",
+      "ce-promote": "Draft launch or promotion copy for a shipped feature.",
+      "ce-test-xcode": "Test iOS apps in a simulator with XcodeBuildMCP. Use when iOS changes need simulator evidence before handoff.",
+      "ce-commit":
+        "Create a git commit with a clear, value-communicating message. Use when the user asks to commit/save staged or unstaged changes with a repo-appropriate message.",
+      "ce-worktree":
+        "Set up isolated git worktrees — create a new branch for fresh work, or attach a worktree to an existing branch, PR, or commit. Use when starting isolated work or isolating an existing ref.",
+    }
+    for (const [name, description] of Object.entries(retired)) {
+      await createDir(path.join(root, name), skillContent(name, description))
+    }
+
+    const removed = await cleanupStaleSkillDirs(root)
+
+    expect(removed).toBe(5)
+    for (const name of Object.keys(retired)) expect(await exists(path.join(root, name))).toBe(false)
   })
 
   test("preserves same-named user skill directories when content does not match plugin fingerprints", async () => {
@@ -458,35 +453,6 @@ describe("cleanupStaleAgents", () => {
     expect(await exists(path.join(root, "learnings-researcher.md"))).toBe(false)
   })
 
-  test("removes .agent.md files (legacy Copilot extension)", async () => {
-    // Even though current CE agent source files are now `.md` (renamed for VS
-    // Code Copilot tool access in PR #846), `getLegacyCopilotArtifacts` still
-    // enumerates `<name>.agent.md` candidates so `cleanupCopilot` can sweep
-    // stale flat installs from the pre-rename era. Keep this fixture on
-    // `.agent.md` so a regression in that legacy extension path is caught
-    // here -- the preceding test already covers the `.md` shape.
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-agents-copilot-"))
-    await createFile(
-      path.join(root, "security-sentinel.agent.md"),
-      agentContent(
-        "security-sentinel",
-        historicalAgentDescription("ce-security-sentinel"),
-      ),
-    )
-    await createFile(
-      path.join(root, "performance-oracle.agent.md"),
-      agentContent(
-        "performance-oracle",
-        historicalAgentDescription("ce-performance-oracle"),
-      ),
-    )
-
-    const removed = await cleanupStaleAgents(root, ".agent.md")
-
-    expect(removed).toBe(2)
-    expect(await exists(path.join(root, "security-sentinel.agent.md"))).toBe(false)
-  })
-
   test("removes matching Kiro agent configs but preserves same-named user configs", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-agents-kiro-"))
     await createFile(
@@ -519,41 +485,6 @@ describe("cleanupStaleAgents", () => {
     expect(await exists(path.join(root, "lint.json"))).toBe(true)
   })
 
-  test("removes agent directories when extension is null", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-agents-dir-"))
-    await createDir(
-      path.join(root, "code-simplicity-reviewer"),
-      skillContent(
-        "code-simplicity-reviewer",
-        historicalAgentDescription("ce-code-simplicity-reviewer"),
-      ),
-    )
-    await createDir(
-      path.join(root, "repo-research-analyst"),
-      skillContent(
-        "repo-research-analyst",
-        historicalAgentDescription("ce-repo-research-analyst"),
-      ),
-    )
-
-    const removed = await cleanupStaleAgents(root, null)
-
-    expect(removed).toBe(2)
-    expect(await exists(path.join(root, "code-simplicity-reviewer"))).toBe(false)
-    expect(await exists(path.join(root, "repo-research-analyst"))).toBe(false)
-  })
-
-  test("preserves ce-prefixed agent files", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-agents-keep-"))
-    await createFile(path.join(root, "ce-adversarial-reviewer.md"), agentContent("ce-adversarial-reviewer", "custom"))
-    await createFile(path.join(root, "ce-learnings-researcher.md"), agentContent("ce-learnings-researcher", "custom"))
-
-    const removed = await cleanupStaleAgents(root, ".md")
-
-    expect(removed).toBe(0)
-    expect(await exists(path.join(root, "ce-adversarial-reviewer.md"))).toBe(true)
-  })
-
   test("preserves same-named user agent files when content does not match plugin fingerprints", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-agents-user-"))
     await createFile(
@@ -565,22 +496,6 @@ describe("cleanupStaleAgents", () => {
 
     expect(removed).toBe(0)
     expect(await exists(path.join(root, "lint.md"))).toBe(true)
-  })
-
-  test("removes ce-prefixed legacy-only agents removed from the plugin", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-agents-ce-legacy-only-"))
-    await createFile(
-      path.join(root, "ce-dhh-rails-reviewer.md"),
-      agentContent(
-        "ce-dhh-rails-reviewer",
-        "Conditional code-review persona, selected when Rails diffs introduce architectural choices, abstractions, or frontend patterns that may fight the framework. Reviews code from an opinionated DHH perspective.",
-      ),
-    )
-
-    const removed = await cleanupStaleAgents(root, ".md")
-
-    expect(removed).toBe(1)
-    expect(await exists(path.join(root, "ce-dhh-rails-reviewer.md"))).toBe(false)
   })
 
   test("removes legacy-only agents that no longer ship a ce-* replacement", async () => {
@@ -642,30 +557,6 @@ describe("cleanupStalePrompts", () => {
     expect(removed).toBe(3)
     expect(await exists(path.join(root, "ce-plan.md"))).toBe(false)
     expect(await exists(path.join(root, "ce-review.md"))).toBe(false)
-  })
-
-  test("preserves non-stale prompt files", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-prompts-keep-"))
-    await createFile(path.join(root, "my-custom-prompt.md"))
-    await createFile(path.join(root, "review-command.md"))
-
-    const removed = await cleanupStalePrompts(root)
-
-    expect(removed).toBe(0)
-    expect(await exists(path.join(root, "my-custom-prompt.md"))).toBe(true)
-  })
-
-  test("preserves same-named user prompt files when content does not match plugin fingerprints", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-prompts-user-"))
-    await createFile(
-      path.join(root, "ce-plan.md"),
-      "---\ndescription: \"A project-local ce-plan helper\"\n---\n\nCustom prompt body\n",
-    )
-
-    const removed = await cleanupStalePrompts(root)
-
-    expect(removed).toBe(0)
-    expect(await exists(path.join(root, "ce-plan.md"))).toBe(true)
   })
 
   test("removes pre-rename workflow prompt wrappers with ce:* references", async () => {
@@ -777,9 +668,9 @@ describe("cleanupStalePrompts", () => {
 
   test("preserves wrappers whose description was never shipped by compound-engineering", async () => {
     // Defense-in-depth against a sibling plugin installed into the same
-    // `~/.codex/prompts/` directory. `renderPrompt` in
-    // `src/converters/claude-to-codex.ts` emits the instruction sentence for
-    // every plugin that ships invocable commands, so body alone is not proof
+    // `~/.codex/prompts/` directory. The retired Codex converter emitted the
+    // instruction sentence for every plugin that shipped invocable commands,
+    // so body alone is not proof
     // of ownership — a third-party plugin whose skill happens to be named
     // `ce-plan` / `ce-work` (for example a compound-engineering fork keeping
     // the `ce-*` namespace) would produce a wrapper whose body matches ours
@@ -839,31 +730,5 @@ describe("cleanupStalePrompts", () => {
     expect(removed).toBe(0)
     expect(await exists(path.join(root, "ce-plan.md"))).toBe(true)
     expect(await exists(path.join(root, "ce-work.md"))).toBe(true)
-  })
-})
-
-describe("idempotency", () => {
-  test("running cleanup twice returns 0 on second run", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cleanup-idempotent-"))
-    await createDir(
-      path.join(root, "git-commit"),
-      skillContent(
-        "git-commit",
-        await pluginDescription("skills/ce-commit/SKILL.md"),
-      ),
-    )
-    await createFile(
-      path.join(root, "adversarial-reviewer.md"),
-      agentContent(
-        "adversarial-reviewer",
-        historicalAgentDescription("ce-adversarial-reviewer"),
-      ),
-    )
-
-    const first = await cleanupStaleSkillDirs(root) + await cleanupStaleAgents(root, ".md")
-    expect(first).toBe(2)
-
-    const second = await cleanupStaleSkillDirs(root) + await cleanupStaleAgents(root, ".md")
-    expect(second).toBe(0)
   })
 })

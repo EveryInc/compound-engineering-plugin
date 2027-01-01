@@ -24,7 +24,7 @@ describe("repo-local ce-skill-work skill", () => {
     expect(description).toMatch(/skill-authoring standard/)
     expect(description).toMatch(/Use (for|when) any change to, or judgment about, a file under skills\/\*\*/)
     expect(description).toMatch(/Not for src\/, tests\/, or scripts\/ code/)
-    for (const ref of ["new-skill", "edit-skill", "review-skill", "respond-to-review", "evaluate"]) {
+    for (const ref of ["new-skill", "edit-skill", "review-skill", "respond-to-review", "evaluate", "model-turnover"]) {
       expect(existsSync(path.join(AGENTS_SKILL, "references", `${ref}.md`))).toBe(true)
       expect(skill).toContain(`references/${ref}.md`)
     }
@@ -38,12 +38,13 @@ describe("repo-local ce-skill-work skill", () => {
     expect(realpathSync(CLAUDE_SKILL)).toBe(realpathSync(AGENTS_SKILL))
   })
 
-  test("SKILL.md maps each of the four modes to its reference and shapes the report per mode", () => {
+  test("SKILL.md maps each mode to its reference and shapes the report per mode", () => {
     const skill = readFileSync(path.join(AGENTS_SKILL, "SKILL.md"), "utf8")
     expect(skill).toMatch(/Creating a new skill \| `references\/new-skill\.md`/)
     expect(skill).toMatch(/Changing an existing skill \| `references\/edit-skill\.md`/)
     expect(skill).toMatch(/Reviewing a skill change \| `references\/review-skill\.md`/)
     expect(skill).toMatch(/Acting on review feedback for a skill \| `references\/respond-to-review\.md`/)
+    expect(skill).toMatch(/Responding to a model release[^|]*\| `references\/model-turnover\.md`/)
     expect(skill).toMatch(/\*\*Review mode:\*\*[^\n]*never has changed-block entries/)
   })
 
@@ -56,7 +57,7 @@ describe("repo-local ce-skill-work skill", () => {
       path.join(ROOT, "docs", "solutions", "skill-design", "portable-agent-skill-authoring.md"),
       "utf8",
     )
-    const agents = readFileSync(path.join(ROOT, "AGENTS.md"), "utf8")
+    const skillStandards = readFileSync(path.join(ROOT, "skills", "CODING_STANDARDS.md"), "utf8")
     const shapeDescription = [
       "Applies this repository's skill-authoring standard as a procedure. ",
       "Use for any change to, or judgment about, a file under skills/** — a SKILL.md, ",
@@ -76,12 +77,7 @@ describe("repo-local ce-skill-work skill", () => {
       expect(content).toMatch(/one (positive )?trigger per genuinely distinct branch/i)
     }
 
-    expect(skill).not.toContain("frontmatter as the template")
-    expect(newSkill).not.toContain("Use this skill's own frontmatter")
-    expect(newSkill).not.toContain("frontmatter as the shape")
-    expect(newSkill).not.toContain("Lead with the job in one clause")
     expect(newSkill.match(/^Contrast pairs:$/gm) ?? []).toHaveLength(1)
-    expect(newSkill).not.toMatch(/the only description example/)
     expect(newSkill).toContain(`- Good (shape): "${shapeDescription}"`)
     expect(newSkill).toContain(
       `- Bad (failure: identity boilerplate + one branch written as a site/capability catalog): ${catalogFailure}`,
@@ -95,8 +91,6 @@ describe("repo-local ce-skill-work skill", () => {
     expect(newSkill).toContain(
       "- Bad for a model-invoked skill (quoted-utterance catalog; fine after the mechanism on a user-invoked or `disable-model-invocation` skill): \"Use for /ce-commit-push-pr, 'open the PR', 'land this', 'push it up'.\"",
     )
-    expect(newSkill).not.toContain("Fan out N parallel workers")
-    expect(newSkill).not.toContain("cheapen this")
     expect(reviewSkill).toMatch(/identity-boilerplate opener[\s\S]*catalog[\s\S]*is a Change/)
     expect(reviewSkill).toContain("Use the contrast pairs in `references/new-skill.md`")
     expect(reviewSkill).toContain("category opener that omits the mechanism")
@@ -107,19 +101,34 @@ describe("repo-local ce-skill-work skill", () => {
     expect(guide).toMatch(/Do not open with identity boilerplate/)
     expect(guide).toContain("distinctive mechanism")
     expect(guide).toContain("quoted utterances")
-    expect(agents).toMatch(/model-invoked description that opens with identity boilerplate or catalogs one branch/)
-    expect(agents).toContain("category opener that omits the distinctive mechanism")
-    expect(agents).toContain("quoted-utterance catalog on a model-invoked skill")
+    expect(skillStandards).toMatch(/model-invoked description that opens with identity boilerplate or catalogs one branch/)
+    expect(skillStandards).toContain("category opener that omits the distinctive mechanism")
+    expect(skillStandards).toContain("quoted-utterance catalog on a model-invoked skill")
     expect(skill).toContain("distinctive mechanism")
     expect(skill).toContain("quoted-utterance")
   })
 
-  test("AGENTS.md routes all four activities to the skill and keeps the reviewer rules bots read", () => {
+  // Skills are written for every supported model. The rule this replaced named one vendor's
+  // model as the tie-break, which went stale when that model's generation did.
+  test("the standard and the skill name the supported-models table, not a vendor to favor", () => {
+    const guide = readFileSync(path.join(ROOT, "docs", "solutions", "skill-design", "portable-agent-skill-authoring.md"), "utf8")
+    const skill = readFileSync(path.join(AGENTS_SKILL, "SKILL.md"), "utf8")
+    for (const content of [guide, skill]) {
+      expect(content).toContain("tests/skill-eval-cell/models.ts")
+      expect(content).not.toMatch(/Sol-first|Fable-acceptable/)
+    }
+    expect(existsSync(path.join(ROOT, "tests", "skill-eval-cell", "models.ts"))).toBe(true)
+  })
+
+  test("AGENTS.md routes all four activities to the skill and points reviewers at the skill standards", () => {
     const agents = readFileSync(path.join(ROOT, "AGENTS.md"), "utf8")
     expect(agents).toMatch(/Before creating, editing, reviewing, or acting on review feedback for anything under `skills\/\*\*`, invoke the repo-local `ce-skill-work` skill/)
     expect(agents).toContain(".agents/skills/ce-skill-work/")
     expect(agents).toContain("`.claude/skills` is a symlink to `.agents/skills`")
-    expect(agents).toMatch(/### Reviewing a skill change \(bots and humans\)/)
-    expect(agents).toMatch(/A case a stated condition already covers is not a finding/)
+    for (const botEntry of ["AGENTS.md", path.join(".cursor", "BUGBOT.md")]) {
+      expect(readFileSync(path.join(ROOT, botEntry), "utf8")).toContain("`skills/CODING_STANDARDS.md`")
+    }
+    const skillStandards = readFileSync(path.join(ROOT, "skills", "CODING_STANDARDS.md"), "utf8")
+    expect(skillStandards).toMatch(/A case a stated condition already covers is not a finding/)
   })
 })

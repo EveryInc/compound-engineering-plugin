@@ -40,22 +40,17 @@ describe("GPT-5.6 skill migration", () => {
     expect(await filesMatching(/gpt-(?:5\.6|6)-(?:sol|terra|luna|astra)/i, promptAssets)).toEqual([])
   })
 
-  test("removes the obsolete Codex mini/mid-tier label", async () => {
-    expect(await filesMatching(/mini\/mid-tier/i)).toEqual([])
-  })
-
   test("does not treat Codex task wording as a model override", async () => {
     const [codeReviewSkill, codeReviewDispatch, simplifyCode] = await Promise.all([
       readSkill("ce-code-review/SKILL.md"),
       readSkill("ce-code-review/references/dispatch-reviewers.md"),
-      readSkill("ce-simplify-code/SKILL.md"),
+      readSkill("ce-simplify-code/references/reviewer-dispatch.md"),
     ])
     const codeReview = `${codeReviewSkill}\n${codeReviewDispatch}`
 
     for (const skill of [codeReview, simplifyCode]) {
       expect(skill).toContain("explicit model or custom-agent selector")
       expect(skill).toContain("task wording alone does not select a different model")
-      expect(skill).not.toContain("request the host's current lower-cost supporting-agent configuration")
     }
   })
 

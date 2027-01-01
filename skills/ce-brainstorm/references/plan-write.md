@@ -21,12 +21,12 @@ If the grounding scout's gist listed any `pack:<id>` matches, read those entries
 
 #### Vocabulary Capture — after the requirements-only unified plan (only if CONCEPTS.md already exists)
 
-**Skip this step entirely if `CONCEPTS.md` does not exist at repo root** — only ce-compound and ce-compound-refresh create it.
+**Skip this step entirely if `CONCEPTS.md` does not exist at repo root** — only ce-compound creates it.
 
 Run this **after** the approaches, the scope synthesis, and the requirements-only unified plan — that is where the canonical term often gets chosen or corrected, so capturing during early dialogue (before this point) would miss the final resolved name. If it exists, scan the full dialogue and the Product Contract for **resolved** domain terms — terms where the conversation actively pinned down a precise local meaning, not terms merely mentioned in passing. **Resolved means the definition is settled, not still under discussion.** Provisional terms that may still revise stay in the conversation only.
 
-For each resolved term: if missing, add it; if present but new precision surfaced, refine it; if already consistent, no action. A term whose whole meaning an existing entry already carries is a refinement of that entry, not a new heading. Only ce-compound and ce-compound-refresh fold an existing entry; only ce-compound-refresh retires or deletes one.
+For each resolved term: if missing, add it; if present but new precision surfaced, refine it; if already consistent, no action. A term whose whole meaning an existing entry already carries is a refinement of that entry, not a new heading. Only ce-compound folds an existing entry, and only its refresh job retires or deletes one.
 
 **Domain entities, named processes, and status concepts with project-specific meaning only.** Not file paths, class names, function signatures, or implementation decisions — `CONCEPTS.md` is a glossary, not a spec or catch-all.
 
-Follow the format set by existing entries. Apply edits silently. (If Phase 3 skipped the doc, still run this against the resolved dialogue.)
+Follow the format set by existing entries. When the new entry relates to a term the file already defines (one owns, contains, limits, or depends on the other), its definition or rules paragraph says how and bolds that term, even if older entries are not bolded. Put the relationship in the entry, not in a relationships section; leave any existing relationships section as it is. Apply edits silently. (If Phase 3 skipped the doc, still run this against the resolved dialogue.)

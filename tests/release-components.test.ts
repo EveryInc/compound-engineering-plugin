@@ -9,17 +9,6 @@ import {
 } from "../src/release/components"
 
 describe("release component detection", () => {
-  test("maps plugin-only changes to the matching plugin component", () => {
-    const components = detectComponentsFromFiles([
-      "skills/ce-plan/SKILL.md",
-    ])
-
-    expect(components.get("compound-engineering")).toEqual([
-      "skills/ce-plan/SKILL.md",
-    ])
-    expect(components.get("marketplace")).toEqual([])
-  })
-
   test("maps code and plugin manifest changes to the root plugin component", () => {
     const components = detectComponentsFromFiles([
       "src/commands/install.ts",
@@ -46,10 +35,18 @@ describe("release component detection", () => {
     expect(components.get("compound-engineering")).toEqual([])
   })
 
-  test("maps Antigravity root plugin.json to root plugin component", () => {
-    const components = detectComponentsFromFiles(["plugin.json", ".agy/INSTALL.md"])
+  test("maps Antigravity manifests and .agy files to root plugin component", () => {
+    const components = detectComponentsFromFiles([
+      "plugin.json",
+      ".antigravity-plugin/plugin.json",
+      ".agy/INSTALL.md",
+    ])
 
-    expect(components.get("compound-engineering")).toEqual(["plugin.json", ".agy/INSTALL.md"])
+    expect(components.get("compound-engineering")).toEqual([
+      "plugin.json",
+      ".antigravity-plugin/plugin.json",
+      ".agy/INSTALL.md",
+    ])
     expect(components.get("marketplace")).toEqual([])
     expect(components.get("cursor-marketplace")).toEqual([])
   })

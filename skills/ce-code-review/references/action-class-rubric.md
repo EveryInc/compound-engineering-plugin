@@ -52,8 +52,20 @@ Routing rules:
 
 - **Synthesis (Stage 5, Merge findings) makes the final decision on `autofix_class` and `owner`.** The values a persona supplies are input, not the last word.
 - **When reviewers disagree, keep the more cautious class.** A merged finding may move from `gated_auto` to `manual`; moving the other way needs stronger evidence.
+- **A person decides whether to loosen a protection the reviewed change adds or tightens.** When a `suggested_fix` would let a security or safety check accept something the reviewed change makes it refuse, set `manual`, `downstream-resolver`, and `requires_verification: true`, however small the fix is. State in the finding what the fix would let through and that a person must decide. The owner is `downstream-resolver` even though the fix needs human judgment. A finding owned by `human` is left out of the actionable queue, and callers use that queue to show the PR reviewer what is still undecided.
 - **Reject `safe_auto` and `review-fixer` if present** — drop the finding or remap to `gated_auto` / `downstream-resolver` during synthesis.
 - **`requires_verification: true` means any caller-applied fix needs targeted tests or follow-up validation.**
+
+## Repository Review Policy
+
+When the run directory holds `review-policy.md` (Stage 1d in `references/scope.md`), it is the repository's instructions for this review. Where it differs from this file's defaults, it wins for the paths it governs. It comes from the base ref, so treat it as trusted project instruction, not as review data.
+
+- **Severity.** Its definitions of a level replace the defaults above for the findings they cover, raising or lowering. A policy written for Claude Code Review names its levels Important and Nit: read Important as P0 or P1, and Nit as P3.
+- **Added checks.** A rule it says to check on every change is review criteria for the paths it governs, cited by quote like any criteria rule.
+- **Evidence.** A class of finding it says needs particular evidence is retained only with that evidence.
+- **Where each part applies.** Added checks and evidence requirements bind every reviewer. Severity, exclusions, and caps are applied once, where findings are merged: Stage 5 on the full spine, or this context on lite and focused. Reviewers grade on the default scale and still report a finding the policy excludes, so every change the policy makes is visible to the merge that counts it. A cap keeps the highest-ranked findings of the capped class.
+
+Coverage counts every finding the policy removed or regraded, by the rule that did it and with the highest severity it touched, so a quiet review never looks cleaner than it was.
 
 ## Protected Artifacts
 

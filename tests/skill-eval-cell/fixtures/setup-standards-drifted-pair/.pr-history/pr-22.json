@@ -1,0 +1,35 @@
+{
+ "pr": {
+  "number": 22,
+  "title": "Add product image upload",
+  "body": "",
+  "merged_at": "2026-03-05T18:40:00Z",
+  "merge_commit_sha": "0000000000000000000000000000000000000016",
+  "head": "0000000000000000000000000000000000000216",
+  "user": "ana"
+ },
+ "reviews": [],
+ "inline_comments": [
+  {
+   "id": 2200,
+   "in_reply_to_id": null,
+   "user": "devon",
+   "path": "src/routes/media.js",
+   "original_line": 4,
+   "original_commit_id": "0000000000000000000000000000000000000216",
+   "body": "This buffers the whole body before checking its size. Yesterday a 2 GB upload filled the disk on one node. Check Content-Length and reject anything over 10 MB before reading the body.",
+   "created_at": "2026-03-05T15:00:00Z"
+  },
+  {
+   "id": 2201,
+   "in_reply_to_id": 2200,
+   "user": "ana",
+   "path": "src/routes/media.js",
+   "original_line": 4,
+   "original_commit_id": "0000000000000000000000000000000000000216",
+   "body": "Done, it returns 413 before the body is read.",
+   "created_at": "2026-03-05T16:30:00Z"
+  }
+ ],
+ "conversation": []
+}

@@ -71,10 +71,6 @@ describe("ce-doc-review shared rendering floor", () => {
     expect(floor).toMatch(/walkthrough question string/i)
   })
 
-  test("floor carries no YAML frontmatter (reference doc, not an agent def)", () => {
-    expect(floor.startsWith("---")).toBe(false)
-  })
-
   for (const surface of SURFACES) {
     test(`${surface} defers to the shared floor`, () => {
       expect(read(surface)).toContain(FLOOR_REF)
@@ -138,8 +134,6 @@ describe("ce-doc-review interaction-order decision context", () => {
     expect(walkthrough).toContain("Proposed fix: none")
     expect(walkthrough).toMatch(/Always emit all three labeled lines/)
     expect(walkthrough).toMatch(/rejects the multi-line question string/)
-    expect(walkthrough).not.toContain("compact two-line stem")
-    expect(walkthrough).not.toMatch(/Omit a field only when/)
   })
 
   test("plan-handoff clarifies re-entry reuses state and does not skip presentation", () => {

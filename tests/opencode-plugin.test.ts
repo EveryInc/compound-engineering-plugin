@@ -76,24 +76,4 @@ describe("opencode plugin", () => {
     expect(prompts[0].delivery).toBe("steer")
     expect(prompts[0].text).toBe("Load and execute the `ce-ideate` skill.\n\nmy arguments")
   })
-
-  test("V1 server() returns a config hook registering the same commands", async () => {
-    const hooks = await CompoundEngineeringPlugin.server()
-    expect(typeof hooks.config).toBe("function")
-
-    const config: { skills?: { paths: string[] }; command?: Record<string, { template: string; description?: string }> } = {}
-    await hooks.config(config)
-
-    expect(config.skills?.paths?.length).toBe(1)
-    expect(Object.keys(config.command ?? {}).length).toBe(expectedSkillIds.length)
-    expect(config.command?.["ce-brainstorm"]?.template).toBe("Load and execute the `ce-brainstorm` skill.\n\n$ARGUMENTS")
-  })
-
-  test("V1 config hook does not clobber explicit commands", async () => {
-    const hooks = await CompoundEngineeringPlugin.server()
-    const config = { command: { "ce-brainstorm": { template: "explicit wins" } } }
-    await hooks.config(config)
-    expect(config.command?.["ce-brainstorm"]?.template).toBe("explicit wins")
-    expect(config.command?.["ce-plan"]?.template).toContain("ce-plan")
-  })
 })

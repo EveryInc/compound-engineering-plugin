@@ -6,9 +6,8 @@ import { STALE_SKILL_DIRS } from "../src/utils/legacy-cleanup"
 
 // If a previously-retired skill is re-added to the plugin, its entry must be
 // removed from STALE_SKILL_DIRS in the same PR. Leaving the entry in place
-// causes `cleanupStaleSkillDirs()` to fingerprint-match the just-installed
-// skill (the live plugin description becomes the fingerprint) and delete it
-// on every `bun install --to <target>` before the writer re-creates it.
+// causes `cleanupStaleSkillDirs()` to fingerprint-match a current copy of the
+// skill (the live plugin description becomes the fingerprint) and delete it.
 //
 // The sibling registry `EXTRA_LEGACY_ARTIFACTS_BY_PLUGIN["compound-engineering"].skills`
 // is NOT covered by this invariant: it can legitimately contain names of

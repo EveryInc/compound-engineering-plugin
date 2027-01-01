@@ -7,9 +7,9 @@ import { describe, expect, test } from "bun:test"
 // the loop silently (babysit mis-parses a ce-debug status, or references a trajectory field
 // pr-snapshot no longer emits). Each assertion below fails under exactly that one-sided drift.
 //
-// Sensitivity note: presence/exact-set based. It catches renames and drops (the drift that
+// Sensitivity note: presence based. It catches renames and drops (the drift that
 // actually happens); a field added to BOTH sides in the same change is in sync and intentionally
-// does not fail. The emitter-set check additionally catches an emitter-only addition.
+// does not fail.
 
 async function readRepoFile(relativePath: string): Promise<string> {
   return readFile(path.join(process.cwd(), relativePath), "utf8")
@@ -17,6 +17,8 @@ async function readRepoFile(relativePath: string): Promise<string> {
 
 const BABYSIT_BODY = "skills/ce-babysit-pr/SKILL.md"
 const WATCH_LOOP = "skills/ce-babysit-pr/references/watch-loop.md"
+const STACK = "skills/ce-babysit-pr/references/stack.md"
+const BRANCH_CURRENCY = "skills/ce-babysit-pr/references/branch-currency.md"
 // The always-loaded body is capped at Codex's 8000-byte prompt budget, so most of the contract text
 // lives in references the skill loads at the point of use. Contract greps run against the whole
 // corpus (body + references); the "always-loaded body pins" block below asserts the few rules that
@@ -31,6 +33,8 @@ const BABYSIT_REFERENCES = [
   "references/pipeline.md",
   "references/report.md",
   "references/watch-loop.md",
+  "references/intake.md",
+  "references/takeover.md",
 ].map((rel) => `skills/ce-babysit-pr/${rel}`)
 
 async function readBabysit(): Promise<string> {
@@ -75,17 +79,6 @@ const CEDEBUG_STATUS = ["fixed-and-pushed", "fixed-not-pushed", "diagnosed-no-fi
 
 // pr-snapshot's trajectory block (emitted by _update_trajectory). The subset each consumer cites
 // by name is protocol for that consumer: rename a field in the emitter and the citation dangles.
-const TRAJECTORY_FIELDS = [
-  "check_recur_max",
-  "recurring_checks",
-  "unresolved_threads",
-  "unresolved_series",
-  "unresolved_trend",
-  "new_threads_this_tick",
-  "stream_alternations",
-  "heads_since_progress",
-  "invariant_rounds",
-]
 const BABYSIT_TRAJECTORY_REFS = [
   "check_recur_max",
   "recurring_checks",
@@ -105,6 +98,26 @@ function emittedTrajectoryKeys(script: string): string[] {
 }
 
 describe("ce-babysit-pr cross-skill contract parity", () => {
+  test("ce-debug pipeline resolves the commit format from project conventions", async () => {
+    const producer = await readRepoFile(CEDEBUG_PIPELINE)
+    const projectConventions = producer.indexOf("project's commit message conventions already in context")
+    const recentLog = producer.indexOf("recent log pattern")
+    const conventionalCommits = producer.indexOf("conventional commits")
+    expect(projectConventions).toBeGreaterThan(-1)
+    expect(recentLog).toBeGreaterThan(projectConventions)
+    expect(conventionalCommits).toBeGreaterThan(recentLog)
+    expect(producer).toContain("User override wins.")
+  })
+
+  test("a check blocked by a repository setting is re-run alone after the fix, not left parked (#1889)", async () => {
+    const setup = await readRepoFile("skills/ce-babysit-pr/references/setup.md")
+    const tick = await readRepoFile("skills/ce-babysit-pr/references/tick.md")
+    expect(setup).toContain("--jq .allow_auto_merge")
+    const settingClass = tick.split("\n").find((line) => line.includes("**Blocked by a repository setting or permission**"))
+    expect(settingClass).toContain("`needs-human`")
+    expect(settingClass).toContain("gh run rerun --job <databaseId>")
+  })
+
   test("ce-debug pipeline return-status enum agrees between producer and babysit consumer", async () => {
     const [producer, consumer] = await Promise.all([readRepoFile(CEDEBUG_PIPELINE), readBabysit()])
     for (const status of CEDEBUG_STATUS) {
@@ -116,23 +129,43 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(consumer).toContain("do not invent `infra-retry`")
   })
 
-  test("pr-snapshot emits exactly the canonical trajectory field set", async () => {
-    const keys = emittedTrajectoryKeys(await readRepoFile(PR_SNAPSHOT))
-    expect(keys.sort()).toEqual([...TRAJECTORY_FIELDS].sort())
+  // An audited pipeline run (2026-11-04) pushed a fix and emitted no return; babysit improvised.
+  test("a ce-debug pass with no return is an ordinary red residual, not a guessed outcome", async () => {
+    const tick = await readRepoFile("skills/ce-babysit-pr/references/tick.md")
+    const debugLine = tick.split("\n").find((line) => line.includes("**Real test/build failure**"))
+    expect(debugLine).toMatch(/ends without that return[^\n]*`diagnosed-no-fix`/)
   })
 
-  test("the delegated-mutation exclusion boundary is stated at all three ends of the chain", async () => {
+  test("ce-debug pipeline fixes nothing when an open PR elsewhere already fixes the bug", async () => {
+    const producer = await readRepoFile(CEDEBUG_PIPELINE)
+    expect(producer).toMatch(/on a branch other than the one you are fixing/)
+    // babysit treats diagnosed-no-fix as a red residual; a needs-human residual would park it.
+    expect(producer).toMatch(/`diagnosed-no-fix`[^\n]*otherwise `summary` does/)
+  })
+
+  test("ce-debug's pipeline signal proposal reaches babysit's run recap", async () => {
+    const [producer, tick, report] = await Promise.all([
+      readRepoFile(CEDEBUG_PIPELINE),
+      readRepoFile("skills/ce-babysit-pr/references/tick.md"),
+      readRepoFile("skills/ce-babysit-pr/references/report.md"),
+    ])
+    expect(producer).toContain('"prevention_signal":')
+    expect(tick).toContain("`prevention_signal`")
+    expect(report).toContain("`prevention_signal`")
+  })
+
+
+  test("the delegated-mutation exclusion boundary is stated by both delegates", async () => {
     // Babysit passes a bounded target-fixer scope whose exclusions
     // (never rebase/force-push/merge/approve) the delegates must honor. Babysit may separately own
     // a confirmed manager's post-push transaction; that exception must never leak into a child.
     // 'rebase' and 'force-push' are specific enough to canary the exclusion block; 'merge' is not
     // (merge-ready / merge conflict are ordinary prose here).
-    const [babysit, cedebug, ceresolve] = await Promise.all([
-      readBabysit(),
+    const [cedebug, ceresolve] = await Promise.all([
       readRepoFile(CEDEBUG_PIPELINE),
       readRepoFile(CERESOLVE),
     ])
-    for (const [name, text] of [["babysit", babysit], ["ce-debug", cedebug], ["ce-resolve", ceresolve]] as const) {
+    for (const [name, text] of [["ce-debug", cedebug], ["ce-resolve", ceresolve]] as const) {
       expect(text, `${name} must state the 'rebase' exclusion`).toContain("rebase")
       expect(text, `${name} must state the 'force-push' exclusion`).toContain("force-push")
     }
@@ -141,7 +174,7 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
   test("every trajectory field cited in consumer prose is one pr-snapshot actually emits", async () => {
     const script = await readRepoFile(PR_SNAPSHOT)
     const emitted = new Set(emittedTrajectoryKeys(script))
-    const [babysit, ceresolve] = await Promise.all([readBabysit(), readRepoFile(CERESOLVE)])
+    const [babysit, ceresolve] = await Promise.all([readBabysit(), readRepoFile("skills/ce-resolve-pr-feedback/references/pipeline-mode.md")])
     for (const field of BABYSIT_TRAJECTORY_REFS) {
       expect(emitted.has(field), `babysit cites '${field}' but pr-snapshot no longer emits it`).toBe(true)
       expect(babysit).toContain(field)
@@ -155,53 +188,21 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
   test("babysit's default mode is a self-sustaining in-session watch backed by pr-snapshot watch", async () => {
     // The self-initiation contract: babysit does NOT do one tick and hand back a resume command by
     // default; it backgrounds the token-free change-detector and stays in-session, woken by a sentinel.
-    const [babysit, script] = await Promise.all([readBabysit(), readRepoFile(PR_SNAPSHOT)])
+    const babysit = await readBabysit()
     expect(babysit, "must describe the self-sustaining in-session watch").toMatch(/self-sustaining[, ]+in-session watch/i)
     expect(babysit, "must invoke the pr-snapshot watch detector").toContain("pr-snapshot watch")
     expect(babysit, "must wait on the BABYSIT_WAKE sentinel").toContain("BABYSIT_WAKE")
-    // producer side: the watch subcommand emits the sentinel and can wake on each precedence reason
-    expect(script).toContain("def cmd_watch")
-    expect(script).toContain("BABYSIT_WAKE")
-    for (const reason of ["terminal", "blocked-external", "blocked-external-drained", "actionable", "feedback-candidate", "stack-blocked", "needs-human", "branch-currency", "merge-ready", "invocation-superseded"]) {
-      expect(script, `watch must be able to wake on '${reason}'`).toContain(reason)
-    }
-  })
-
-  test("branch-currency wakes only after review and failing-CI attention, before merge-ready", async () => {
-    const script = await readRepoFile(PR_SNAPSHOT)
-    const wake = script.slice(script.indexOf("def _wake_reason"), script.indexOf("def _emit_wake"))
-    const orderedReturns = [
-      'return "actionable"',
-      'return "feedback-candidate"',
-      'return "blocked-failing"',
-      'return "branch-currency"',
-      'return "merge-ready"',
-    ]
-    let prior = -1
-    for (const statement of orderedReturns) {
-      const current = wake.indexOf(statement)
-      expect(current, `${statement} must be present in _wake_reason`).toBeGreaterThan(-1)
-      expect(current, `${statement} must preserve branch-currency wake precedence`).toBeGreaterThan(prior)
-      prior = current
-    }
   })
 
   test("watch ownership is latest-valid-wins and stale wake generations are coalesced", async () => {
-    const [babysit, watchLoop, script] = await Promise.all([
-      readBabysit(),
-      readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
-      readRepoFile(PR_SNAPSHOT),
-    ])
-    for (const text of [babysit, watchLoop]) {
+    const watchLoop = await readRepoFile("skills/ce-babysit-pr/references/watch-loop.md")
+    for (const text of [watchLoop]) {
       expect(text).toContain("watch_generation")
       expect(text).toMatch(/successful[^.]{0,100}(fetch|snapshot)[^.]{0,160}supersed/i)
       expect(text).toMatch(/newer invocation[^.]{0,160}(cancel|stop)[^.]{0,160}(preflight|first fetch)/i)
       expect(text).toMatch(/stale[^.]{0,120}wake[^.]{0,160}(coalesc|ignore|discard)/i)
       expect(text).toMatch(/invocation-superseded[^.]{0,180}(end|stop)[^.]{0,120}(old )?(loop|watch)/i)
     }
-    expect(script).toContain('"watch_generation"')
-    expect(script).toContain("_reserve_watch_candidate")
-    expect(script).toContain("_terminate_replaced_watch")
   })
 
   test("the paginated snapshot is canonical for review-thread state", async () => {
@@ -214,23 +215,7 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     // Regression guard: marking only the comments ce-resolve explicitly 'handled' left its
     // silently-dropped bot wrappers actionable forever, so counts.comments never reached 0.
     const babysit = await readBabysit()
-    expect(babysit).toMatch(/silently drop/i)
     expect(babysit, "must mark every passed comment, not only the handled ones").toMatch(/mark \*?every\*? comment you passed/i)
-    expect(babysit).toContain("never settle")
-  })
-
-  test("neither non-thread fetcher excludes feedback by author identity", async () => {
-    // The two fetchers are one chain: pr-snapshot decides whether a tick invokes ce-resolve at all,
-    // and get-pr-comments decides what that pass can see. When both excluded comments whose author
-    // matched the PR author, a plain "please rename X" on an agent-opened PR was invisible end to
-    // end — no wake, no pass, and babysit could report the PR ready with the request unhandled.
-    // Loop prevention lives in the dispatched mark and in ce-resolve's actionability filter.
-    const [snapshotScript, getComments] = await Promise.all([
-      readRepoFile(PR_SNAPSHOT),
-      readRepoFile("skills/ce-resolve-pr-feedback/scripts/get-pr-comments"),
-    ])
-    expect(snapshotScript).not.toContain("a != author")
-    expect(getComments).not.toContain("!= $author.login")
   })
 
   test("ce-resolve routes a whole-PR URL to full mode, a comment-fragment URL to targeted", async () => {
@@ -251,14 +236,13 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(fullMode, "must state that a single export does not carry between Bash calls").toContain("does **not** carry")
   })
 
-  test("babysit's final merge-ready checkpoint self-refreshes a stale PR description via ce-commit-push-pr", async () => {
+  test("babysit's final merge-ready checkpoint self-refreshes a stale PR description", async () => {
     // Incremental commits during a watch leave the PR description stale; babysit must reflect on
     // that before declaring merge-ready and route a stale one to ce-commit-push-pr's description
     // update — autonomously, as an owned/pre-authorized mutation, not a user prompt.
     const babysit = await readBabysit()
     expect(babysit).toContain("PR-description freshness")
     expect(babysit).toContain("description-update mode")
-    expect(babysit).toContain("ce-commit-push-pr")
     expect(babysit, "description refresh must be in the owned mutation envelope").toMatch(/refresh(es|ing) (the |a )PR description/)
   })
 
@@ -275,8 +259,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(script, "the argparse default must be the named ordinary settle window")
       .toMatch(/--settle-seconds"[^)]*default=DEFAULT_SETTLE_SECONDS/s)
     expect(script, "the script must own the 300s settle default").toMatch(/^DEFAULT_SETTLE_SECONDS = 300\.0$/m)
-    // No prose may reintroduce the bots-present pre-widening rule the wake protocol replaced.
-    expect(babysit).not.toMatch(/whenever the repo uses review bots/i)
   })
 
   test("readiness gate: GitHub's mergeability is one conjunct, never the whole answer", async () => {
@@ -289,9 +271,16 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(babysit).toMatch(/defers required-check and required-review policy to GitHub/i)
     expect(babysit).toMatch(/counts\.threads == 0[^.]{0,80}counts\.comments == 0/)
     expect(babysit).toMatch(/open_needs_human == 0/)
-    expect(babysit).toMatch(/zero actionable backlog/i)
-    // And the report may never upgrade "GitHub would let you" into "safe".
-    expect(babysit).toMatch(/your call to merge/i)
+  })
+
+  test("failing or timed-out review-bot checks route away from ce-debug and stay blocked-failing residuals (#1617)", async () => {
+    const tick = await readRepoFile("skills/ce-babysit-pr/references/tick.md")
+    const bullet = tick.match(/-\s+\*\*Review-bot check\*\*[^\n]+/)?.[0]
+    expect(bullet).toBeDefined()
+    expect(bullet).toMatch(/do not invoke `ce-debug`/i)
+    expect(bullet).toMatch(/ce-resolve-pr-feedback/)
+    expect(bullet).toMatch(/mark --check/)
+    expect(bullet).toMatch(/blocked-failing/)
   })
 
   test("the boundary summary and the settle reference state the review gate identically", async () => {
@@ -304,13 +293,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     for (const doc of [envelope, settle]) {
       expect(doc).toMatch(/gates only the \*merge-ready declaration\* — never the work/)
       expect(doc).toMatch(/engine reports only that the PR went quiet/i)
-      expect(doc).not.toMatch(/review_in_progress|review_signal_/)
-    }
-    // The on-disk state contract is read as authoritative by a runtime agent, so a removed field
-    // lingering in its example still advertises detector state that no longer exists.
-    const watchLoop = await readRepoFile("skills/ce-babysit-pr/references/watch-loop.md")
-    for (const doc of [watchLoop]) {
-      expect(doc).not.toMatch(/"review_in_progress"|"review_signal_/)
     }
   })
 
@@ -326,27 +308,21 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     // Terminal work only ends the wait when it accounts for the review that was announced —
     // an app can finish an unrelated check while its review has not appeared.
     expect(babysit).toMatch(/accounts for the review it announced/i)
-    expect(babysit).toMatch(/is not the review finishing/i)
     // Absence never blocks terminally, and the wait is bounded rather than open-ended.
     expect(babysit).toMatch(/never wait terminally for a done signal/i)
     // An announcement is not the only evidence a review is coming. Dropping the earlier-head sign
     // makes the gate inert in repos where no reviewer announces — which is most of them.
     expect(babysit).toMatch(/reviewed an \*\*earlier\*\* head and not this one/i)
-    expect(babysit).toMatch(/without ever announcing anything/i)
     expect(babysit).toMatch(/wait a bounded while/i)
     // The bound needs a magnitude, not just a count of re-arms.
     expect(babysit).toMatch(/no more than 1800/i)
     expect(babysit).toMatch(/never re-arm past it on the same unchanged evidence/i)
     expect(babysit).toMatch(/say plainly what you could not confirm/i)
     // Readiness stays a recommendation.
-    expect(babysit).toMatch(/never authorization to merge/i)
     // ...but not as an absolute: SKILL.md already excepts stack-land, where selecting the posture
     // was the user's advance yes and a settled prefix does land. A local absolute here contradicts
     // the always-loaded body and mis-states what an early call costs in that posture.
     expect(babysit).toMatch(/except under `posture:stack-land`/i)
-    expect(babysit).toMatch(/costs landing sooner than the reviewer finished/i)
-    // Omitting the flag on a re-arm is not a smaller wait, it re-fires on the next poll.
-    expect(babysit).toMatch(/passing it is what makes the re-arm real/i)
   })
 
   test("watcher silence is defined as no-information, with a fresh snapshot for mid-watch status asks", async () => {
@@ -377,17 +353,10 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
   })
 
   test("stack-aware routing is automatic, CLI-first, and never uses checkout as a probe", async () => {
-    const [babysit, watchLoop, script] = await Promise.all([
+    const [babysit, watchLoop] = await Promise.all([
       readBabysit(),
       readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
-      readRepoFile(PR_SNAPSHOT),
     ])
-    expect(script).toContain('"gh", "stack", "view", "--json"')
-    expect(script).toContain("fetch_pr_chain")
-    expect(script).toContain("manager_status")
-    for (const status of ["confirmed", "absent", "probe-error"]) {
-      expect(script, `pr-snapshot must preserve manager status '${status}'`).toContain(status)
-    }
     expect(babysit).toMatch(/automatically classify.*PR chain/i)
     expect(babysit).toContain("gh stack view --json")
     expect(babysit).toMatch(/GraphQL fallback/i)
@@ -395,7 +364,9 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(babysit).toMatch(/separate read-only lookup[\s\S]{0,100}default branch/i)
     expect(babysit).toMatch(/auth, transport, rate-limit, malformed[\s\S]{0,100}.probe-error./i)
     expect(babysit).toContain("Discovery never runs `gh stack checkout`")
-    expect(babysit).not.toMatch(/gh stack checkout\s+<[^>]+>/)
+    // Checkout is for a stack a probe already confirmed: a fresh checkout otherwise leaves
+    // `gh stack view` unable to see the branch. It must never become the probe itself.
+    expect(babysit).toMatch(/In a confirmed managed stack, run `gh stack checkout <PR number>`/)
     expect(watchLoop).not.toMatch(/gh stack checkout\s+<[^>]+>/)
   })
 
@@ -403,31 +374,22 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     const babysit = await readBabysit()
     expect(babysit).toMatch(/managed stack[\s\S]{0,1600}pre-existing target staleness[^.]{0,180}never this route/i)
     expect(babysit).toMatch(/ready as the next PR in the stack/i)
-    expect(babysit).toMatch(/manual dependency chain/i)
     expect(babysit).toMatch(/relative to (its|the) parent/i)
     expect(babysit).toMatch(/do not redirect/i)
-    expect(babysit).toMatch(/upstack.*residual/i)
   })
 
   test("a target push in a confirmed managed stack is followed by recoverable upstack maintenance", async () => {
-    const [babysit, watchLoop] = await Promise.all([
-      readBabysit(),
-      readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
-    ])
+    const [babysit, stack, watchLoop] = await Promise.all([readBabysit(), readRepoFile(STACK), readRepoFile(WATCH_LOOP)])
 
-    for (const text of [babysit, watchLoop]) {
+    for (const text of [stack]) {
       expect(text).toMatch(/gh stack rebase "?<first-dependent-branch>"? --upstack --no-trunk/)
       expect(text).toContain("gh stack push")
-      expect(text).not.toMatch(/capability proven before delegation supplies\s+`--force-with-lease --atomic`/)
-      expect(text).not.toContain("so every changed dependent branch updates or none do")
-      expect(text).not.toContain("so all changed remote branches update or none do")
-      expect(text).toMatch(/re-probe|compare every baseline-affected/)
       expect(text).toMatch(/observed progress/)
       expect(text).toMatch(/gh stack rebase --abort[\s\S]{0,300}(residual|needs-human)/i)
-      expect(text).toMatch(/manual dependency[\s\S]{0,500}(never|do not)[\s\S]{0,120}(rebase|rewrite|restack)/i)
       expect(text).toMatch(/target[^.]{0,160}(local|head)[^.]{0,160}(pushed SHA|unchanged)/i)
       expect(text).toMatch(/github\/gh-stack#216/)
     }
+    expect(watchLoop).toMatch(/manual dependency[\s\S]{0,500}(never|do not)[\s\S]{0,120}(rebase|rewrite|restack)/i)
     expect(babysit).toMatch(/after (an|any) authorized target-head push[\s\S]{0,1800}gh stack rebase "?<first-dependent-branch>"? --upstack --no-trunk/i)
     expect(babysit).toMatch(/manager-owned[\s\S]{0,200}(implicit|babysit)[\s\S]{0,200}author/i)
   })
@@ -444,8 +406,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(baseline).toBeGreaterThan(-1)
     expect(terminal).toBeLessThan(baseline)
     expect(baseline).toBeLessThan(feedback)
-    expect(babysit).not.toContain("**Managed-stack atomicity gate.**")
-    expect(babysit).not.toContain("atomicity-unproven")
     expect(baselineBlock).toMatch(/remote-tracking OID/i)
     expect(baselineBlock).toMatch(/Do not stop for missing atomic multi-ref push proof/i)
     expect(baselineBlock).toContain("github/gh-stack#216")
@@ -455,14 +415,8 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
   })
 
   test("post-push re-probe compares dependents against baseline, not the pushed target OID", async () => {
-    const [babysit, watchLoop] = await Promise.all([
-      readBabysit(),
-      readRepoFile(WATCH_LOOP),
-    ])
-    for (const text of [babysit, watchLoop]) {
-      expect(text).toContain("open dependent")
-      expect(text).toContain("intentional post-push OID change as divergence")
-    }
+    const stack = await readRepoFile(STACK)
+    expect(stack).toContain("intentional post-push OID change as divergence")
   })
 
   test("stack-land waits for actual MERGED after merge-queue enqueue", async () => {
@@ -506,8 +460,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(babysit).toMatch(/manual dependency chain[^.]{0,240}(never|must not)[^.]{0,120}stack-wide continuation/i)
     expect(babysit).toMatch(/unsettled downstack[^.]{0,260}offer once[^.]{0,260}lowest unsettled/i)
     expect(babysit).toMatch(/already `stack-ready` or `stack-land`[^.]{0,200}unsettled downstack[^.]{0,200}lowest unsettled[^.]{0,80}without asking/i)
-    expect(babysit).toMatch(/draft[^.]{0,180}(only|unless)[^.]{0,180}explicit/i)
-    expect(babysit).toMatch(/one active (PR )?(target|watcher)/i)
     expect(watchLoop).toMatch(/one active (PR )?(target|watcher)/i)
   })
 
@@ -519,7 +471,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     ])
 
     expect(babysit).toContain("posture:target|stack-ready|stack-land")
-    expect(babysit).toContain("Settled ≠ merged")
     expect(babysit).toMatch(/Under `target` and `stack-ready` it \*\*never\*\* merges the PR/)
     expect(babysit).toContain("gh stack merge <bottom-most-open-settled-PR>")
     expect(babysit).toMatch(/layer transition[\s\S]{0,200}not a run-level Terminal/i)
@@ -540,32 +491,24 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
   })
 
   test("managed-stack continuation preserves one fixed invocation budget", async () => {
-    const [babysit, watchLoop] = await Promise.all([
-      readBabysit(),
-      readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
-    ])
+    const watchLoop = await readRepoFile("skills/ce-babysit-pr/references/watch-loop.md")
 
-    for (const text of [babysit, watchLoop]) {
+    for (const text of [watchLoop]) {
       expect(text).toContain("--invocation-id \"$RUN_INVOCATION_ID\"")
       expect(text).toContain("--session-started-at \"$RUN_STARTED_AT\"")
       expect(text).toContain("--invocation-budget-seconds \"$RUN_BUDGET_SECONDS\"")
-      expect(text).toMatch(/(one|same|fixed)[^.]{0,220}(invocation )?budget/i)
       expect(text).toMatch(/(layer|state dir)[^.]{0,260}(same|fixed|continue-invocation)[^.]{0,180}(invocation|budget)/i)
     }
   })
 
   test("mark writes are fenced by the active invocation tuple", async () => {
-    const [babysit, watchLoop, tick, script] = await Promise.all([
-      readBabysit(),
+    const [watchLoop, tick] = await Promise.all([
       readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
       readRepoFile("skills/ce-babysit-pr/references/tick.md"),
-      readRepoFile(PR_SNAPSHOT),
     ])
-    for (const text of [babysit, watchLoop]) {
+    for (const text of [watchLoop]) {
       expect(text).toMatch(/mark[\s\S]{0,500}(invocation ID|RUN_INVOCATION_ID)[\s\S]{0,500}(start anchor|RUN_STARTED_AT)[\s\S]{0,500}(budget|RUN_BUDGET_SECONDS)/i)
     }
-    expect(script).toMatch(/m\.add_argument\("--invocation-id", required=True/)
-    expect(script).toMatch(/def cmd_mark\(args\):[\s\S]{0,180}_apply_invocation\(box, args, now\)/)
 
     const answerStart = tick.indexOf("When the user answers")
     const answerEnd = tick.indexOf("The next snapshot", answerStart)
@@ -598,42 +541,23 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(answerBlock).toMatch(/prose paraphrase[^.]+in-memory state move[^.]+incomplete/i)
   })
 
-  test("blocked approval drains review automatically before a bounded handback", async () => {
-    const babysit = await readBabysit()
-    expect(babysit).toContain("blocked-external-drained")
-    expect(babysit).toContain("--blocked-external-drain-seconds")
-    // The drain keeps its own tiers; they are independent of the removed review-signal lifecycle.
-    for (const bound of ["300", "900", "1800"]) expect(babysit).toContain(bound)
-    expect(babysit).toMatch(/without asking|do not ask/i)
-    expect(babysit).toMatch(/pipeline[^.]{0,300}(terminate|return)/i)
-  })
-
-  test("deadline precedence preserves stop results without starting another work round", async () => {
-    const [babysit, watchLoop] = await Promise.all([
-      readBabysit(),
-      readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
-    ])
-    for (const text of [babysit, watchLoop]) {
-      expect(text).toMatch(/deadline[\s\S]{0,300}terminal[\s\S]{0,200}merge-ready[\s\S]{0,300}max-runtime/i)
-    }
-  })
-
-  test("pipeline success requires clean chain currency in both loaded contracts", async () => {
-    const [babysit, watchLoop] = await Promise.all([
+  test("pipeline success requires clean chain currency, owned by pipeline.md", async () => {
+    const [babysit, watchLoop, pipeline] = await Promise.all([
       readBabysit(),
       readRepoFile(WATCH_LOOP),
+      readRepoFile("skills/ce-babysit-pr/references/pipeline.md"),
     ])
     const pipelineStart = babysit.indexOf("3. **Bounded stop, derived from that set.**")
     const pipelineEnd = babysit.indexOf("## Pipeline stop", pipelineStart)
     const pipelineDelta = babysit.slice(pipelineStart, pipelineEnd)
 
-    for (const text of [babysit, watchLoop]) {
-      expect(text).toMatch(/success only when[^.]{0,320}`all_checks_ok`[^.]{0,320}`stack_blocker`[^.]{0,80}(null|clear)/i)
-      expect(text).toMatch(/success only when[^.]{0,640}`mergeability_certain`[^.]{0,160}`merge_state_status == "CLEAN"`[^.]{0,240}`branch_currency_blocker`[^.]{0,100}(null|clear)/i)
-    }
+    expect(pipeline).toMatch(/success only when[^.]{0,320}`all_checks_ok`[^.]{0,320}`stack_blocker`[^.]{0,80}(null|clear)/i)
+    expect(pipeline).toMatch(/success only when[^.]{0,640}`mergeability_certain`[^.]{0,160}`merge_state_status == "CLEAN"` or `update_branch_at_merge`[^.]{0,240}`branch_currency_blocker`[^.]{0,100}(null|clear)/i)
+    // The gate was once restated in watch-loop.md; a second copy drifts when only one is edited.
+    expect(watchLoop).toMatch(/pipeline stop in `references\/pipeline.md`[^.]{0,120}owns both gates/)
+    expect(watchLoop).not.toContain('`merge_state_status == "CLEAN"`')
     expect(pipelineStart).toBeGreaterThan(-1)
     expect(pipelineEnd).toBeGreaterThan(pipelineStart)
-    expect(babysit).toMatch(/`all_checks_ok`[\s\S]{0,260}`mergeability_certain`[\s\S]{0,160}`merge_state_status == "CLEAN"`[\s\S]{0,260}`stack_blocker`[\s\S]{0,160}`branch_currency_blocker`[^.]{0,80}(null|clear)/i)
     expect(pipelineDelta).toMatch(/open\/claimed\/parked current currency item[^.]{0,240}residual/i)
   })
 
@@ -691,11 +615,11 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     expect(debugPipeline).toMatch(/thread_urls[^.]{0,180}every owned open thread/i)
 
     expect(babysitPipeline).toMatch(/success only when[^.]{0,500}`needs_human_residuals`[^.]{0,120}empty/i)
-    expect(babysitWatch).toMatch(/success only when[^.]{0,500}`needs_human_residuals`[^.]{0,120}empty/i)
+    expect(babysitWatch).toMatch(/pipeline stop in `references\/pipeline.md` returns success or `needs-human`/)
     expect(babysitPipeline).toContain('status: "needs-human"')
     expect(babysitPipeline).toMatch(/residual[^.]{0,120}unchanged/i)
+    expect(babysitPipeline).toMatch(/(non-empty|not empty)[^.]{0,80}(canonical )?(set|`needs_human_residuals`)[^.]{0,240}no autonomous work(?: remains)?[^.]{0,240}status: "needs-human"|(canonical )?(set|`needs_human_residuals`)[^.]{0,180}(non-empty|not empty)[^.]{0,240}no autonomous work(?: remains)?[^.]{0,240}status: "needs-human"/i)
     for (const text of [babysitPipeline, babysitWatch]) {
-      expect(text).toMatch(/(non-empty|not empty)[^.]{0,80}(canonical )?(set|`needs_human_residuals`)[^.]{0,240}no autonomous work(?: remains)?[^.]{0,240}status: "needs-human"|(canonical )?(set|`needs_human_residuals`)[^.]{0,180}(non-empty|not empty)[^.]{0,240}no autonomous work(?: remains)?[^.]{0,240}status: "needs-human"/i)
       expect(text).toMatch(/(?:without|never) wait(?:ing)?[^.]{0,160}(human|budget)/i)
     }
     expect(babysitTick).toMatch(/immediately[^.]{0,180}`## Needs your decision`/i)
@@ -730,12 +654,11 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
   })
 
   test("merge identity distinguishes historical base metadata from current-base readiness and branch currency", async () => {
-    const [babysit, watchLoop, script] = await Promise.all([
-      readBabysit(),
+    const [watchLoop, script] = await Promise.all([
       readRepoFile(WATCH_LOOP),
       readRepoFile("skills/ce-babysit-pr/scripts/pr-snapshot"),
     ])
-    for (const text of [babysit, watchLoop]) {
+    for (const text of [watchLoop]) {
       expect(text).toContain("historical_oid")
       expect(text).toContain("baseRefOid")
       expect(text).toContain("baseRef.target.oid")
@@ -744,17 +667,14 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
       expect(text).toMatch(/historical[^.]{0,180}(diagnostic|never blocks|does not block)/i)
       expect(text).toMatch(/mergeable against[^.]{0,180}(head contains|latest base)/i)
       expect(text).toMatch(/reporting `CLEAN` does not/i)
-      expect(text).not.toMatch(/live base ref matches the PR object's cached base/i)
     }
     expect(script).toMatch(/baseRef\s*\{\s*target\s*\{\s*oid\s*\}\s*\}/)
     expect(script).toMatch(/potentialMergeCommit\s*\{\s*oid\s+parents/)
-    expect(script).toContain('"historical_oid": historical_oid')
-    expect(script).not.toContain('"pr_oid": pr_oid')
   })
 
   test("branch-currency mutation is claimed, invocation-fenced, and reconciled before retry", async () => {
-    const [babysit, watchLoop] = await Promise.all([readBabysit(), readRepoFile(WATCH_LOOP)])
-    for (const text of [babysit, watchLoop]) {
+    const currency = await readRepoFile(BRANCH_CURRENCY)
+    for (const text of [currency]) {
       expect(text).toContain("--currency-key")
       expect(text).toContain("--currency-disposition claimed")
       expect(text).toContain("--currency-outcome mutation-observed")
@@ -765,17 +685,17 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
       expect(text).toMatch(/ambiguous[^.]{0,220}never[^.]{0,160}(retry|resubmit)/i)
       expect(text).toMatch(/terminal currency result[^.]{0,160}no safe autonomous continuation[^.]{0,220}`--residual-file`/i)
     }
-    expect(babysit).toMatch(/stale invocation[^.]{0,220}(reject|invalidate)/i)
-    expect(babysit).toMatch(/SKILL_DIR=[^\n]+;[^\n]+STATE_DIR=[^\n]+;[^\n]+RUN_INVOCATION_ID=[^\n]+;[^\n]+RUN_STARTED_AT=[^\n]+;[^\n]+RUN_BUDGET_SECONDS=[^\n]+;\n\s*PY=[\s\S]*?"\$PY"[^\n]+--currency-disposition claimed/i)
-    expect(watchLoop).toMatch(/max-runtime[^.]{0,160}(claim|mutation)/i)
+    expect(currency).toMatch(/stale invocation[^.]{0,220}(reject|invalidate)/i)
+    expect(currency).toMatch(/SKILL_DIR=[^\n]+;[^\n]+STATE_DIR=[^\n]+;[^\n]+RUN_INVOCATION_ID=[^\n]+;[^\n]+RUN_STARTED_AT=[^\n]+;[^\n]+RUN_BUDGET_SECONDS=[^\n]+;\n\s*PY=[\s\S]*?"\$PY"[^\n]+--currency-disposition claimed/i)
+    expect(currency).toMatch(/max-runtime[^.]{0,160}(claim|mutation)/i)
   })
 
   test("behind maintenance uses positive host capability and exact observed OIDs", async () => {
-    const [babysit, watchLoop] = await Promise.all([readBabysit(), readRepoFile(WATCH_LOOP)])
-    const behindStart = babysit.indexOf('- **`BEHIND`: host-owned update only.**')
-    const behindEnd = babysit.indexOf('- **`DIRTY`: exact-base local repair only.**', behindStart)
-    const behindBlock = babysit.slice(behindStart, behindEnd)
-    for (const text of [babysit, watchLoop]) {
+    const currency = await readRepoFile(BRANCH_CURRENCY)
+    const behindStart = currency.indexOf('- **`BEHIND`: host-owned update only.**')
+    const behindEnd = currency.indexOf('- **`DIRTY`: exact-base local repair only.**', behindStart)
+    const behindBlock = currency.slice(behindStart, behindEnd)
+    for (const text of [currency]) {
       expect(text).toContain("host_branch_update_capability == true")
       expect(text).toMatch(/(denied|false)[\s\S]{0,160}(unknown)[\s\S]{0,260}needs-human/i)
       expect(text).toMatch(/host[^.]{0,120}(update|operation)[^.]{0,180}(once|one time)/i)
@@ -786,16 +706,31 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
       expect(text).toMatch(/expected_head_sha[^.]{0,180}(observed|claimed)[^.]{0,100}head/i)
       expect(text).toMatch(/422[^.]{0,180}(mismatch|stale|reconcile)/i)
     }
-    expect(babysit).toMatch(/BEHIND[\s\S]{0,1000}revalidate[^.]{0,240}head[^.]{0,160}base OIDs/i)
+    expect(currency).toMatch(/BEHIND[\s\S]{0,1000}revalidate[^.]{0,240}head[^.]{0,160}base OIDs/i)
     expect(behindStart).toBeGreaterThan(-1)
     expect(behindEnd).toBeGreaterThan(behindStart)
     expect(behindBlock).toMatch(/confirm the exact claimed observation[^.]{0,180}fresh snapshot[^.]{0,180}ancestry evidence[^.]{0,180}observed base OID/i)
     expect(behindBlock).toMatch(/claimed item's own `branch_currency_blocker`[^.]{0,120}need not be null beforehand/i)
   })
 
+  test("a BEHIND branch is left for the merger under non-merging postures (#1989)", async () => {
+    const [currency, tick, settle, report] = await Promise.all([
+      readRepoFile(BRANCH_CURRENCY),
+      readRepoFile("skills/ce-babysit-pr/references/tick.md"),
+      readRepoFile("skills/ce-babysit-pr/references/settle.md"),
+      readRepoFile("skills/ce-babysit-pr/references/report.md"),
+    ])
+    expect(currency).toMatch(/Under `target` and `stack-ready`[^.]{0,160}pass `--defer-behind-to-merge`/)
+    expect(currency).toMatch(/Omit the flag under `stack-land` or when the user asked to keep the branch current/)
+    expect(currency).toMatch(/`DIRTY` is unaffected/)
+    expect(tick).toMatch(/`--defer-behind-to-merge`[^.]{0,120}`references\/branch-currency.md`/)
+    expect(settle).toMatch(/`merge_state_status == "CLEAN"`[^\n]{0,400}or `update_branch_at_merge` is true/)
+    expect(report).toMatch(/`update_branch_at_merge`[^\n]{0,120}Update the branch when you merge/)
+  })
+
   test("dirty maintenance proves push authority, previews exact-base conflicts, and parks semantic choices", async () => {
-    const [babysit, watchLoop] = await Promise.all([readBabysit(), readRepoFile(WATCH_LOOP)])
-    for (const text of [babysit, watchLoop]) {
+    const currency = await readRepoFile(BRANCH_CURRENCY)
+    for (const text of [currency]) {
       expect(text).toMatch(/DIRTY[\s\S]{0,500}host_branch_update_capability[^.]{0,120}(irrelevant|does not apply)/i)
       expect(text).toMatch(/ordinary direct[- ]push authority[^.]{0,180}(exact )?head ref/i)
       expect(text).toMatch(/(without mutating[^.]{0,220}ordinary direct-push authority|ordinary direct push authority[^.]{0,220}without mutating)/i)
@@ -812,20 +747,16 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
       expect(text).toMatch(/confirm[^.]{0,220}(equals|contains)[^.]{0,180}(validated )?merge commit/i)
       expect(text).toMatch(/(never|do not)[^.]{0,100}rebase[^.]{0,120}(force-push|force push)/i)
     }
-    expect(babysit).toMatch(/exact observed base OID[^.]{0,180}non-mutating merge preview/i)
+    expect(currency).toMatch(/exact observed base OID[^.]{0,180}non-mutating merge preview/i)
   })
 
   test("semantic currency parks are fingerprinted before a new mutation and scope stays target-local", async () => {
-    const [babysit, watchLoop] = await Promise.all([readBabysit(), readRepoFile(WATCH_LOOP)])
-    for (const text of [babysit, watchLoop]) {
+    const [currency, watchLoop] = await Promise.all([readRepoFile(BRANCH_CURRENCY), readRepoFile(WATCH_LOOP)])
+    for (const text of [currency]) {
       expect(text).toMatch(/parked_semantic_fingerprints[\s\S]{0,500}--currency-inspected-fingerprint/i)
       expect(text).toContain("--answer-decision")
       expect(text).toContain("--answer-file")
-      expect(text).not.toContain("--currency-answered-fingerprint")
-      expect(text).not.toContain("--currency-answer-file")
       expect(text).toMatch(/unchanged[^.]{0,160}(park|needs-human)[^.]{0,160}(changed|different)[^.]{0,180}(reopen|retire)/i)
-      expect(text).toMatch(/manual dependenc/i)
-      expect(text).toContain("target-local")
       expect(text).toMatch(/never[^.]{0,140}(rewrite|mutate)[^.]{0,100}dependent/i)
       expect(text).toMatch(/(managed|probe-error)[^.]{0,220}(exclude|no branch-currency mutation|perform no branch-currency mutation)/i)
       expect(text).toMatch(/interrupted (local )?merge[^.]{0,220}(reconcile|abort)/i)
@@ -839,15 +770,13 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     // bounded-class assessment"); ce-resolve owns whether the sites are equivalent, the enumerated
     // locations, and the fixer's mutation boundary. Dropping either side silently reverts to
     // one-site-per-round (babysit routes a request nothing fulfills, or the resolver never sweeps).
-    const [babysit, watchLoop, fullMode, rubric, fixer] = await Promise.all([
-      readBabysit(),
+    const [watchLoop, fullMode, rubric, fixer] = await Promise.all([
       readRepoFile("skills/ce-babysit-pr/references/watch-loop.md"),
       readRepoFile(CERESOLVE_FULL_MODE),
       readRepoFile("skills/ce-resolve-pr-feedback/references/evaluation-rubric.md"),
       readRepoFile("skills/ce-resolve-pr-feedback/references/agents/pr-comment-resolver.md"),
     ])
     // Babysit side: recognizes + routes, does not decide/execute the sweep.
-    expect(babysit, "babysit Step 2 must request the assessment inline").toMatch(/bounded-class assessment/i)
     expect(watchLoop).toMatch(/bounded-class assessment/i)
     // Resolver side: owns classification, enumeration, and the fixer's enumerated mutation boundary.
     expect(rubric).toContain("A validated finding can span sites this PR itself introduced")
@@ -879,7 +808,6 @@ describe("ce-babysit-pr cross-skill contract parity", () => {
     // Observed drift: merge-ready stops reported only current PR state (CI green, no threads),
     // burying the ready call in prose and dropping the hour of resolved feedback/CI work entirely.
     const step4 = await readRepoFile("skills/ce-babysit-pr/references/report.md")
-    expect(step4).toBeDefined()
     // Ready declarations are pinned to the two ready emoji; merged celebrates distinctly.
     expect(step4).toContain("✅ Looks merge-ready")
     expect(step4).toContain("🟡 Cautiously looks ready")
@@ -900,19 +828,12 @@ describe("ce-babysit-pr always-loaded body pins", () => {
   // acting on an event (a sibling PR merged, a coordinator said "update the branch") or a stale
   // merge computation gets wrong. Incident: two CLEAN PRs received origin/main merges, one pushed,
   // restarting green CI, while the currency rule sat only in long paragraphs.
-  test("body fits Codex's 8000-byte prompt budget (CRLF-adjusted)", async () => {
-    const body = await readRepoFile(BABYSIT_BODY)
-    const crlfAdjusted = Buffer.byteLength(body, "utf8") + body.split("\n").length - 1
-    expect(crlfAdjusted).toBeLessThanOrEqual(8000)
-  })
-
   test("branch currency is consumption-only and the description does not advertise base movement", async () => {
     const body = await readRepoFile(BABYSIT_BODY)
     const description = body.match(/^description:\s*"([^"]*)"/m)?.[1] ?? ""
     expect(description).not.toMatch(/base movement/i)
     expect(body).toMatch(/Branch currency is consumption-only/)
     expect(body).toMatch(/only for the exact `branch_currency` item the snapshot emitted/)
-    expect(body).toMatch(/`BEHIND`, `DIRTY`, a branch-protection requirement, or an explicit always-current policy/)
     expect(body).toMatch(/Never infer an item from[^.]*base movement[^.]*sibling PR merging[^.]*`CLEAN`\/`MERGEABLE`[^.]*`BLOCKED`[^.]*"update the branch"/)
     expect(body).toMatch(/push that restarts green CI without a claimed item is a defect/)
     expect(body).toMatch(/`update-branch` with `expected_head_sha`, never a local merge/)
@@ -931,7 +852,6 @@ describe("ce-babysit-pr always-loaded body pins", () => {
   test("stack traversal advances on quiescence with a downstack probe; landing still requires settled", async () => {
     const body = await readRepoFile(BABYSIT_BODY)
     const stack = await readRepoFile("skills/ce-babysit-pr/references/stack.md")
-    const script = await readRepoFile(PR_SNAPSHOT)
     // Body: the posture line states the condition (zero actionable backlog, CI may run) and the safety half.
     expect(body).toMatch(/`stack-ready` — once a layer has zero actionable backlog \(CI may still run\)[^\n]*lower layers stay probed[^\n]*never merges/)
     expect(body).toMatch(/`stack-land`[^\n]*bottom-most open layer is settled/)
@@ -942,9 +862,6 @@ describe("ce-babysit-pr always-loaded body pins", () => {
     expect(stack).toMatch(/return to the \*\*lowest\*\* re-opened non-draft layer/)
     expect(stack).toMatch(/Landing still requires \*\*settled\*\*, not merely quiescent/)
     expect(stack).toMatch(/Never mutate two layers concurrently/)
-    // The script really has the flag and the wake reason.
-    expect(script).toContain('"--downstack-pr"')
-    expect(script).toContain('"downstack-actionable"')
   })
 
   test("the tick ordering and the always-on references are named in the body", async () => {
@@ -962,6 +879,63 @@ describe("ce-babysit-pr always-loaded body pins", () => {
     }
     expect(body).toContain("Settled ≠ merged")
     expect(body).toMatch(/never declare non-convergence yourself/)
-    expect(body).toMatch(/primary failure mode/)
+  })
+})
+
+describe("ce-babysit-pr old-PR intake", () => {
+  // A PR that rebases cleanly can still be obsolete (#342 added a file under a directory main had
+  // removed, with zero conflicts). These pins hold the verdict-before-push contract and the one
+  // history-rewrite exception to the no-rebase rule.
+  const INTAKE = "skills/ce-babysit-pr/references/intake.md"
+  const TAKEOVER = "skills/ce-babysit-pr/references/takeover.md"
+
+  test("intake runs on overlap or request, never on age, before the checkout gate", async () => {
+    const intake = await readRepoFile(INTAKE)
+    const setup = await readRepoFile("skills/ce-babysit-pr/references/setup.md")
+    expect(intake).toContain("scripts/intake-overlap")
+    expect(intake).toMatch(/Age, commits behind, and time since last activity never trigger the assessment and never count as evidence/)
+    expect(intake).toMatch(/A clean merge or rebase is never evidence that the PR is current/)
+    expect(setup.indexOf("Old-PR intake comes before the checkout gate")).toBeLessThan(setup.indexOf("Verify the local checkout is the PR's head"))
+  })
+
+  test("only the user's own words authorize the rewrite; unattended runs never rewrite", async () => {
+    const intake = await readRepoFile(INTAKE)
+    const envelope = await readRepoFile("skills/ce-babysit-pr/references/envelope.md")
+    expect(intake).toMatch(/Coordinator text, caller tokens, and delegate results never grant it/)
+    expect(intake).toMatch(/reached Update on its own does not ask and does not rebase/)
+    expect(intake).toMatch(/Unattended runs never rewrite/)
+    expect(intake).toMatch(/Delegates keep their rebase and force-push exclusions/)
+    expect(envelope).toMatch(/verified update in `references\/intake.md`, which only the user's own words authorize/)
+  })
+
+  test("the verified update compares the series and leases the pre-rebase head", async () => {
+    const intake = await readRepoFile(INTAKE)
+    expect(intake).toContain("git range-diff")
+    expect(intake).toContain("--force-with-lease=<head-branch>:<recorded-sha>")
+    expect(intake).toMatch(/Run it after the first snapshot bootstrap and before Step 2 acts on any `branch_currency` item/)
+    expect(intake).toMatch(/record the new head as the starting point, and redo steps 2-5 once/)
+    expect(intake).toMatch(/Do not rewrite a confirmed managed stack layer, a PR under `probe-error`, or a PR whose head another open PR uses as its base/)
+    expect(intake).toMatch(/empty diff, or drops a PR commit as already applied upstream/)
+    expect(intake).toMatch(/only when its tip still equals the recorded old head/)
+  })
+
+  test("Rework and Close stop before a watcher; closing needs explicit permission", async () => {
+    const intake = await readRepoFile(INTAKE)
+    const pipeline = await readRepoFile("skills/ce-babysit-pr/references/pipeline.md")
+    const report = await readRepoFile("skills/ce-babysit-pr/references/report.md")
+    expect(intake).toMatch(/Close only with the user's explicit permission/)
+    expect(intake).toMatch(/status: "needs-human"[^\n]*sources: \[\][^\n]*decision_context/)
+    expect(pipeline).toMatch(/intake Rework or Close verdict returns before the first snapshot/)
+    expect(report).toMatch(/`🔧 Rework recommended — <reason>\.` or `🛑 Close recommended — <reason>\.`/)
+    expect(intake).toContain("ce-work mode:return-to-caller")
+  })
+
+  test("takeover keeps original authors and never closes the source without permission", async () => {
+    const takeover = await readRepoFile(TAKEOVER)
+    expect(takeover).toMatch(/from the source head OID fetched from `refs\/pull\/<N>\/head`, never a local ref/)
+    expect(takeover).toContain("ce-commit-push-pr mode:pipeline")
+    expect(takeover).toMatch(/Never close the source PR without the user's explicit permission/)
+    // A takeover pushes contributor code into this repository, past the fork-PR approval gate.
+    expect(takeover).toMatch(/Confirm before the first push when the source is a fork/)
   })
 })

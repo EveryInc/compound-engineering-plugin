@@ -33,6 +33,8 @@ Pure-stdlib (no PyYAML or other third-party deps). Runs in <50ms typical.
 Designed to produce concrete, actionable error messages so the calling
 agent can fix and retry without ambiguity.
 """
+from __future__ import annotations
+
 import os
 import re
 import sys
@@ -51,7 +53,7 @@ def main(argv: list[str]) -> int:
     if not os.path.isfile(doc_path):
         usage_fail(f"file not found: {doc_path}")
 
-    with open(doc_path) as f:
+    with open(doc_path, encoding="utf-8") as f:
         text = f.read()
 
     issues: list[str] = []

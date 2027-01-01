@@ -18,7 +18,7 @@ tags:
   - protocol
   - judgment
   - skill-eval
-last_updated: 2026-09-11
+last_updated: 2026-12-27
 ---
 
 # Portable Agent Skill Authoring
@@ -61,11 +61,27 @@ Prefer an observable rule over a qualitative exhortation:
 | "Produce high-quality work." | "The handoff must name the decision, supporting evidence, unresolved risk, and next owner." |
 | "Be concise." | "For a short CLI-wrapper report, include command, exit status, output path/size, and stderr or blocker; omit secondary detail first." |
 
-This reflects current vendor guidance, not a preference for terseness. [OpenAI's GPT-5.6 guidance](https://developers.openai.com/api/docs/guides/prompt-guidance-gpt-5p6) says leaner prompts can improve task performance and token efficiency, to state each instruction once, and to keep examples only when they encode a product requirement or measured gap. [Fable 5 guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5) says brief instructions can replace behavior-by-behavior enumeration and warns that skills tuned for earlier models may be too prescriptive. [Anthropic's skill best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) says to match degrees of freedom to task fragility.
+This reflects current vendor guidance, not a preference for terseness. [OpenAI's GPT-6.3 guidance](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md) says to start from the existing prompt, remove broad instructions one at a time, and compare each removal on the same tasks. [Fable 5 guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5) says brief instructions can replace behavior-by-behavior enumeration and warns that skills tuned for earlier models may be too prescriptive. [Opus 5 guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5) says to remove explicit verification and re-check instructions, because they compound with what the model already does. [Anthropic's skill best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) says to match degrees of freedom to task fragility.
 
-For Compound Engineering's multi-model skills, portable means Sol-first and Fable-acceptable. When Fable guidance to strip procedure or add a brevity block conflicts with Sol guidance to preserve a known-good command, required report content, or no blanket brevity slogan, keep the Sol form. Fable's strong instruction following tolerates a slightly thicker skill; Sol undershoots when Sol-critical determinism is omitted.
+Compound Engineering's skills are written for every supported model, not for one vendor's. `tests/skill-eval-cell/models.ts` lists the supported models. Each row is one model family as its host CLI names it, with two models: the **frontier**, which skills are tuned on, and the **floor**, the least capable model people are expected to run a session on, which every skill must still work on. A cheaper model that only takes delegated or fallback work is not a floor. An instruction earns its place when it changes behavior on at least one supported model. A line that makes one family's floor safer and makes another family's frontier stall, over-ask, or undershoot needs the treatment below, not a vote between vendors.
 
-For portable Sol/Fable skills, control output length by naming what shortened output must preserve. Do not paste a Fable-only brevity block or ship a blanket "be concise" / "keep it short" slogan into a cross-model skill; GPT-5.6 Sol can undershoot when broad brevity instructions stack on top of its default concision.
+The vendors' guides agree on most of what a skill needs, so apply what they share first:
+
+- Remove before adding, and test each removal.
+- State the outcome, the done condition, and the evidence that shows it. Spell out steps only for a fragile or order-dependent operation.
+- Keep absolutes for true invariants, with their scope and reason. A model that follows instructions closely treats "never" as absolute.
+- State a caution or an approval gate once. Stacked gates make a model stop early.
+- Say what an output must contain instead of asking for brevity.
+- Do not end the turn while authorized work remains.
+
+Where the guides differ, or a line helps one supported model and works against another, do not pick a vendor. Take these in order and stop at the first that settles it:
+
+1. State the condition in the skill. Every supported model can apply a condition, so one that serves them all ends the conflict.
+2. Move a number or setting that differs by model, such as reasoning effort, how much to delegate, or a model id, out of the prose. It belongs where the model is chosen: the script that calls the model, a `.compound-engineering/config.yaml` key, or the harness's own settings.
+3. When two wordings are still in play, run each on every supported model, floors and frontiers: put one wording in the working tree, run the skill's scenarios with `bun run test:skill-eval-pack -- --skill <name> --arm post --tier floor --hosts claude,codex,agy`, repeat with `--tier frontier`, then do the same for the other wording. Keep the one that passes on every floor and on every frontier the other one passes on.
+4. When neither wording does that, keep the more explicit one, because a skill that fails on a floor is broken and one that is heavier than a frontier needs still works. Add the scenario that shows why to the eval catalog, so the next person to question the line can rerun it. `.agents/skills/ce-skill-work/references/model-turnover.md` says when to question it.
+
+Control output length by naming what shortened output must preserve. Do not ship a blanket "be concise" / "keep it short" slogan, or one vendor's brevity block, in a skill. The same slogan that trims a model that runs long makes a model that is already terse drop required content. Numeric word or bullet caps are not a length control either: when user-facing output runs long, tighten the rule that decides what goes in, such as what the reader needs to judge the result, effects rather than mechanisms, and no replay of what the user said (`confirmations-filter-by-salience-not-length-caps.md`).
 
 Write instructions in the language the agent should use with the reader. Name who acts, what they do, and why it matters when that information is needed. Replace invented labels and internal workflow jargon with the action or consequence they mean. Keep necessary technical terms and exact identifiers, explaining unfamiliar terms where the reader needs them. Clarity must preserve evidence, qualifications, and required detail; shorter text is not the goal.
 
@@ -225,6 +241,14 @@ More literal models often lose a distant qualifier. Keep scope beside the action
 
 Prefer a local quantifier or threshold over a general reminder elsewhere in the skill.
 
+When a skill judges external text (review findings, issue bodies, user requests), do not key an exclusion on a word that text uses about itself, such as "silent" or "breaking". A literal model matches the word instead of testing the condition, so state the property that decides (`key-exclusions-on-the-deciding-property-not-an-echoed-word.md`).
+
+The same text argues its own case. When a condition turns on a benefit, a risk, a harm, or intent, name the evidence the agent must find and say that the judged text's own claim is not that evidence. And state the verdict for a case only in the block that owns that decision: a block that owns something else says the case is outside it and names no verdict, because a second verdict for the same case competes with the owner wherever it sits (`a-verdict-stated-outside-its-owning-block-competes-with-it.md`).
+
+The same ownership holds for what a run reports. When a run ends in a structured result whose fields one block lists, state everything the run must report as a named field in that list, and say what an empty value looks like. A report rule stated only in another block did not reach the result on Codex, which returned the listed fields, although Codex had loaded the rule and described the right behavior when asked (`a-report-rule-outside-the-return-field-list-is-dropped-on-codex.md`).
+
+Text that must reach another skill's output intact is composed by the caller and passed to be rendered verbatim. What a caller passes as loose context is the callee's to rewrite. `lfg` passed `ce-work`'s reported decisions to `ce-commit-push-pr` as context "to be rendered as its own section". Run in a fresh context on only that handoff, the PR skill on Codex kept every entry's alternative in 0 of 4 runs and dissolved the section in 2, while the unapplied-findings section beside it, which `lfg` passes to be rendered verbatim, arrived word for word each time. Passing the decisions the same way gave 4 of 4 word for word. Claude and Antigravity kept the loose section. When the PR skill ran in `lfg`'s own context both wordings kept the content, so a callee tested alone on its handoff text is the stricter check and does not predict the same-context run.
+
 ## Define completion, not effort
 
 Avoid open-ended instructions such as "continue until good" or "be thorough." Define observable completion instead:
@@ -264,6 +288,8 @@ Preserve the semantic floor. If every iteration requires agent reasoning, sub-sk
 
 Do not infer that a capability is unavailable from one missing binary, environment variable, or MCP server. Check the harness's available interfaces and degrade explicitly.
 
+Let the host's rules decide how to wait. A skill owns its outcome: what each iteration judges, what state it keeps, and when it stops. When host instructions say how control returns between iterations, they outrank the skill, so a skill that bans a host's tool or requires its own watcher sets up a conflict it cannot win. The agent then spends its reasoning on reconciling the two, or runs both. State the skill's mechanism as the default, say when the host's replaces it, and name what the replacement may not cover. A ban on a host tool stays valid only where the tool would replace the skill's work rather than its wake-up.
+
 ### Bundled files
 
 Distinguish three path cases:
@@ -275,6 +301,10 @@ Distinguish three path cases:
 | Executed shell command | Use the repository's portable skill-directory anchor pattern |
 
 Diagnose before rewriting a path. Trace the skill-to-launcher, shell-to-launcher, and engine-to-resource boundaries. An engine may already locate sibling resources through its own source path. A pattern that looks suspicious is not a defect until the failure is reproduced or a necessary failing path is identified.
+
+### Temp directories
+
+Choose by whether anything must rediscover the directory without being handed its path. A later invocation that resumes state, attaches to a live session, or polls a job it did not start needs a known root, so create that directory under the scratch-root preamble copied from a shipped skill. A directory whose absolute path is passed to everything that uses it, including a worker the run starts and later polls, may be a unique `mktemp -d "${TMPDIR:-/tmp}/<name>-XXXXXX"`: it is created private (0700) and atomically, so the scratch root adds no privacy. When that path leaves Bash as text, printed for the agent's file tools or written into a subagent brief or a prompt file, convert it with `cygpath -m` when `cygpath` exists: Git Bash rewrites a `/tmp` path only when it is an argument to a native program, and native tools that receive it as text resolve it to `<current drive>:\tmp` (#2180). Never use a fixed name or a name from an optional tool such as `openssl`; two runs then share a path, or a missing tool collapses every run onto one.
 
 ## Make authority proportional to risk
 
@@ -309,9 +339,20 @@ Always-loaded skill prose remains in context throughout the workflow. Extract su
 - Move large schemas, specialist prompts, examples, and route-specific instructions to references.
 - Keep the instruction to load the reference inline at the point of use, and state once in the body that a read made before that point does not satisfy it; a host that reads every reference at skill load meets the letter of "read before the step" while losing both the context saving and any safety path that depends on a late read (`size-driven-skill-restructure.md`, "When a host front-loads the references").
 - Do not inline a summary complete enough to suppress loading the authoritative reference.
+- Tell the agent to read each skill file whole in its own tool call, before the first reference read. Codex returns about 40 KB of one tool output and drops the middle, whatever output cap the agent asks for. Agents also batch a SKILL.md with other output into one command, or set a low cap themselves. Five audited `ce-debug` sessions lost text this way, once all of Phase 4 routing (#2030, 2026-11-08 audit). Reuse the exact sentence `tests/review-skill-contract.test.ts` pins as `READ_EACH_FILE_RULE`. The 36 KB per-file guard in `tests/codex-skill-prompt-budget.test.ts` is the size half of the same rule.
 - Pass large context to subagents by file path plus a short gist rather than duplicating it into prompts.
 
-When delegation is used, each task needs a distinct scope, output contract, and synthesis owner. Use parallel work for genuinely independent questions, not as a reflex. A single capable model may be better when the work depends on one evolving context or requires tight synthesis.
+Dispatch a subagent only for a reason that survives better compaction. There are four: the work must read far more than it returns and the parent will not need the raw material again; independent judgment is the product (review, verification, ideation, judging), so the parent's context would anchor it; substantial units can run in parallel without shared files or state; or the harness can actually select a different model for it. Do the work in the parent when its input lives only in the parent (the conversation, decisions settled this session), when the parent will read the full output back anyway, or when it is a small change to code the parent already read. A fresh subagent sees only what its prompt carries, so a subagent told to "extract the conversation" without being handed it is a broken dispatch, not a cheap one: `ce-compound` once drafted every learning that way. Inlining is not free either. Tokens added to a long-lived parent, such as an `lfg` or `ce-babysit-pr` chain, are re-read on every later turn, and in one measured `ce-code-review` run the orchestrator's cache reads were twice those of its six subagents combined (`review-cost-is-in-entering-the-spine-not-the-findings.md`). Each delegated task still needs a distinct scope, output contract, and synthesis owner.
+
+Chained implementation units do not meet the first reason, because the parent still briefs, reviews, and commits each one. In live `ce-work` evals for #2208, a fresh worker per chained unit cost 2 to 3.6 times as much as working inline and lowered the parent's peak context by about 8% at best. In a session that already held more than 300k tokens, workers did not lower the peak either. Hand off the noisy step inside a unit, not the unit. State when to do it, too: "using subagents is your call" produced no hand-off in seven live runs, while naming the condition produced one in all nine runs of a reading-heavy plan.
+
+The brief is everything the child knows about the run. Telling the child that it does not inherit the conversation does not give it what the conversation held. A brief carries three things the child cannot recover on its own:
+
+- **The user's stated constraints that bound the child's work**, in the user's words: limits on scope, mutation, or output, and what to leave alone. This does not include decisions the child exists to judge independently, such as a settled design choice a reviewer should stay free to re-derive. Observed after #1974: a Codex `ce-code-review` brief told the reviewer it did not inherit the conversation, then dropped a constraint the user had stated.
+- **A stop condition scoped to the child's work.** It says what to hold (the refused action, the failed check, and whatever depends on it) and what may continue (independent parts of the same task). It also says that finished work stays in place. A bare "stop and report" makes one refused step throw away finished or partly verified work.
+- **A report of what did not go as briefed**: any action the harness or a permission check refused, any work beyond the assigned scope, and anything skipped, worked around, or left unverified. A summary of what the child did hides these, so the parent integrates the result as if it were complete.
+
+The dispatching skill states these as conditions its briefs must meet, not as fixed brief text. When the child's existing contract already covers one, such as a budget rule that says what to keep or a schema field for uncovered risk, the skill does not repeat it.
 
 Stable cross-skill fields, enums, and return statuses are protocols. Version or parity-test them when independently evolving skills depend on exact agreement.
 
@@ -372,6 +413,8 @@ Prioritize:
 
 Do not imply a full model-by-harness suite for every edit. Choose fixtures tied to the biggest gotchas in the change.
 
+Check how changed prose reads before paying for a behavioral eval of it: fresh agents across hosts, not told the intended reading, say what they would do, and the author compares that with the intent. It catches misreadings early and cheaply, such as a soft numeric target read as a hard cap or an offer read as a mandate. The read-back produces only the agents' descriptions, not their actions, so it does not replace a behavioral eval and does not count as one. `ce-skill-work`'s `references/evaluate.md` carries the procedure.
+
 Use fresh context for behavioral prose evaluation. Verify that every callable copy of each workflow skill matches the frozen source in the actual host workspace, including sibling skills reached through native invocation. Record the resolved paths and content hashes. A fresh session can still load an older project-local copy after reading an updated bundle; some harnesses also cache skills at session start. Keep historical source being reviewed separate from the workflow skills executing the review.
 
 For side-effecting skills, evaluate in layers:
@@ -384,6 +427,8 @@ For side-effecting skills, evaluate in layers:
 Verify load-bearing harness claims live on the runtimes that depend on them. Leave unverified claims as explicit verification tasks rather than universal assertions.
 
 Read a tie honestly. If old and new prose both succeed on a strong model, the test shows no regression but not improvement. Test the claimed determinism or weaker-model insurance at the layer where it matters.
+
+After any change that writes or rewrites skill prose, have a fresh reader, a subagent that did not author the change, quote every sentence it had to read twice and any rewritten sentence whose meaning drifted. The author can't see these, and evals and review bots pass them too. Size the read to the change: a restructure gets the whole always-loaded body; a new or rewritten sentence gets read once in place, even when it's copied into several files. `ce-skill-work`'s `references/evaluate.md` carries the procedure.
 
 Measure the outcome the skill exists to improve, not proxy volume:
 
@@ -404,7 +449,7 @@ Measure the outcome the skill exists to improve, not proxy volume:
 - [ ] Each instruction is stated once; variants name deltas instead of repeating the full rule.
 - [ ] CLI recipes that share a command skeleton are one parameterized recipe, not repeated blocks.
 - [ ] Cross-model output guidance names must-preserve content instead of using blanket "be concise" / "keep it short" slogans.
-- [ ] Vendor guidance conflicts resolve Sol-first for this org's multi-model skills; Fable-only deletions do not strip Sol-critical determinism.
+- [ ] No instruction is kept or cut on one vendor's guidance alone: where vendor guidance differs, the skill states the condition, model-specific settings sit where the model is chosen, and a remaining choice of wording was settled by running it on every supported model.
 - [ ] Generic quality exhortations and motivational rationale are absent.
 - [ ] Long-running or orchestrating workflows state batching, narration, and finish-fully discipline; skills that run a few calls and return omit them.
 - [ ] A caller-only channel in an inline-invoked skill's contract (summary, status note, receipt) says when it is produced and where it may land, at the callee.
@@ -435,6 +480,8 @@ Measure the outcome the skill exists to improve, not proxy volume:
 - [ ] Higher-priority prohibitions remain intact.
 - [ ] Inherited authority is explicit and can only narrow.
 - [ ] Delegated tasks have distinct scopes, output contracts, and a synthesis owner.
+- [ ] Each subagent dispatch names its reason (flood protection, independent judgment, parallel units, or a selectable model) and receives every input it needs; work whose input lives only in the parent stays in the parent.
+- [ ] Each brief carries the user's stated constraints on the child's work (not decisions the child should judge independently), says what to hold and what may continue when a step is blocked, and asks for a report of refused actions, scope overruns, and skipped, worked-around, or unverified steps.
 
 ### Evidence and evaluation
 
@@ -444,6 +491,7 @@ Measure the outcome the skill exists to improve, not proxy volume:
 - [ ] Unproven enhancements are considerations.
 - [ ] The smallest supported change is preferred.
 - [ ] Mechanical contracts are tested deterministically.
+- [ ] Changed prose was read back by fresh agents on more than one model before the behavioral eval.
 - [ ] Targeted behavioral fixtures cover the biggest portability risks.
 - [ ] Both weaker-model insurance and strong-model regression are considered.
 
@@ -482,8 +530,10 @@ the approach. Add only the protocol needed to protect that outcome.
    the default with an ordered failure hatch, not a peer option.
 9. For cross-model skills, control output length by naming what a short report
    must preserve; do not ship blanket "be concise" / "keep it short" slogans.
-10. Resolve vendor conflicts Sol-first for this org's multi-model skills:
-   Fable-only deletions must not strip Sol-critical determinism.
+10. Write for every supported model, not one vendor's. Where vendor guidance
+   differs, state the condition, keep model-specific settings out of the prose,
+   and settle a remaining choice of wording by running it on every supported
+   model.
 11. Add authority and delegation machinery only when the skill actually mutates
    or delegates consequential work.
 12. Use a small targeted evaluation set for the weakest realistic layer,
@@ -497,11 +547,15 @@ decisions that would materially change the contract.
 
 ## Sources
 
-The principles above are model-neutral. Model-specific behavior examples should be rechecked as generations change.
+The principles above are model-neutral. Reread the vendors' guides when the supported models change; `.agents/skills/ce-skill-work/references/model-turnover.md` says what else to run.
 
+- [OpenAI: Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md)
+- [OpenAI: Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra.md)
+- [OpenAI: Model selection](https://developers.openai.com/api/docs/guides/model-selection.md)
 - [OpenAI: Prompt guidance for GPT-5.6](https://developers.openai.com/api/docs/guides/prompt-guidance-gpt-5p6)
 - [OpenAI: Model guidance](https://developers.openai.com/api/docs/guides/latest-model)
 - [OpenAI: Evals](https://developers.openai.com/api/docs/guides/evals)
 - [Anthropic: Prompt engineering overview](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview)
 - [Anthropic: Prompting Claude Fable 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5)
+- [Anthropic: Prompting Claude Opus 5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5)
 - [Anthropic: Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)

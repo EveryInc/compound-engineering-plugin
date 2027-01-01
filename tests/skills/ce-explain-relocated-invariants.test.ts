@@ -46,7 +46,7 @@ describe("ce-explain relocated invariants stay greppable in the corpus", () => {
   // phase number the body no longer has — the check-in's removal renumbered
   // compose to Phase 3 and the destination ask to Phase 4, so references name
   // phases by role instead.
-  for (const banned of ["Quiz me", "Just the explainer", "Phase 3 ordering rule"]) {
+  for (const banned of ["Quiz me", "Just the explainer"]) {
     test(`corpus drops: ${banned}`, () => {
       expect(corpus).not.toContain(banned)
     })

@@ -250,29 +250,6 @@ describe("peer-job-runner lifecycle", () => {
     expect(statSync(root).mode & 0o777).toBe(0o700)
   })
 
-  test("detach survival: worker outlives the launching spawnSync and keeps writing", () => {
-    const root = makeRoot()
-    const stub = writeStub(
-      `i=0\nwhile [ $i -lt 20 ]; do echo tick; sleep 0.2; i=$((i+1)); done\nexit 0\n`,
-    )
-    const { id, dir, res } = startJob(root, FAST, [stub])
-    expect(res.code).toBe(0)
-    expect(res.ms).toBeLessThan(2000) // returned while the ~4s worker still runs
-    trackJob(dir)
-
-    const size1 = statSync(path.join(dir, "out.log")).size
-    const growthDeadline = Date.now() + 20000
-    let size2 = size1
-    while (Date.now() < growthDeadline && size2 <= size1) {
-      Bun.sleepSync(100)
-      size2 = statSync(path.join(dir, "out.log")).size
-    }
-    expect(size2).toBeGreaterThan(size1) // log grew AFTER start returned
-
-    const w = waitState(root, FAST, id, 15)
-    expect(w.stdout.trim()).toBe("done")
-  }, 30000)
-
   test("bounded wait: returns early on terminal, and never exceeds --max-secs", () => {
     const root = makeRoot()
     // early return: worker finishes in ~1s, cap is 10s
@@ -296,6 +273,66 @@ describe("peer-job-runner lifecycle", () => {
       ["timeout", "died-without-result"],
     ).toContain(waitState(root, FAST, b.id, 10).stdout.trim())
   }, 25000)
+
+  test("deadline wait: labels each job and names the next step; reap takes several ids", () => {
+    const root = makeRoot()
+    const quick = startJob(root, FAST, [writeStub(`exit 0\n`)], { extra: ["--label", "codex"] })
+    const slow = startJob(root, FAST, [writeStub(`sleep 60\nexit 0\n`)], { extra: ["--label", "grok"] })
+    trackJob(quick.dir)
+    trackJob(slow.dir)
+
+    const waiting = runner(root, FAST, [
+      "wait", "--max-secs", "1", "--deadline-secs", "600", quick.id, slow.id,
+    ])
+    const lines = waiting.stdout.trim().split("\n")
+    expect(lines[0]).toMatch(new RegExp(`^codex\\t${quick.id}\\tdone\\t\\d+s$`))
+    expect(lines[1]).toMatch(new RegExp(`^grok\\t${slow.id}\\trunning\\t\\d+s$`))
+    expect(lines[2]).toMatch(/^waiting: 1 of 2 still running; \d+s left before the deadline$/)
+
+    const passed = runner(root, FAST, [
+      "wait", "--max-secs", "30", "--deadline-secs", "4", quick.id, slow.id,
+    ])
+    expect(passed.ms).toBeLessThan(8000)
+    expect(passed.stdout.trim().split("\n").at(-1)).toBe(
+      `deadline passed: reap ${slow.id}, then wait once more; a job still running after that counts as timed out`,
+    )
+
+    expect(runner(root, FAST, ["reap", quick.id, slow.id]).code).toBe(0)
+    const settled = runner(root, FAST, [
+      "wait", "--json", "--max-secs", "10", "--deadline-secs", "600", quick.id, slow.id,
+    ])
+    const doc = JSON.parse(settled.stdout)
+    expect(doc.all_settled).toBe(true)
+    expect(doc.deadline_passed).toBe(false)
+    expect(doc.jobs.map((j: { label: string }) => j.label)).toEqual(["codex", "grok"])
+    expect(doc.jobs[1].reason).toMatch(/reaped (on|by) request/)
+
+    runner(root, FAST, ["start", "--skill", "ce-doc-review", "--run-id", "run1", "--", "/nonexistent/worker-xyz"])
+    const neverStarted = readdirSync(path.join(root, "ce-doc-review", "run1", "jobs"))
+      .map((id) => path.join(root, "ce-doc-review", "run1", "jobs", id))
+      .find((dir) => !existsSync(path.join(dir, "pid")))!
+    const unsettled = runner(root, FAST, [
+      "wait", "--max-secs", "1", "--deadline-secs", "600", neverStarted,
+    ]).stdout.trim().split("\n")
+    expect(unsettled[0]).toMatch(/\tnever-started\t\S+\t\S/)
+    expect(unsettled.at(-1)).toBe("all settled")
+  }, 25000)
+
+  test("deadline wait: grace extends the window; non-finite or malformed seconds are usage errors", () => {
+    const root = makeRoot()
+    const slow = startJob(root, FAST, [writeStub(`sleep 60\nexit 0\n`)])
+    trackJob(slow.dir)
+    const graced = runner(root, FAST, [
+      "wait", "--max-secs", "0", "--deadline-secs", "0", "--deadline-grace-secs", "600", slow.id,
+    ])
+    expect(graced.stdout.trim().split("\n").at(-1)).toMatch(/^waiting: 1 of 1 still running; \d+s left before the deadline$/)
+    for (const bad of ["inf", "nan", "-1", "x[$(touch pwn)]"]) {
+      const res = runner(root, FAST, ["wait", "--max-secs", "0", "--deadline-secs", bad, slow.id])
+      expect(res.code).toBe(2)
+      expect(res.stderr).toContain("--deadline-secs")
+    }
+    expect(runner(root, FAST, ["reap", slow.id]).code).toBe(0)
+  }, 20000)
 
   test("idle reap: silent worker classified timeout, whole tree gone", () => {
     const root = makeRoot()

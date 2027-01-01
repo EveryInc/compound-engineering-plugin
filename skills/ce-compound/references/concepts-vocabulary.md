@@ -28,6 +28,8 @@ Define the core domain nouns the area's **declared domain model** exposes that m
 
 When the team uses several words for the same concept, pick the best one and drop the rest. Dropping a synonym is not a retirement: the surviving entry still carries that meaning, so the word becomes an aliases line on it (see "Per entry") and never goes to `## Retired`, which is only for a concept the project no longer has. Settled distinctions go to the Flagged ambiguities tail. The glossary is not a record of all words the team has ever used. It is the team's agreed-upon vocabulary.
 
+Sometimes a concept that has earned its own entry (see "What earns a slot") would share a generic word with a different concept. Name the new one after what it belongs to: in a project where Schedule already means a store's opening hours, the timetable for sending a report is a **Report Schedule**. A word is already taken when an existing entry uses it as its heading or rules it out on its *Avoid* line. Leave that entry's heading and *Avoid* line as they are, even when the code or the conversation uses the bare word for the new concept. A word that is not taken stays unqualified. This rule only picks a name. It is never a reason to add an entry for something an existing entry can describe as its own property.
+
 ## The file stands on its own
 
 Each entry teaches its concept to a reader with no access to anything else: no codebase, no PR history, no architecture meetings, no Slack. This rules out:
@@ -38,7 +40,7 @@ Each entry teaches its concept to a reader with no access to anything else: no c
 - Links to PRs, issues, channels, or roadmap milestones
 - Version-specific claims ("currently uses X; migrating to Y")
 
-Cross-references between entries within `CONCEPTS.md` are fine — they resolve internally. General programming vocabulary (caches, queues, jobs, sessions) and everyday domain English need no redefinition either. But if an entry leans on another *project-specific* term to make sense, that term must be defined here too — an undefined project-specific sibling is itself a candidate to add.
+Cross-references between entries within `CONCEPTS.md` are fine — they resolve internally (see "Per entry" for how to write them). General programming vocabulary (caches, queues, jobs, sessions) and everyday domain English need no redefinition either. But if an entry leans on another *project-specific* term to make sense, that term must be defined here too — an undefined project-specific sibling is itself a candidate to add.
 
 ## What earns a slot — and what keeps one
 
@@ -52,17 +54,17 @@ Removing an entry acts only on positive contrary evidence, and uncertainty leave
 
 ## The coherence neighborhood
 
-The neighborhood of an entry is its cluster siblings plus the terms it cross-references or that reference it. It bounds a capture-time pass: act only on evidence already in hand, never audit the whole file, and flag for `ce-compound-refresh` anything whose judgment would need investigation this run did not do.
+The neighborhood of an entry is its cluster siblings plus the terms it cross-references or that reference it. In the current format those are its bolded terms; in older entries, plain-text cross-references count the same. It bounds a capture-time pass: act only on evidence already in hand, never audit the whole file, and flag for a refresh anything whose judgment would need investigation this run did not do.
 
 ## Per entry
 
 The definition is one sentence: what the term means in this domain, and what makes it distinct from neighbors. A term with non-obvious behavioral rules (lifecycle, cancellation semantics, ownership invariants) earns a second paragraph for those rules, never for elaborating the definition itself.
 
+An entry carries its own relationships. When a term relates to another defined term (one owns, contains, limits, or depends on the other), its definition or rules paragraph says how, and bolds that term the first time the entry names it: "Invoice: A request for payment for an **Order**, sent to its **Customer** after delivery." Bold only terms this file defines. The bold marks the link; the sentence must state the relationship, so a list of bolded names is not enough. A reader who lands on one entry should learn how it connects to its neighbors without reading anything else.
+
 When dropped synonyms exist, list them as an aliases line directly under the definition: *Avoid: Booking, appointment*. Entities typically need more depth than value types; status concepts may need transition notes.
 
-## Relationships (optional)
-
-When relationships between entries carry meaning a reader needs (ownership, cardinality, lifecycle dependencies that span entries), capture them in a `## Relationships` section near the top of the file or its cluster. Skip it when entries stand on their own without structural context. Relationships are a lift for domains where structure is part of what makes terms meaningful, not a routine section.
+Do not add a separate `## Relationships` section. Every relationship has an entry at each end, so it always has a home in a definition, and a statement kept apart from both entries drifts from them and is missed by a reader who lands on either one. A file that already has such a section stays valid, and no run is required to convert it. Write the relationships of any entry you add or refine into that entry. When a refresh has reconciled the entries at both ends of a line in that section and they now state it, delete the line, and delete the section once it is empty.
 
 ## Organization
 
@@ -82,17 +84,33 @@ One line per concept the project no longer has and nothing replaced: what the te
 ## Booking
 
 ### Reservation
-A future commitment to seat a Party at a specified date and time.
+A future commitment to seat a **Party** at a specified date and time.
 *Avoid:* Booking, appointment
 
-A Reservation owns its Party but does not own a Table — Tables are acquired only when the Party arrives, through a Seating. Lifecycle: Booked, Seated, Completed, No-Show. Cancellation before a Seating is non-destructive; cancellation after a Seating is recorded as a No-Show.
+A Reservation owns its Party but does not own a **Table**; it gets one only through a **Seating** once the Party arrives. Lifecycle: Booked, Seated, Completed, No-Show. Cancellation before a Seating is non-destructive; cancellation after a Seating is recorded as a No-Show.
 
 ### Party
-The guests committed to a Reservation. Each Reservation has exactly one Party. Party size is the count promised at booking, not the count who arrive.
+The guests a **Reservation** commits to seat. Each Reservation has exactly one Party, sized by the count promised at booking rather than the count who arrive.
 
 ### Table
-A physical seating unit with fixed capacity. Tables are shared resources — they do not belong to Reservations and are allocated only on the day-of through Seatings.
+A physical seating unit with fixed capacity, shared across **Reservations** rather than owned by one, and given to a **Party** only on the day through a **Seating**.
 
 ### Seating
-The act of placing a Party at a Table once the Party arrives. A Reservation has at most one Seating; a Table accumulates many Seatings across its lifetime.
+The placement of an arrived **Party** at a **Table**; each **Reservation** has at most one Seating, while a Table accumulates many across its lifetime.
 ```
+
+## Vocabulary capture during a refresh
+
+After the per-doc actions execute, reconcile the domain terms flagged during investigation with `CONCEPTS.md`.
+
+1. **Aggregate** qualifying terms across the learnings in scope; when one term surfaced with different shades of precision, union the shades into one entry.
+2. **If `CONCEPTS.md` exists:** add missing terms, refine entries where the corpus surfaced new precision, then reconcile every entry this run's scope reaches against **What earns a slot — and what keeps one** above: backfill central-but-missing core nouns, then route each entry that fails the bar to the outcome that condition names — fold into the surviving entry that can carry it, retire to `## Retired` when readers will still meet the term, delete when they will not. An unscoped refresh reads the whole store, so its reconcile covers the whole file — that is the pass an accreted glossary needs; a scoped one stays in its area and leaves the rest untouched. Retention reads the same **declared domain model** the Seed goal seeds from, so presence and absence are judged against one source.
+3. **If it doesn't exist** and at least one term qualified: bootstrap it — seed the in-scope area's core domain nouns per the Seed goal alongside the surfaced terms, holding the bar conservatively for borderline terms at creation. Start the file with this preamble under a `# Concepts` heading:
+
+   > Shared domain vocabulary for this project — entities, named processes, and status concepts with project-specific meaning. Seeded with core domain vocabulary, then accretes as ce-compound captures and refreshes learnings; direct edits are fine. Glossary only, not a spec or catch-all.
+
+   1-4 terms → flat headings; more → cluster by domain relationship per the reference.
+4. **Scrub violations** per the reference's criteria (implementation specifics, config values that drift, status/owner/date metadata, duplicates, undefined project-specific siblings) in the same entries step 2 reconciled — the whole file on an unscoped run, because refresh is an audit; the area's entries on a scoped one.
+5. Do not expand beyond what this run's scope reaches, and do not retroactively inject `(see CONCEPTS.md)` pointers into learnings.
+
+Report what this run did to `CONCEPTS.md`. "scanned, no qualifying terms" is correct only when the file is byte-for-byte as the run found it; any change at all reports its counts, whichever step made it. The visible record is the audit signal that the reference was consulted, and it is what keeps a silent glossary mutation from going unreported. Apply vocabulary edits silently in every mode — no user prompt.
