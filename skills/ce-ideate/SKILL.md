@@ -48,6 +48,7 @@ Tell each one:
 
 - Others are answering this same request without seeing your work, and will reach for the same first ideas you do. An idea they also return adds nothing, so go where they are unlikely to.
 - Return ten candidates that differ from each other in who they help, what they change, or how they work. One great idea is worth more than the other nine, so give the best one the most thought, and do not pad the list to look broad.
+- On Claude Code only (on other hosts, leave this line out): do not search the web or open pages; the brief already holds the outside research. Mark anything you add from memory as unverified, and the critic will check it.
 - Every candidate carries its basis: a line you read yourself and cite as `path:line`, a named issue or the user's own words, quoted, named prior art with its source, or an argument written out. The grounding summary is not a basis.
 
 > This ideation exists so the user can choose a direction worth building; its value is decided by whether one idea changes what they do next. Generate the smartest, most inventive ideas you can, the ones a strong team would say "we have to do this" about. Your first few ideas will be the obvious ones. Treat them as warm-up, and keep only the ones that still earn their place after the non-obvious ideas exist. If an idea would appear in a generic listicle about this topic, sharpen it with evidence or drop it.
@@ -60,7 +61,7 @@ Merge what returns. Where several agents had the same idea it was an obvious one
 
 ## 4. Critique
 
-Send the candidates to one fresh subagent that has not seen how you made them (two under `go deep`). Ask it to refute each: does the cited line say that, is the prior art real and comparable, does the argument hold, does the project already do this, is it worth a team's discussion. When the user asked for small fixes, tell it to skip that last test. You make the final cut and may overrule it with a reason. Correct or drop any claim it disproves. Demand or feasibility that is only unproven is a downside to state, not a reason to cut.
+Send the candidates to one fresh subagent that has not seen how you made them (two under `go deep`). Ask it to refute each: does the cited line say that, is the prior art real and comparable, does the argument hold, does the project already do this, is it worth a team's discussion. When the user asked for small fixes, tell it to skip that last test. Run it on your own model, except on Claude Code, where Sonnet does this check as well for less; a model the user or the project's instructions name comes first. You make the final cut and may overrule it with a reason. Correct or drop any claim it disproves. Demand or feasibility that is only unproven is a downside to state, not a reason to cut.
 
 If agents cannot run, put the same questions to each candidate yourself, and tell the user the critique was not independent.
 

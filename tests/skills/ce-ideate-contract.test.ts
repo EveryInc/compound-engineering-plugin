@@ -35,6 +35,11 @@ describe("ce-ideate generation", () => {
   test("a model the user names outranks the default", () => {
     expect(generate).toContain("all on your own model unless the user or the project's instructions name another")
   })
+
+  test("idea agents skip their own web search only on the host where that did not weaken results", () => {
+    expect(generate).toMatch(/^- On Claude Code only \(on other hosts, leave this line out\): do not search the web/m)
+    expect(generate).toContain("from memory as unverified")
+  })
 })
 
 describe("ce-ideate critique", () => {
@@ -44,6 +49,11 @@ describe("ce-ideate critique", () => {
     // The critic has no history, so a waiver it is not told about rejects every quick win.
     expect(critique).toContain("one fresh subagent that has not seen how you made them")
     expect(critique).toMatch(/small fixes, tell it to skip/)
+  })
+
+  test("the cheaper critic is limited to the host where it was tested", () => {
+    expect(critique).toMatch(/on your own model, except on Claude Code, where Sonnet/)
+    expect(critique).toContain("a model the user or the project's instructions name comes first")
   })
 
   test("an unproven idea is kept with its doubt stated", () => {

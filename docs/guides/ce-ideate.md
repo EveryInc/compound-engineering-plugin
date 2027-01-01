@@ -105,9 +105,9 @@ One prompt gives you the ideas a model reaches for first. Four agents working al
 - analogy from another field, past the obvious one
 - breaking assumptions and flipping constraints
 
-A lens is a starting point an agent may leave. Each agent is told that others are answering the same request and will reach for the same first ideas, and that one great idea is worth more than the rest of its list. When several return the same idea, it was an obvious one and has to be strong to stay. The main thread then adds combinations and anything the agents missed.
+A lens is a starting point an agent may leave. On Claude Code the agents read your project but do not search the web: they share the one outside search, and the critic checks anything they add from memory. On other hosts they may search for themselves, because results there were weaker without it. Each agent is told that others are answering the same request and will reach for the same first ideas, and that one great idea is worth more than the rest of its list. When several return the same idea, it was an obvious one and has to be strong to stay. The main thread then adds combinations and anything the agents missed.
 
-A critic that never saw the generation tries to refute each candidate: does the cited line say that, is the prior art real, does the argument hold, does the project already do this? The main thread makes the final cut, and every rejection gets a one-line reason.
+A critic that never saw the generation tries to refute each candidate: does the cited line say that, is the prior art real, does the argument hold, does the project already do this? On Claude Code the critic runs on Sonnet, which did this check as well as the main model in testing and costs less. Every other agent, and the critic on other hosts, runs on your session's model unless you name another. The main thread makes the final cut, and every rejection gets a one-line reason.
 
 ### What changes the run
 
