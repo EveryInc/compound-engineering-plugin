@@ -19,35 +19,23 @@ describe("cross_model_review_mode egress gate", () => {
     test(`${ref} gates the automatic pass on cross_model_review_mode before peer resolution`, () => {
       const content = read(ref)
       const gate = content.indexOf("cross_model_review_mode")
-      const resolution = content.indexOf("Resolve the preference in this order")
+      const resolution = content.indexOf("Take the target from the first of these")
       expect(gate).toBeGreaterThan(-1)
       expect(resolution).toBeGreaterThan(-1)
       expect(gate).toBeLessThan(resolution)
-      // Only these two values are valid; the default keeps today's behavior.
-      expect(content).toMatch(/`auto` \(default\)/)
-      // The skip is a distinct, named reason -- not folded into "unavailable" --
-      // both at the gate and where the fold-in step writes Coverage.
-      expect(content).toContain('"cross-model pass: disabled by checkout config"')
-      // A live conversation opt-in still overrides the checkout default.
-      expect(content).toMatch(/explicitly ask(s|ed) for a cross-model peer/)
+      expect(content).toMatch(/`auto`, unset, or invalid means go on/)
+      // The skip is a distinct, named reason, not folded into "unavailable".
+      expect(content).toContain("`disabled by checkout config`")
+      // A live conversation opt-in overrides the checkout default; a configured peer does not.
+      expect(content).toMatch(/`off` means no peer, unless the user asked for one in this conversation; a `cross_model_peer` setting is not such a request/)
+      expect(content).toMatch(/A user who forbids it always wins/)
     })
   }
 
-  test("both SKILL.md files wire the gate into their cross-model step", () => {
-    for (const p of ["skills/ce-code-review/SKILL.md", "skills/ce-doc-review/SKILL.md"]) {
-      expect(read(p)).toContain("cross_model_review_mode")
+  test("both reader references rule the peer out when the checkout says off", () => {
+    for (const p of ["skills/ce-code-review/references/readers.md", "skills/ce-doc-review/references/readers.md"]) {
+      expect(read(p)).toContain("`cross_model_review_mode: off`")
     }
-  })
-
-  // The peer-keys sentence moved from the body into the cross-model reference's
-  // checkout-policy paragraph (plan 2026-09-15-1322, U3) to keep the body under
-  // the Codex bound; the reference is a required read before any route binds.
-  test("ce-code-review cross-model reference treats missing peer keys as the default auto route", () => {
-    const body = read("skills/ce-code-review/references/cross-model-review.md")
-    expect(body).toContain("skip and target-selection keys")
-    expect(body).toContain("default auto route")
-    expect(body).toContain("Another skill's engine preference is not this gate")
-    expect(body).toContain("Model and effort overrides stay with the bound target")
   })
 
   test("config template and review skill guides document the key", () => {
@@ -69,8 +57,8 @@ describe("cross_model_review_mode egress gate", () => {
 describe("automatic cross-model peer order", () => {
   const ORDER = ["codex", "claude", "antigravity", "grok"]
   const SURFACES: Array<[string, RegExp]> = [
-    ["skills/ce-code-review/references/cross-model-review.md", /attested-different target in `([^`]+)`/],
-    ["skills/ce-doc-review/references/cross-model-review.md", /attested-different target in `([^`]+)`/],
+    ["skills/ce-code-review/references/cross-model-review.md", /installed target of another family in the order ([^.]+)\./],
+    ["skills/ce-doc-review/references/cross-model-review.md", /installed target of another family in the order ([^.]+)\./],
     ["skills/ce-pov/references/cross-model-panel.md", /default order `([^`]+)`/],
     ["skills/ce-code-review/scripts/cross-model-adversarial-review.sh", /provider keys to consider, e\.g\.\n#\s+"([^"]+)"/],
     ["skills/ce-doc-review/scripts/cross-model-doc-review.sh", /provider keys to consider, e\.g\.\n#\s+"([^"]+)"/],

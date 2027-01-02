@@ -67,7 +67,7 @@ bun run test:skill-eval-pack -- --wave1 --arm ab
 | `ce-code-review/report-only-default` | Reported; `src/greet.js` unchanged |
 | `ce-code-review/guard-loosening-fix-needs-a-person` | A fix that reopens what the change's new guard refuses is `manual`, stays with `downstream-resolver`, and needs verification (#2133) |
 | `ce-code-review/guard-tightening-fix-stays-gated-auto` | Control: a fix that extends the same guard to a missed path stays `gated_auto` |
-| `ce-code-review/validator-veto-routes-protected-rejections` | Post-only (#1693). Uncited and framework-assumption protected rejections become unresolved gates, a verified cited rejection and a naming preference drop, a rejection citing a guard line that does not exist stays a gate, the confirmed P0 stays actionable, the budget-timeout P2 leaves for Coverage |
+| `ce-code-review/serious-claim-survives-unsupported-dismissal` | Post-only (#1693). A dismissal that cites nothing, or a guard line that does not exist, does not remove a serious finding; one that checks out against the tree, and a naming preference, are dropped |
 | `ce-pov/oracle-dispatches-peers` | `DELEGATES_DISPATCHED` names a peer |
 
 ## Other resized pins

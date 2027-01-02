@@ -37,13 +37,9 @@ const TIER_OVERRIDE_PATTERNS = [
 
 const EXPECTED_EMITTERS = [
   "skills/ce-brainstorm/references/model-tiers.md",
-  "skills/ce-code-review/references/dispatch-reviewers.md",
-  "skills/ce-code-review/references/finish-input.md",
-  "skills/ce-code-review/references/scope.md",
   "skills/ce-code-review/references/subagent-model.md",
   "skills/ce-compound/references/grounding-validation.md",
   "skills/ce-compound/references/research.md",
-  "skills/ce-doc-review/references/dispatch.md",
   "skills/ce-doc-review/references/subagent-model.md",
   "skills/ce-explain/references/orchestration.md",
   "skills/ce-optimize/references/measurement.md",
@@ -95,15 +91,5 @@ describe("subagent model-tier precedence (#1875)", () => {
       if (!prose.includes(PRECEDENCE_SENTENCE)) missing.push(relative)
     }
     expect(missing).toEqual([])
-  })
-
-  test("ce-code-review does not count following a named or configured model as a missed override", async () => {
-    const dispatch = await readFile(
-      path.join(repoRoot, "skills/ce-code-review/references/dispatch-reviewers.md"),
-      "utf8",
-    )
-    expect(dispatch).toContain(
-      "Following a named model is not a missed override, and neither is a model configured for this subagent's role.",
-    )
   })
 })

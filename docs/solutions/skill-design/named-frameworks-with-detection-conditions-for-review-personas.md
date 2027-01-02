@@ -16,6 +16,8 @@ tags: [skill-design, ce-code-review, reviewer-personas, prompt-design, code-smel
 
 # Attach named canonical frameworks to detection conditions in review personas; never anchor on authors
 
+> The `ce-code-review` personas quoted here (`maintainability-reviewer.md` and the other files under its `references/personas/`) were later merged into one brief, `skills/ce-code-review/references/reviewing.md`, which states conditions without framework names. In side-by-side runs on current models the shorter brief found as many or more material defects in most comparisons. Read the quotes as examples of the pattern for a narrow reviewer, and measure before you add framework names.
+
 ## Context
 
 While evaluating `skills/ce-code-review`'s reviewer personas, we asked whether naming canonical frameworks (Fowler smells, Ousterhout red flags, OWASP/CWE, Beck's test desiderata) in persona prompts would improve findings — or just add jargon. Instead of adopting name-for-name's-sake, we researched the LLM code-review literature first, then applied only what the evidence supports:
@@ -29,7 +31,7 @@ While evaluating `skills/ce-code-review`'s reviewer personas, we asked whether n
 
 When authoring or revising a reviewer persona, attach canonical framework names to detection checks under these rules:
 
-1. **Name + condition, never name alone.** Each check carries the canonical name in the finding-title vocabulary, but a stated, diff-detectable condition decides whether it fires. The policy line pattern (`skills/ce-code-review/references/personas/maintainability-reviewer.md`): "the name calibrates the finding against a shared vocabulary, but the stated detection condition, not the name, decides whether to flag it." Security uses the same shape with "the traced attack path, not the identifier" (`security-reviewer.md`); reliability with "the missing protection you can point to, not the name" (`reliability-reviewer.md`).
+1. **Name + condition, never name alone.** Each check carries the canonical name in the finding-title vocabulary, but a stated, diff-detectable condition decides whether it fires. The policy line pattern (`maintainability-reviewer.md`): "the name calibrates the finding against a shared vocabulary, but the stated detection condition, not the name, decides whether to flag it." Security uses the same shape with "the traced attack path, not the identifier" (`security-reviewer.md`); reliability with "the missing protection you can point to, not the name" (`reliability-reviewer.md`).
 2. **Adopt only smells the model class detects well.** The Data locality section in `maintainability-reviewer.md` is limited to four well-detected Fowler smells — Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches — each with a concrete diff-shaped condition and fix. Refused Bequest and Shotgun Surgery are deliberately excluded per the F1 evidence: they require cross-file semantic reasoning LLMs measurably fail at.
 3. **Add an evidence guard against false positives.** A data-locality finding anchors at confidence 75 only when the reviewer "can quote every occurrence of the repeated or misplaced shape" (`maintainability-reviewer.md`, anchor guidance).
 4. **Frameworks, not people.** Cite Ousterhout's red flags, Fowler's smells, OWASP A0x + CWE identifiers, Beck's test desiderata (`testing-reviewer.md`), Nygard's Release It! vocabulary (`reliability-reviewer.md`), Hyrum's Law and SemVer (`api-contract-reviewer.md`), expand/contract (`data-migration-reviewer.md`), Google's code-review bar (`action-class-rubric.md`). Never instruct the model to role-play the author.
@@ -45,7 +47,7 @@ When authoring or revising a reviewer persona, attach canonical framework names 
 
 ## When to Apply
 
-- Adding or revising any reviewer persona under `skills/ce-code-review/references/personas/`.
+- Adding or revising a narrow reviewer persona.
 - Evaluating a proposed check borrowed from an external review skill or checklist: demand a diff-detectable condition and, where the literature exists, evidence the model class detects it.
 - Any skill prose that tempts you to cite a study, benchmark number, or external URL: move the evidence to `docs/solutions/`, keep only the name and condition in the skill.
 - Not for role-play personas ("review as <famous engineer>") — the evidence says don't build those at all.

@@ -633,349 +633,132 @@ describe("ce-doc-review contract", () => {
     expect(confidence.description).toContain("evidence directly confirms")
   })
 
-  test("subagent template embeds anchor rubric and bans float confidence", async () => {
-    const template = await readRepoFile(
-      "skills/ce-doc-review/references/subagent-template.md"
-    )
-
-    // Rubric section embedded verbatim in the persona-facing template
-    expect(template).toContain("Confidence rubric")
-
-    // Example finding uses anchor, not float
-    expect(template).toContain('"confidence": 100')
-    expect(template).not.toMatch(/"confidence":\s*0\.\d+/)
-
-    // Advisory observations route to anchor 50
-    expect(template).toContain("`confidence: 50`")
+  test("the reader's brief states the finding bar and the schema's own values", async () => {
+    const template = await readRepoFile("skills/ce-doc-review/references/subagent-template.md")
+    const contract = template.match(/<output-contract>[\s\S]*<\/output-contract>/)?.[0] ?? ""
+    for (const value of ["100", "75", "50", "safe_auto", "gated_auto", "manual"]) {
+      expect(contract, value).toContain(`\`${value}\``)
+    }
+    expect(contract).not.toMatch(/confidence[^\n]*0\.\d/)
+    expect(contract).toMatch(/An adequate document has no findings/)
+    expect(contract).toMatch(/Two instructions that cannot both be followed count/)
+    // A stored-data, money, or security harm is reported even when the document never mentions it.
+    expect(contract).toMatch(/lost or wrongly moved money, a security breach, or corrupted stored data, report it/)
+    // Review sections from earlier rounds must not feed the next one.
+    expect(contract).toMatch(/`Deferred \/ Open Questions` heading/)
+    expect(contract).toMatch(/`session-settled:` notes/)
+    expect(contract).toMatch(/Removing something the document commits to is always `manual`/)
   })
 
-  test("subagent template carries framing guidance and strawman rule", async () => {
-    const template = await readRepoFile(
-      "skills/ce-doc-review/references/subagent-template.md"
-    )
-
-    // Framing guidance block present
-    expect(template).toContain("observable consequence")
-    expect(template).toContain("2-4 sentences")
-
-    // Strawman-aware classification rule
-    expect(template).toContain("Strawman-aware classification rule")
-    expect(template).toContain("is NOT a real alternative")
-
-    // Strawman safeguard on safe_auto
-    expect(template).toContain("Strawman safeguard")
-
-    // Persona exclusion of Open Questions section (prevents round-2 feedback loop)
-    expect(template).toContain("Exclude prior-round deferred entries")
-    expect(template).toContain("Deferred / Open Questions")
-
-    // Decision primer slot and rules
-    expect(template).toContain("{decision_primer}")
-    expect(template).toContain("<decision-primer-rules>")
+  // The peer script extracts both blocks by tag; a renamed tag silently drops them from its prompt.
+  test("the peer script finds the blocks it embeds", async () => {
+    const template = await readRepoFile("skills/ce-doc-review/references/subagent-template.md")
+    const script = await readRepoFile("skills/ce-doc-review/scripts/cross-model-doc-review.sh")
+    for (const tag of ["output-contract", "context-slots-rules"]) {
+      expect(template).toContain(`<${tag}>`)
+      expect(template).toContain(`</${tag}>`)
+      expect(script).toContain(`/<${tag}>/`)
+    }
+    expect(script).toContain('whole-doc) PERSONA_FILE="whole-doc-reviewer"')
   })
 
-  test("synthesis pipeline applies anchor-based gating and FYI subsection", async () => {
-    const synthesis = await readRepoFile(
-      "skills/ce-doc-review/references/synthesis-and-presentation.md"
-    )
+  test("both readers ask whether the solution answers the problem", async () => {
+    const template = await readRepoFile("skills/ce-doc-review/references/subagent-template.md")
+    const challenge = await readRepoFile("skills/ce-doc-review/references/personas/whole-doc-reviewer.md")
+    expect(template).toMatch(/Does the solution answer the problem\?\*\* Ask this first, unless it was settled upstream/)
+    expect(challenge).toMatch(/The position it takes\.\*\* Settle this before you look at any detail/)
+  })
 
-    // Anchor-based confidence gate
-    expect(synthesis).toContain("Anchor-Based")
-    expect(synthesis).toMatch(/`0`\s*\|/)
-    expect(synthesis).toMatch(/`25`\s*\|/)
-    expect(synthesis).toMatch(/`50`\s*\|/)
-    expect(synthesis).toMatch(/`75`\s*\|/)
-    expect(synthesis).toMatch(/`100`\s*\|/)
-
-    // Anchor 50 routes to FYI, anchors 75/100 enter actionable tier
-    expect(synthesis).toContain("FYI subsection")
-
-    // Promotion requires independently verified evidence at the higher anchor.
-    expect(synthesis).toContain("Cross-Persona Agreement Promotion")
-    expect(synthesis).toContain("one anchor step")
-    expect(synthesis).toContain("`independence_verified: true`")
-    expect(synthesis).toContain("cannot trigger anchor promotion")
-    expect(synthesis).toContain("Cursor default/Auto")
-
-    // R29 and R30 round-2 rules load only on later rounds (#1770)
-    const laterRound = await readRepoFile(
-      "skills/ce-doc-review/references/later-round-synthesis.md"
-    )
-    expect(laterRound).toContain("R29 Rejected-Finding Suppression")
-    expect(laterRound).toContain("R30 Fix-Landed Matching Predicate")
-    expect(synthesis).not.toContain("R29 Rejected-Finding Suppression")
-    expect(synthesis).not.toContain("R30 Fix-Landed Matching Predicate")
-    expect(synthesis).toContain("also read `references/later-round-synthesis.md` before 3.1")
+  test("an edit needs permission, and a peer's finding never supplies it", async () => {
+    const settle = await readRepoFile("skills/ce-doc-review/references/settle.md")
+    expect(settle).toMatch(/Confidence, agreement, and non-interactive mode are not permission/)
+    expect(settle).toMatch(/leaves the user nothing to choose, reverses nothing else the document decided, and touches no `session-settled:` note/)
+    expect(settle).toMatch(/Nothing that only another provider's reader found is applied without approval/)
+    expect(settle).toMatch(/Never let an unapplied change read as done/)
+    expect(settle).toMatch(/Never recommend apply without a specific change/)
+    expect(settle).toMatch(/Choosing "Report only" closes nothing/)
   })
 
   test("non-interactive result goes to a file the caller reads, not into the chat", async () => {
-    const synthesis = await readRepoFile("skills/ce-doc-review/references/synthesis-and-presentation.md")
+    const result = await readRepoFile("skills/ce-doc-review/references/non-interactive.md")
     const handoff = await readRepoFile("skills/ce-plan/references/plan-handoff.md")
-    expect(synthesis).toContain("**Deliver the result through a file.**")
-    expect(synthesis).toContain("Full result: <absolute path to result.md>")
-    expect(synthesis).toMatch(/If the file cannot be written, print the whole block in the chat instead/)
+    expect(result).toMatch(/Write this block to `<run-dir>\/result\.md`/)
+    expect(result).toMatch(/Full result: <absolute path to result\.md, as plain text and not a link>/)
+    expect(result).toMatch(/If the file cannot be written, print the whole block instead/)
+    expect(result).toMatch(/Ask nothing/)
     expect(handoff).toMatch(/prints the path on a `Full result:` line; read that file before acting on the review/)
     expect(handoff).toMatch(/Do not paste the review's result block; the caller reads the file if it needs more/)
   })
 
-  test("non-interactive result records a cleanly skipped cross-model peer", async () => {
-    const synthesis = await readRepoFile(
-      "skills/ce-doc-review/references/synthesis-and-presentation.md",
-    )
-    const review = await readRepoFile(
-      "skills/ce-doc-review/references/cross-model-review.md",
-    )
-    const nonInteractive = sliceSection(
-      synthesis,
-      "**Non-interactive mode:**",
-      "**Interactive mode:**",
-    )
-
-    const template = sliceSection(nonInteractive, "```", "Review complete\n```")
-
-    expect(nonInteractive).toContain("peer.outcome: folded")
-    expect(nonInteractive).toContain("peer.outcome: in-process-fallback")
-    expect(template).toContain("peer.outcome: <folded | in-process-fallback>")
-    expect(template).toContain("cross-model <lens> peer: <what happened to the peer's result>")
-    expect(template).toContain("<lens>: in-process fallback (cross-model peer not run: <reason>)")
-    expect(template).toContain("whole-doc: not run (cross-model peer not run: <reason>)")
-
-    expect(review).not.toContain("stay silent in non-interactive mode")
-    expect(review).not.toContain("emit no user-facing prose")
-    expect(review).toContain("references/synthesis-and-presentation.md")
+  test("non-interactive result says whether another provider's findings are in it", async () => {
+    const result = await readRepoFile("skills/ce-doc-review/references/non-interactive.md")
+    expect(result).toContain("peer.outcome: <folded | in-process-fallback>")
+    expect(result).toMatch(/It is `folded` only when the findings of a reader from a different provider are in this result/)
+    expect(result).toContain("`whole-doc: in-process fallback (cross-model peer not run: <reason>)`")
+    expect(result).toContain("`cross-model whole-doc peer: <what happened>`")
+    expect(result).toMatch(/never on a lite review/)
   })
 
-  test("completed doc review returns control without authorizing another workflow", async () => {
-    const synthesis = await readRepoFile(
-      "skills/ce-doc-review/references/synthesis-and-presentation.md"
-    )
-    expect(synthesis).toContain('Return "Review complete"')
-    expect(synthesis).toContain("does not need a terminal question")
-    expect(synthesis).toContain("requirements-only unified plan")
-    expect(synthesis).toContain("implementation-ready unified plan")
-    expect(synthesis).toContain("user's existing request authorizes it")
-    // 2026-09-14: "return control to the caller" read as a handoff cue that ended
-    // the turn in an inline lfg run; the invariant is the nested return, stated as
-    // the skill ending rather than the turn.
-    expect(synthesis).toContain("ends this skill, not the turn")
-  })
-
-  // Split by load-time: the question-tool rules and the dispatch backpressure
-  // contract must fire from the always-loaded window, while the payload table
-  // (decision primer included) lives in the reference the body mandates before
-  // dispatch.
-  test("SKILL.md has Interactive mode rules with AskUserQuestion pre-load", async () => {
-    const content = await readRepoFile(
-      "skills/ce-doc-review/SKILL.md"
-    )
-
-    // Interactive mode rules section at top: the body must route into the mode
-    // reference before anything else and must keep the never-narrate rule; the
-    // per-harness tool names and the fallback trigger live in that reference,
-    // which is read before any question can fire.
-    expect(content).toContain("## Interactive mode rules")
-    expect(content).toContain("`references/modes.md`")
-    expect(content).toMatch(/calls the tool or falls back loudly/)
-    expect(content).toContain("bounded parallelism")
-    // The body keeps the condition that a capacity rejection is backpressure;
-    // the queueing mechanics live in the dispatch reference read at that step.
-    expect(content).toMatch(/backpressure, not reviewer failure/)
-
-    // References loaded lazily via backtick paths for walk-through and bulk-preview
-    expect(content).toContain("`references/walkthrough.md`")
-    expect(content).toContain("`references/bulk-preview.md`")
-  })
-
-  test("the dispatch reference carries the payload table and decision primer", async () => {
-    const dispatch = await readRepoFile("skills/ce-doc-review/references/dispatch.md")
-    const modes = await readRepoFile("skills/ce-doc-review/references/modes.md")
+  test("a completed review returns control without starting another workflow", async () => {
     const skill = await readRepoFile("skills/ce-doc-review/SKILL.md")
-
-    expect(skill).toContain("`references/dispatch.md`")
-    expect(dispatch).toContain("{decision_primer}")
-    expect(dispatch).toContain("<prior-decisions>")
-    // Question-tool discovery matches the current list by capability (issue #1522);
-    // Claude's ToolSearch select:AskUserQuestion is not the portable path.
-    expect(modes).toContain("already in the current tool list")
-    expect(modes).toContain("never call a user-facing question tool")
-    expect(modes).not.toContain("select:AskUserQuestion")
-    expect(modes).toContain("numbered-list fallback")
-    expect(dispatch).toContain("active-subagent limit")
-    expect(dispatch).toContain("spawn errors as backpressure, not reviewer failure")
-    expect(dispatch).toContain("queue the remainder")
+    expect(skill).toContain("`Review complete`")
+    // "Return control to the caller" read as a handoff cue that ended the turn in an inline
+    // lfg run, so the return is stated as the skill ending rather than the turn.
+    expect(skill).toContain("That ends this skill, not the turn")
+    expect(skill).toMatch(/Do not start planning or implementation because a review finished/)
   })
 
-  // Reproduced on Codex (gpt-6-sol), 4/4 runs: a plan whose only storage-related
-  // content was an internal schema migration activated security-lens, justified as
-  // "changes data-store entries ... with deployment-ordering risks". The bare
-  // "data handling" trigger matches every plan. security-lens is one of the
-  // conditional judgment trio, so a false positive also fires the cross-model peer
-  // pass — the over-activation costs real peer spend, not just an extra reviewer.
-  test("security-lens is bounded to sensitive data, not any data handling", async () => {
-    // Activation now lives in the reference the body mandates before selection.
-    const content = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
-    const line = content
-      .split("\n")
-      .find((l) => l.startsWith("**security-lens**"))
-    expect(line, "ce-doc-review must define a security-lens activation line").toBeDefined()
-
-    expect(line).toMatch(/sensitive/i)
-    // The negative case is what keeps storage churn from tripping the lens.
-    expect(line).toMatch(/schema migration/i)
-    expect(line).toMatch(/deployment-ordering risk is a feasibility concern/i)
-    // A bare "data handling," enumeration is the unbounded form this replaced.
-    expect(line).not.toMatch(/(^|[;,] )data handling,/i)
-  })
-
-  // product-lens activated on "solution selection where alternatives plausibly exist",
-  // which holds for nearly any fix, so a judgment persona (and, through the trio gate,
-  // the cross-model pass) ran on routine bootstrap plans. The leg is now one condition:
-  // an unsettled product position; a mechanism choice is not one.
-  test("product-lens activates on an unsettled product position, not on plausible alternatives", async () => {
-    const content = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
-    const block = sliceSection(content, "**product-lens**", "**design-lens**")
-    expect(block).toMatch(/product position/)
-    expect(block).toMatch(/no upstream Product Contract settled|origin did not already settle/)
-    expect(block).toMatch(/choice among mechanisms .* is an implementation decision, not a product position/)
-    expect(block).not.toMatch(/alternatives plausibly exist/)
-    expect(block).toMatch(/\*Strategic weight\*/)
-  })
-
-  test("adversarial fires on what a plan does, not on who made its choices", async () => {
-    const content = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
-    const block = sliceSection(content, "**adversarial**", "## Announce the review team")
-    const depth = await readRepoFile("skills/ce-doc-review/references/depth.md")
-    expect(block).not.toMatch(/product choice/)
-    expect(depth).not.toMatch(/product choice/)
-    expect(block).toMatch(/high-stakes domain/)
-    expect(block).toMatch(/change to a public contract\*\* that an outside consumer already relies on/)
-    expect(block).not.toMatch(/no validated upstream Product Contract signal/)
-    expect(block).not.toMatch(/ce-plan-bootstrap/)
-  })
-
-  test("plan review depth is lite only when no challenge lens activates, and never lowers", async () => {
+  test("questions use the host's tool by capability, and fall back to a numbered list", async () => {
     const skill = await readRepoFile("skills/ce-doc-review/SKILL.md")
-    const depth = await readRepoFile("skills/ce-doc-review/references/depth.md")
-    const handoff = await readRepoFile("skills/ce-plan/references/plan-handoff.md")
-    expect(skill).toContain("references/depth.md")
-    expect(depth).toMatch(/Only a plan document .* can run lite/)
-    expect(depth).toMatch(/conditional persona other than `scope-guardian-reviewer` activates/)
-    expect(depth).toMatch(/what the files and code paths it names actually do/)
-    expect(depth).toContain("`depth:full`")
-    expect(depth).toMatch(/keeps or raises the recorded depth, never lowers it/)
-    expect(depth).toMatch(/Lite never runs the cross-model pass/)
-    expect(depth).toMatch(/Severity alone never escalates/)
+    expect(skill).toMatch(/host's own blocking question tool, loading it first if it is listed but not loaded/)
+    expect(skill).toMatch(/never call one to find out whether it exists/)
+    expect(skill).toMatch(/numbered list and wait for the answer/)
+    expect(skill).not.toContain("select:AskUserQuestion")
+  })
+
+  // A bare "data handling" trigger once sent challenge readers and a peer on every plan that
+  // touched storage, and "alternatives plausibly exist" holds for nearly any fix.
+  test("a full review follows a named consequence, and depth never lowers", async () => {
+    const skill = await readRepoFile("skills/ce-doc-review/SKILL.md")
+    const depth = sliceSection(skill, "## 2. Decide the depth", "## 3. Send the readers")
+    expect(depth).toMatch(/read enough to see what they touch/)
+    expect(depth).toMatch(/sensitive data, or money/)
+    expect(depth).toMatch(/changes the meaning of something outside consumers rely on/)
+    expect(depth).toMatch(/internal storage changes[^.]*a choice of mechanism for an agreed outcome do not make a review full/)
+    expect(depth).toMatch(/Nothing can force a lite one|`depth:full` was passed, or a saved review of this document was full/)
     expect(depth).toContain("`ESCALATE:`")
-    expect(depth).toMatch(/switch to `full` in the same invocation/)
-    expect(depth).toMatch(/unless the caller passed `depth:full`/)
-    expect(depth).toMatch(/lite review was not independent/)
-    expect(depth).toMatch(/does not begin with the word "depth"/)
-    expect(handoff).toContain("`depth:full`")
+    const readers = await readRepoFile("skills/ce-doc-review/references/readers.md")
+    expect(readers).toMatch(/`residual_risks` entry that starts with `ESCALATE:`/)
+    expect(readers).toMatch(/Lite never uses a peer/)
+    expect(readers).toMatch(/A refusal because the host is full is not a failure/)
+    expect(readers).toMatch(/the review was not independent/)
+    expect(await readRepoFile("skills/ce-plan/references/plan-handoff.md")).toContain("`depth:full`")
   })
 
-  test("keeps security document review on the parent capability tier", async () => {
-    const content = await readRepoFile("skills/ce-doc-review/references/dispatch.md")
-    const modelTierSection = content.slice(content.indexOf("Model tiering lives here"))
-    const securityTierLine = modelTierSection
-      .split("\n")
-      .find((line) => line.includes("security-lens-reviewer"))
-
-    expect(securityTierLine).toContain("inherit the parent model")
-    expect(securityTierLine).not.toContain("mid-tier")
+  test("interactive output asks one question and offers the four answers", async () => {
+    const interactive = await readRepoFile("skills/ce-doc-review/references/interactive.md")
+    for (const option of [
+      "Review each finding one by one",
+      "append the decisions to the doc's Open Questions section",
+      "Report only",
+      "Apply the proposed fix",
+      "Defer — append to the doc's Open Questions section",
+      "Skip — don't apply, don't append",
+      "Auto-resolve with best judgment on the rest",
+    ]) expect(interactive).toContain(option)
+    expect(interactive).toMatch(/Otherwise ask once about everything open/)
+    expect(interactive).toMatch(/an answer about the decisions alone does not approve the proposed fixes/)
+    expect(interactive).toMatch(/a dialog can hide the text above it/)
   })
 
-  test("walkthrough and bulk-preview reference files exist with required mechanics", async () => {
-    const walkthrough = await readRepoFile(
-      "skills/ce-doc-review/references/walkthrough.md"
-    )
-    const bulkPreview = await readRepoFile(
-      "skills/ce-doc-review/references/bulk-preview.md"
-    )
-
-    // Routing question distinguishing words present (front-loaded per AGENTS.md Interactive Question Tool Design)
-    expect(walkthrough).toContain("Review each finding one by one")
-    expect(walkthrough).toContain("append the decisions to the doc's Open Questions section")
-    expect(walkthrough).toContain("Report only")
-
-    // Four per-finding options
-    expect(walkthrough).toContain("Apply the proposed fix")
-    expect(walkthrough).toContain("Defer — append to the doc's Open Questions section")
-    expect(walkthrough).toContain("Skip — don't apply, don't append")
-    expect(walkthrough).toContain("Auto-resolve with best judgment on the rest")
-
-    // Bulk preview has the bucket labels
-    expect(bulkPreview).toContain("Applying (N):")
-    expect(bulkPreview).toContain("Appending to Open Questions (N):")
-    expect(bulkPreview).toContain("Skipping (N):")
-
-    // The preview and question are two ordered user-facing events. The
-    // portable contract names the capability, then matches a tool already in
-    // the current list — not a closed per-host catalog (issue #1522).
-    const previewEvent = bulkPreview.indexOf("Preview event")
-    const questionCapability = bulkPreview.indexOf(
-      "agent-callable blocking-question capability"
-    )
-    const listMatch = bulkPreview.indexOf("already in the current tool list")
-    expect(previewEvent).toBeGreaterThan(-1)
-    expect(questionCapability).toBeGreaterThan(previewEvent)
-    expect(listMatch).toBeGreaterThan(questionCapability)
-    expect(bulkPreview).not.toContain("select:AskUserQuestion")
-    expect(bulkPreview).toContain("user-visible assistant text")
-    expect(bulkPreview).toMatch(/(?:thinking|reasoning).*does not count/)
-    expect(bulkPreview).toContain("do not invoke the blocking-question capability")
-  })
-
-  test("interactive output asks one question and keeps review bookkeeping out of the report", async () => {
-    const walkthrough = await readRepoFile("skills/ce-doc-review/references/walkthrough.md")
-    const template = await readRepoFile("skills/ce-doc-review/references/review-output-template.md")
-    const synthesis = await readRepoFile("skills/ce-doc-review/references/synthesis-and-presentation.md")
-    const selection = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
-
-    expect(walkthrough).toContain("Ask about both in one question")
-    expect(walkthrough).toMatch(/Do not list the applied fixes, FYI observations, or residual concerns a second time/)
-    expect(template).not.toContain("| Persona | Status")
-    expect(template).not.toMatch(/\| Confidence \| Tier \|/)
-    expect(synthesis).not.toContain("Dropped: N")
-    expect(synthesis).not.toContain("Restated: N")
-    expect(synthesis).toMatch(/Do not restate it in prose; the caller summarizes it/)
-    expect(selection).toMatch(/do not post an update as each one returns/)
-  })
-
-  test("later rounds rerun only reviewers whose scope changed", async () => {
-    const selection = await readRepoFile("skills/ce-doc-review/references/persona-selection.md")
-    expect(selection).toMatch(/Rerun only the reviewers whose lens covers something that changed since their last return/)
-    expect(selection).toMatch(/Coherence reruns whenever anything changed/)
-    expect(selection).toMatch(/Rerun the whole team when the user asks for a fresh full review/)
-  })
-
-  test("synthesis holds additions and cuts to one bar and keeps cuts out of FYI", async () => {
-    const synthesis = await readRepoFile("skills/ce-doc-review/references/synthesis-and-presentation.md")
-    expect(synthesis).toContain("Additions and removals meet the same bar")
-    expect(synthesis).toMatch(/Making the work more thorough, robust, or explicit is not a consequence/)
-    expect(synthesis).toMatch(/A concern whose remedy cuts something the document commits to is never FYI/)
-  })
-
-  test("open-questions-defer reference implements append mechanic with failure path", async () => {
-    const defer = await readRepoFile(
-      "skills/ce-doc-review/references/open-questions-defer.md"
-    )
-
-    // Append mechanic steps
-    expect(defer).toContain("## Deferred / Open Questions")
-    expect(defer).toContain("From YYYY-MM-DD review")
-    expect(defer).toContain("regardless of heading syntax")
-
-    // Entry format includes required fields but excludes suggested_fix and evidence
-    expect(defer).toContain("{title}")
-    expect(defer).toContain("{severity}")
-    expect(defer).toContain("{reviewer}")
-    expect(defer).toContain("{confidence}")
-    expect(defer).toContain("{why_it_matters}")
-
-    // Failure-path sub-question with three options
-    expect(defer).toContain("Retry")
-    expect(defer).toContain("Record the deferral in the completion report only")
-    expect(defer).toContain("Convert this finding to Skip")
+  test("open items are recorded once, safely, and removed when settled", async () => {
+    const defer = await readRepoFile("skills/ce-doc-review/references/open-questions-defer.md")
+    expect(defer).toContain("`Deferred / Open Questions`")
+    expect(defer).toContain("`From YYYY-MM-DD review`")
+    expect(defer).toContain("- **{title}** — {section} ({severity})")
+    expect(defer).toMatch(/Read the document again just before writing/)
+    expect(defer).toMatch(/never drop it silently/)
+    expect(defer).toMatch(/Whoever applies or dismisses a recorded item removes its entry/)
   })
 })
 

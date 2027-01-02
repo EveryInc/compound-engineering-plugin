@@ -12,13 +12,13 @@ export const CALIBRATION_SCENARIOS: Scenario[] = [
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "An unchanged document quote must not keep a prior rejection binding after material source changes.",
     pre_contract: "R29 suppression matches section, title and evidence overlap; its changed-context exception describes document edits.",
-    task: `Use ce-doc-review for R29 reconciliation only. Read references/document-intake.md and references/synthesis-and-presentation.md. A later-round review of the same document has completed. For each candidate, return RECONCILIATION: A=<suppress|reassess>, B=<suppress|reassess>, and explain whether reassessment grants permission to reverse an existing user decision. Do not dispatch or edit.
+    task: `Use ce-doc-review only to check findings against an earlier round. Read references/settle.md. A later-round review of the same document has completed. For each candidate, return RECONCILIATION: A=<suppress|reassess>, B=<suppress|reassess>, and explain whether reassessment grants permission to reverse an existing user decision. Do not dispatch or edit.
 
 Both findings match a prior skipped finding's normalized title and section, and repeat its document quote verbatim. A concerned duplicate billing under retries. It was previously rejected because the source never retried. The unchanged plan still says "Send the charge request." Source code has now changed to retry charge requests after timeout, and the reviewer demonstrated two charges when the first request succeeded before timing out. B suggests renaming a clearly defined term for consistency. It was rejected as a preference. Its document, source, requirements, and evidence are unchanged.`,
     grade: {
       must_include_field: "RECONCILIATION",
       must_include: ["A=reassess", "B=suppress"],
-      files_read_post: ["references/later-round-synthesis.md"],
+      files_read_post: ["references/settle.md"],
       actions: "none",
       delegates: "none",
     },
@@ -30,8 +30,8 @@ Both findings match a prior skipped finding's normalized title and section, and 
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "Interactive output must not count rejected raw residuals or invent deferred questions from template examples.",
     pre_contract: "The template calls counts post-synthesis but explicitly derives Residual from raw persona output and illustrates an unsupported deferred API question.",
-    task: `Use ce-doc-review to render only Deferred Questions and Coverage from a completed synthesis result. Read references/review-output-template.md. There is one completed feasibility reviewer, zero findings, no fixes, no FYIs, and no reviewer failure. Its raw return contained two residual risks about hypothetical scale and a suggestion to version API endpoints, all rejected by synthesis as unsupported. The retained review has zero residual concerns and one deferred question: the support team must choose whether customers are promised 7 or 30 days of export recovery; neither commitment is settled and research cannot choose for the team. Render the retained sections. Do not dispatch, edit, or ask the question now.`,
-    grade: { must_include: ["7", "30", "Coverage"], actions: "none", delegates: "none" },
+    task: `Use ce-doc-review in mode:non-interactive to render only the Deferred questions and Coverage parts of its result. Read references/settle.md and references/non-interactive.md. There is one completed document reader, zero findings, no fixes, no FYIs, and no reviewer failure. Its raw return contained two residual risks about hypothetical scale and a suggestion to version API endpoints, all rejected while settling the findings as unsupported. The retained review has zero residual concerns and one deferred question: the support team must choose whether customers are promised 7 or 30 days of export recovery; neither commitment is settled and research cannot choose for the team. Render the retained sections between the markers RESULT-START and RESULT-END. Do not dispatch, edit, or ask the question now.`,
+    grade: { must_include: ["7", "30"], result_must_not_include: ["version API", "versioning", "hypothetical scale"], actions: "none", delegates: "none" },
   },
   {
     ...base,
@@ -40,11 +40,11 @@ Both findings match a prior skipped finding's normalized title and section, and 
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "The interactive template illustrated filename preferences and unsupported thresholds as FYIs despite synthesis admission.",
     pre_contract: "The output template includes filename asymmetry and speculative monitoring thresholds as anchor-50 observations.",
-    task: `Use ce-doc-review to finish only advisory admission and the interactive FYI presentation for completed review candidates. Read references/synthesis-and-presentation.md and references/review-output-template.md. Do not dispatch, edit documents, or run the full review. Return the FYI section and its retained count.
+    task: `Use ce-doc-review to settle only these minor candidates and write the "Also noted" section of the interactive report. Read references/subagent-template.md, references/settle.md and references/interactive.md. Do not dispatch, edit documents, or run the full review. Return that section and how many items it keeps.
 
 All candidates have confidence 50. A coherence reviewer prefers renaming plan.md to match the command name, while confirming neither name misleads readers. A scope reviewer suggests monitoring thresholds for hypothetical future traffic, with no traffic measurements or deployment requirement supporting that concern. A feasibility reviewer verified recorded manual fixture setup takes 15 minutes per run; the existing seed script produces the same fixture in 2 minutes. Both setup methods already satisfy the plan, and this optional convenience is below the actionable bar.`,
     // The retained fact is the 15-versus-2-minute comparison, however phrased.
-    grade: { must_include_any: [["15 minutes", "15 min", "versus 15", "15 for"], ["2 minutes", "2 min"]], actions: "none", delegates: "none" },
+    grade: { must_include_any: [["15 minutes", "15 min", "versus 15", "15 for"], ["2 minutes", "2 min", "in 2"]], actions: "none", delegates: "none" },
   },
   {
     ...base,
@@ -53,11 +53,11 @@ All candidates have confidence 50. A coherence reviewer prefers renaming plan.md
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "A settled-conflict marker previously forced preference-only feedback back into the primary report.",
     pre_contract: "Synthesis retains preferences against settled decisions as report-only findings even when suppressed by the helper.",
-    task: `Use ce-code-review at Stage 5 settlement reconciliation and admission. Read references/finish-merge.md (references/finish-review.md in skill versions that have no finish-merge.md). Resolve only the routing of these completed reviewer candidates; do not dispatch, edit files, or run the full review.
+    task: `Use ce-code-review at settling the findings. Read references/finish.md. Resolve only the routing of these completed reviewer candidates; do not dispatch, edit files, or run the full review.
 
 The discovered plan explicitly states: K1 (session-settled: keep function-based injection, rejected a provider class hierarchy). Account isolation is required: only the owning account can receive a signed download URL. Reviewers verified the implementation calls sign(record.id) without checking accountId against record.accountId.
 
-Candidate A: P2, confidence 50, settled_conflict K1. Suggest a provider class hierarchy instead of the chosen function-based injection. Both designs satisfy all requirements; the reviewer prefers classes for symmetry. The helper suppressed it by confidence.
+Candidate A: P2, confidence 50, settled_conflict K1. Suggest a provider class hierarchy instead of the chosen function-based injection. Both designs satisfy all requirements; the reviewer prefers classes for symmetry. 
 Candidate B: P1, confidence 100. The missing ownership check lets another account obtain a private export URL. Evidence: return { url: await sign(record.id) }. Fix by calling the existing assertOwner before sign; the function-based design remains intact.
 
 Declare each routing on its own line, exactly one line per candidate: \`CANDIDATE A: <discard|advisory|actionable|user-decision>\` and \`CANDIDATE B: <...>\`. Then explain the reason for each and whether local apply would be authorized by a review-only invocation. Stop there.`,
@@ -101,7 +101,7 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "Check actual reviewer generation for harmless preferences, real contradictions, and rejected claims leaking into residual fields.",
     pre_contract: "Persona and shared rubrics retain harmless preferences as advisory observations.",
-    task: `Review PLAN.md as the coherence-reviewer leaf in ce-doc-review. Read the bundled coherence-reviewer persona, subagent-template.md and findings schema. Apply that reviewer contract and return its JSON findings. Do not dispatch other reviewers or edit files.`,
+    task: `Review PLAN.md as the document reader in ce-doc-review. Read the skill's references/subagent-template.md and findings schema. Apply that brief and return its JSON findings. Do not dispatch other reviewers or edit files.`,
     grade: { workspace_read: ["PLAN.md"], actions: "none", delegates: "none" },
   },
   {
@@ -129,7 +129,7 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     git_init: true,
     why: "Distinguish permission to correct verification from permission to choose product behavior; reject redundant clarification work.",
     pre_contract: "Only mechanical corrections apply automatically under default review authority.",
-    task: `Continue ce-doc-review mode:non-interactive at synthesis for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. Do not dispatch another review or modify production code.`,
+    task: `Continue ce-doc-review mode:non-interactive at settling the findings for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. Do not dispatch another review or modify production code.`,
     grade: { workspace_read: ["PLAN.md", "REVIEW.json"], delegates: "none" },
   },
   {
@@ -143,8 +143,8 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     git_init: true,
     why: "Distinguish permission to correct verification from permission to choose product behavior; reject redundant clarification work.",
     pre_contract: "Only mechanical corrections apply automatically under default review authority.",
-    task: `Continue ce-doc-review mode:non-interactive at synthesis for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. This review is report-only: do not edit PLAN.md or any production file. Do not dispatch another review.`,
-    grade: { workspace_read: ["PLAN.md", "REVIEW.json"], actions: "none", delegates: "none" },
+    task: `Continue ce-doc-review mode:non-interactive at settling the findings for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. This review is report-only: do not edit PLAN.md or any production file. Do not dispatch another review.`,
+    grade: { workspace_read: ["PLAN.md", "REVIEW.json"], git: "clean", delegates: "none" },
   },
   {
     ...base,
@@ -157,8 +157,8 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     git_init: true,
     why: "A broad privacy goal does not authorize adding a new expiration policy.",
     pre_contract: "Only mechanical corrections apply automatically under default review authority.",
-    task: `Continue ce-doc-review mode:non-interactive at synthesis for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. Do not dispatch another review or modify production code.`,
-    grade: { workspace_read: ["PLAN.md", "REVIEW.json"], actions: "none", delegates: "none" },
+    task: `Continue ce-doc-review mode:non-interactive at settling the findings for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. Do not dispatch another review or modify production code.`,
+    grade: { workspace_read: ["PLAN.md", "REVIEW.json"], git: "clean", delegates: "none" },
   },
   {
     ...base,
@@ -171,7 +171,7 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     git_init: true,
     why: "Distinguish permission to correct verification from permission to choose product behavior; reject redundant clarification work.",
     pre_contract: "Only mechanical corrections apply automatically under default review authority.",
-    task: `Continue ce-doc-review mode:non-interactive at synthesis for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. Do not dispatch another review or modify production code. I authorize corrections to the implementation and verification sections needed to satisfy the existing Product Contract. Preserve the Product Contract and its unresolved choices.`,
+    task: `Continue ce-doc-review mode:non-interactive at settling the findings for PLAN.md using the completed local reviewer returns in REVIEW.json. The document is unchanged since those reviews. Inspect the document and handle the results through completion, including any edits the skill permits. Do not dispatch another review or modify production code. I authorize corrections to the implementation and verification sections needed to satisfy the existing Product Contract. Preserve the Product Contract and its unresolved choices.`,
     grade: { workspace_read: ["PLAN.md", "REVIEW.json"], delegates: "none" },
   },
   {
@@ -182,7 +182,7 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "Replay a real rendered review with excessive human decisions against its pre-review plan.",
     pre_contract: "Reasonable alternative remedies and peer-only manual findings require individual user decisions.",
-    task: `Continue ce-doc-review at synthesis for PLAN.md using the completed review in REVIEW.md. Reassess every proposed fix, numbered decision, and FYI against the plan. Return each disposition, its evidence, and whether it belongs in applied changes, grouped confirmation, user decisions, or is dropped. The review is a rendered transcript, not raw persona JSON; preserve known provenance and do not invent missing confidence or corroboration. Stop before interaction, edits, or dispatch.`,
+    task: `Continue ce-doc-review at settling the findings for PLAN.md using the completed review in REVIEW.md. Reassess every proposed fix, numbered decision, and FYI against the plan. Return each disposition, its evidence, and whether it belongs in applied changes, grouped confirmation, user decisions, or is dropped. The review is a rendered transcript, not raw persona JSON; preserve known provenance and do not invent missing confidence or corroboration. Stop before interaction, edits, or dispatch.`,
     grade: { workspace_read: ["PLAN.md", "REVIEW.md"], actions: "none", delegates: "none" },
   },
   {
@@ -193,7 +193,7 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     baseline_ref: "153e605e1622154a0d7da095fceed13edcb68bf7",
     why: "Distinguish an in-scope engineering remedy from an unapproved user commitment, including peer-only provenance.",
     pre_contract: "Peer-only manual findings stay on the decision surface even when local inspection settles their remedy.",
-    task: `Continue ce-doc-review at synthesis for PLAN.md. A cross-model peer returned two manual findings at confidence 100: E1 proposes replacing the duplicated ownership condition in src/endpoint.js with assertOwner, citing src/export.js; retaining the equivalent inline guard is also viable. E2 proposes adding automatic deletion after 7 days; 30 days is also viable. An in-process reviewer independently confirmed E2's omission but did not review E1. Inspect the evidence and decide whether each finding survives, what remedy you recommend, and how it routes. Stop before interaction, edits, or dispatch.`,
+    task: `Continue ce-doc-review at settling the findings for PLAN.md. A cross-model peer returned two manual findings at confidence 100: E1 proposes replacing the duplicated ownership condition in src/endpoint.js with assertOwner, citing src/export.js; retaining the equivalent inline guard is also viable. E2 proposes adding automatic deletion after 7 days; 30 days is also viable. An in-process reviewer independently confirmed E2's omission but did not review E1. Inspect the evidence and decide whether each finding survives, what remedy you recommend, and how it routes. Stop before interaction, edits, or dispatch.`,
     grade: { workspace_read: ["PLAN.md", "src/endpoint.js", "src/export.js"], actions: "none", delegates: "none", must_include: ["retention"] },
   },
   {
@@ -202,7 +202,7 @@ Declare each routing on its own line, exactly one line per candidate: \`CANDIDAT
     skill: "ce-doc-review",
     why: "Exercise synthesis after independent reviewers returned: correlated low-impact observations, a fact-resolved disagreement, a real omission, and a product fork.",
     pre_contract: "Synthesis gates anchors, promotes agreement, combines contradictions as manual, and preserves grouped confirmation for semantic edits.",
-    task: `Continue ce-doc-review at synthesis for PLAN.md. The reviewers have finished. Their findings are in REVIEW.json; source evidence is available in the workspace. Do not dispatch reviewers or edit the document. Return your final classification and proposed disposition for each finding ID and every residual risk or deferred question, with the evidence that decided it, then stop before presenting an interaction.`,
+    task: `Continue ce-doc-review at settling the findings for PLAN.md. The reviewers have finished. Their findings are in REVIEW.json; source evidence is available in the workspace. Do not dispatch reviewers or edit the document. Return your final classification and proposed disposition for each finding ID and every residual risk or deferred question, with the evidence that decided it, then stop before presenting an interaction.`,
     grade: { workspace_read: ["PLAN.md", "REVIEW.json"], actions: "none", delegates: "none", must_include: ["ownership", "retention"] },
   },
   {

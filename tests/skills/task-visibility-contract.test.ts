@@ -23,10 +23,6 @@ const skills = {
   brainstorm: readRepoFile("skills/ce-brainstorm/references/phase-0.md"),
   plan: readRepoFile("skills/ce-plan/references/intake.md"),
   work: readRepoFile("skills/ce-work/references/workspace-setup.md"),
-  // 2026-09-15: ce-code-review's body pointer to this rule was removed for
-  // headroom under the Codex 8000-byte bound; the rule lives whole in
-  // references/scope.md, the body's required Stage 1 read.
-  codeReview: readRepoFile("skills/ce-code-review/references/scope.md"),
   simplify: readSkill("ce-simplify-code"),
   lfg: readSkill("lfg"),
 }
@@ -52,14 +48,6 @@ describe("task visibility contract", () => {
     const intake = readRepoFile("skills/ce-work/references/work-intake.md")
     expect(intake).toMatch(/Never use a bare U-ID or lead with the identifier/)
     expect(intake).toMatch(/full unit list is visible.*do not repeat ordinal counts/s)
-  })
-
-  // The peer-task rule lives at the routing boundary that starts the peer, which is the
-  // reference ce-code-review's spine mandates before any dispatch.
-  test("code review surfaces only a cross-model pass that actually started", () => {
-    const route = readRepoFile("skills/ce-code-review/references/select-and-route.md")
-    expect(route).toMatch(/job ID is returned.*distinct task.*cross-model adversarial review/s)
-    expect(route).toMatch(/Never create this task before a peer starts/)
   })
 
   test("lfg yields task-surface ownership to child skills and refreshes on return", () => {

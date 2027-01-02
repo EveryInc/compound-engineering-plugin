@@ -24,13 +24,8 @@ const DOC_REVIEW_BODY = readFileSync(
   "utf8",
 )
 
-const DOC_REVIEW_MODES = readFileSync(
-  path.join(process.cwd(), "skills/ce-doc-review/references/modes.md"),
-  "utf8",
-)
-
 const DOC_REVIEW_INTAKE = readFileSync(
-  path.join(process.cwd(), "skills/ce-doc-review/references/document-intake.md"),
+  path.join(process.cwd(), "skills/ce-doc-review/references/intake.md"),
   "utf8",
 )
 
@@ -161,22 +156,17 @@ describe("ce-plan post-generation menu routing", () => {
   })
 
   test("caller and callee responsibilities stay explicit in failure paths", () => {
-    // The argument contract and the missing-path failure text moved into the
-    // references the body mandates (modes.md at mode detection, document-intake.md
-    // at Phase 1); the no-self-invocation and no-caller-routing rules are checked
-    // across the whole always-loaded body plus those two files.
-    const DOC_REVIEW_CONTRACT = DOC_REVIEW_MODES + DOC_REVIEW_INTAKE
     expect(
-      /\*\*Non-interactive argument contract:\*\*/.test(DOC_REVIEW_CONTRACT),
+      /\*\*`mode:non-interactive <path>`\*\*[^\n]*asks nothing and returns a result/.test(DOC_REVIEW_BODY),
       "ce-doc-review must present mode:non-interactive as its input contract, not as an instruction to invoke itself.",
     ).toBe(true)
     expect(
-      DOC_REVIEW_CONTRACT.includes(
+      DOC_REVIEW_INTAKE.includes(
         "Review failed: non-interactive mode requires a document path. Expected arguments: mode:non-interactive <path>",
       ),
       "ce-doc-review's missing-path error must report the expected arguments without telling the skill to re-invoke itself.",
     ).toBe(true)
-    const DOC_REVIEW_ALL = DOC_REVIEW_BODY + DOC_REVIEW_CONTRACT
+    const DOC_REVIEW_ALL = DOC_REVIEW_BODY + DOC_REVIEW_INTAKE
     expect(
       /re-invoke/i.test(DOC_REVIEW_ALL),
       "ce-doc-review validation errors must state the required correction and stop, not ambiguously tell the running workflow to re-invoke.",
@@ -188,7 +178,8 @@ describe("ce-plan post-generation menu routing", () => {
       "ce-doc-review must own only its argument and execution contracts; caller-side routing belongs in ce-plan.",
     ).toBe(false)
     expect(
-      DOC_REVIEW_BODY.match(/\bce-doc-review\b/g)?.length,
+      // The scratch path contains the skill's name too.
+      DOC_REVIEW_BODY.replaceAll("$SCRATCH_ROOT/ce-doc-review/", "").match(/\bce-doc-review\b/g)?.length,
       "inside ce-doc-review, use direct runtime instructions instead of referring to the running skill in the third person.",
     ).toBe(1)
 

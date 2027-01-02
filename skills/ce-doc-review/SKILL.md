@@ -1,26 +1,34 @@
 ---
 name: ce-doc-review
-description: Review requirements, plans, or specs with role-specific lenses. Use when the user wants to improve an existing planning document.
+description: Review requirements, plans, or specs with independent readers. Use when the user wants to improve an existing planning document.
 argument-hint: "[mode:non-interactive] [path/to/document.{md,html}]"
 ---
 
 # Document Review
 
-Help the author finish a sound document they can use to carry out the agreed work. Find problems that would change that work's outcome or materially hinder execution, and resolve them within the authority already given. Judge the document by whether it guides correct work, not by how much detail it contains. Serious consequences warrant attention even when the defect is small. An adequate document needs no changes.
+Help the author finish a sound document that people can use to carry out the agreed work. Find what would make that work come out wrong, and fix what you already have permission to fix. Judge the document by whether it leads to the right work, not by how much detail it has. An adequate document needs no changes.
 
-Reviewer personas supply evidence; the judgment is yours. Check their claims against the whole document, project facts, and settled decisions. Correct proven errors that prevent an existing decision from being carried out, within the edit authority and reviewer requirements the synthesis reference states. Return only worthwhile improvements still needing permission, consequential choices or essential information only the user can supply, and useful observations.
+You may be the document's author, so fresh readers look for the problems. You judge what they find, against the whole document, the code, and what the user decided.
 
-**Done when:** every selected reviewer has returned or is named as failed in Coverage, retained findings have a verified consequence for the agreed work, and every authorized correction assigned to Apply has been made and checked. Report that final state through the interactive approval or decision process, or return it as structured text in non-interactive mode.
+**Done when:** every reader has returned or is named as failed, every finding you kept has a consequence you checked, and every correction you had permission to make is made and checked. What is left is a proposal the user can approve or a choice only the user can make, and it has reached the user or the calling skill.
 
-## Interactive mode rules
+## Mode
 
-**Read `references/modes.md` before anything else.** It defines how the mode is detected, the non-interactive argument contract, and the question-tool rules: match the host's blocking question tool already in the current tool list (never call a user-facing question tool to discover it), pre-load it at the top of the interactive flow if it is listed but unloaded, and fall back to a numbered list only when the harness genuinely lacks one.
+Words starting with `mode:` or `depth:` in the arguments are flags. What is left is the document's path.
 
-Either way, a question that calls for a user decision calls the tool or falls back loudly. Narrating it as plain text is a bug.
+- **Interactive** is the default. The user answers questions.
+- **`mode:non-interactive <path>`**, or its old name `mode:headless`, asks nothing and returns a result for the calling skill. It changes how open items are delivered, not how they are judged.
+- **`depth:full`** forces a full review. Nothing can force a lite one.
 
-## Artifact Root
+Ask questions with the host's own blocking question tool, loading it first if it is listed but not loaded. Match it by what it does, and never call one to find out whether it exists. Only when there is none, or a real call fails, show the options as a numbered list and wait for the answer. Never turn a question into a statement and carry on.
 
-Resolve `<root>` **only** in the no-path interactive branch, which discovers the most recent plan under `<root>/plans/`. Every other run reads the document at the path it was handed. So an absolute-path or non-interactive review — `/tmp/plan.md`, possibly outside any repo — never depends on a repo root or a CE config it does not need.
+## 1. Get the document
+
+Read each file named here in its own tool call. Some hosts cut the middle out of long output without saying so.
+
+Read `references/intake.md`. It covers a missing document, the four document types, what the user has already settled, and when a finished review can be reused. Send no reader until every path is readable on disk.
+
+Find `<root>` only when no path was given and you look for the most recent plan. A review of a given path, which may lie outside any repository, never needs it.
 
 <!-- ce-docs-root:start -->
 **Resolve the CE artifact root `<root>` before composing any artifact path.**
@@ -30,46 +38,51 @@ Resolve `<root>` **only** in the no-path interactive branch, which discovers the
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
-## Phase 1: Get and Analyze Document
+## 2. Decide the depth
 
-**Read `references/document-intake.md` now.** It covers how the document is obtained in each mode, what to do and say when no document is found, and the classification signals.
+Depth follows what a wrong document would cost, not its length. Open the files it names and read enough to see what they touch: a plan that never says "payment" still moves money when the handler it changes marks a booking paid.
 
-Two of its rules apply to every later step.
+**Full** sends a second reader to challenge the document. Use it when any of these holds:
 
-**Verify before any dispatch.** Every resolved path must be readable on disk. If one is not, dispatch **no** personas: reviewers read from the filesystem, so they cannot reach a path that exists only on an unchecked-out branch (issue #925).
+- it takes a position on what to build, why, or what comes first that a knowledgeable person could dispute and nothing upstream settled, or it commits the product to a direction
+- it affects who can get in or what they can reach, sensitive data, or money, or it moves or reshapes stored data that cannot easily be restored
+- it renames, removes, or changes the meaning of something outside consumers rely on: an API, CLI output or flag, file format, or published schema
+- it brings in a new abstraction, framework, or architecture, goes beyond the scope of its origin, or leaves a choice between approaches open
+- it is a requirements document whose premise nothing upstream settled
+- `depth:full` was passed, or a saved review of this document was full
 
-**Classify by content, not readiness labels or file path.** A unified artifact with only a Product Contract is **`unified-requirements`**; missing implementation sections are expected. Any implementation planning makes it **`unified-plan`**, including incomplete or blocked planning that needs review. Other artifacts use the legacy `requirements` / `plan` split.
+**Lite** is everything else: one reader. Reading or showing ordinary data, internal storage changes, an addition that leaves existing consumers working, and a choice of mechanism for an agreed outcome do not make a review full.
 
-HTML unified artifacts take the same routes. Every fix lands in the document's native format; never insert markdown into HTML. That reference covers ID-bearing items. Pass the classification to each persona in the `{document_type}` slot.
+When the lite reader's return carries an `ESCALATE:` entry, or a finding shows one of these consequences, send the challenge reader before you settle anything.
 
-## Phase 2: Announce and Dispatch Personas
+## 3. Send the readers
 
-Skip dispatch only when the completed-review reuse condition in `references/document-intake.md` passes; continue with that evidence at Phase 3.
+Create the run directory first. `<run-id>` is the date and time plus a short random suffix, such as `20261030-0114-a3f9c1`:
 
-**Read `references/persona-selection.md`** for each conditional persona's activation signals and the announcement format. Two of those signals over-activate on plausible evidence: the sensitive-data bound on `security-lens-reviewer`, and the challenge-surface bar on `adversarial-document-reviewer`. Then read **`references/dispatch.md`** for payload variables, slicing, model tiering, and reviewer-failure handling. For a plan, **`references/depth.md`** then decides lite or full review and owns the lite pass.
+```bash
+SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
+[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
+if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
+if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
+(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
+if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
+chmod 700 "$SCRATCH_ROOT" || exit 1;
+RUN_DIR="$SCRATCH_ROOT/ce-doc-review/<run-id>"; (umask 077; mkdir -p "$RUN_DIR") || exit 1; chmod 700 "$RUN_DIR" || exit 1; echo "$RUN_DIR"
+```
 
-The team is `coherence-reviewer` and `feasibility-reviewer` always, plus each activated conditional persona. Announce the team briefly before any dispatch, and stay quiet while reviewers run.
+Read `references/readers.md` and send them. In interactive mode, say in a sentence or two who will read the document and why. Then stay quiet until they are back, unless one fails or takes unusually long.
 
-Dispatch generic subagents with **bounded parallelism** through the platform's subagent primitive. Give each one its `references/personas/<reviewer-name>.md` as `references/dispatch.md` describes. Never dispatch a standalone agent by type or name.
+Save the document's path, the depth, and each reader's JSON in the run directory, and at the end the applied fixes and every decision with its reason, so that a later round can use them.
 
-A capacity rejection is backpressure, not reviewer failure: wait and retry. If capacity cannot recover and selected reviewers remain undispatched, collect and clean up any started cross-model jobs as `references/cross-model-review.md` describes, then stop as incomplete without synthesis, fixes, or a success handoff. Preserve collected outcomes and report which reviewers completed, failed, or could not run, and why.
+## 4. Settle and apply
 
-### Cross-Model Judgment Pass
+Read `references/settle.md`. It decides which findings stand, which you may apply, and how to write what is left.
 
-Run this pass if any of the **conditional judgment trio** was activated: `adversarial-document-reviewer`, `product-lens-reviewer`, `security-lens-reviewer`. Follow `references/cross-model-review.md`, which defines the whole pass: confirming the host, the one target and route used for the whole document, the disclosure before anything leaves the machine, and how peers are launched, collected, and folded in.
+## 5. Report
 
-The pass is additive and non-blocking: a failure or timeout stops nothing and is named in Coverage. The checkout's `cross_model_review_mode` setting is checked first and can skip the pass with a named reason. Filter recipients only when `CROSS_MODEL_PEERS` is set — unset means unfiltered, not unsanctioned. Never silently change an explicit model or recipient.
+- **Interactive:** `references/interactive.md`
+- **Non-interactive:** `references/non-interactive.md`
 
-## Phases 3-5: Synthesis, Presentation, and Next Action
+Then say `Review complete`. That ends this skill, not the turn: a skill that called this one continues in the same session. Do not start planning or implementation because a review finished. When nobody called this skill, you may name `ce-plan` as the next step for requirements or `ce-work` for a plan.
 
-Wait until every dispatched agent has returned, including any cross-model `<reviewer-name>-<provider>.json` returns. Then read `references/synthesis-and-presentation.md`. It defines synthesis, how each finding is routed by confidence and fix class, fix application, the non-interactive result format, and the handoff to the routing question. When promoting agreement, only an artifact with `independence_verified: true` counts as an independent reviewer.
-
-**Interactive mode only.** Read `references/walkthrough.md` for the routing question, the per-finding walk-through, and the completion report. Read `references/bulk-preview.md` for the preview behind the walk-through's auto-resolve. Load neither before review evidence is complete, whether newly collected or validly reused, and a non-interactive run never loads them at all — it stops at the structured review result.
-
----
-
-Read or pass only the persona prompts the current review selected, each to its own reviewer. The template and schema the dispatch payload fills:
-
-@./references/subagent-template.md
-
-@./references/findings-schema.json
+When the user wants another pass, send the document reader again with the earlier decisions, and check the conditions for a full review afresh: an edit that now meets one, or that touched what met one before, sends the challenge reader too. After two passes, recommend stopping, and go on if the user still asks.

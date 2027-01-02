@@ -18,8 +18,8 @@ describe("multi-PR plan delivery contract", () => {
   })
 
   test("ce-code-review accepts a plan_group token that scopes plan completeness", async () => {
-    expect(await read("skills/ce-code-review/references/modes-and-output.md")).toContain("`plan_group:")
-    expect(await read("skills/ce-code-review/references/intent-and-plan.md")).toContain("`plan_group:")
+    expect(await read("skills/ce-code-review/SKILL.md")).toContain("`plan_group:<label>`")
+    expect(await read("skills/ce-code-review/references/scope.md")).toMatch(/with `plan_group:` only the units in that group/)
   })
 
   test("ce-plan PR groups carry a Waits on line with deploy dependencies", async () => {
@@ -37,11 +37,11 @@ describe("multi-PR plan delivery contract", () => {
 
   test("ce-doc-review records non-interactive leftovers and removes resolved entries", async () => {
     const defer = await read("skills/ce-doc-review/references/open-questions-defer.md")
-    expect(defer).toContain("Non-interactive mode")
+    expect(defer).toMatch(/In non-interactive mode it is every proposed fix not applied and every decision/)
     expect(defer).toContain("do not block implementation")
-    expect(defer).toContain("removal rule")
-    for (const file of ["walkthrough.md", "bulk-preview.md"]) {
-      expect(await read(`skills/ce-doc-review/references/${file}`)).toContain("removal rule")
-    }
+    expect(defer).toContain("## Remove what is settled")
+    expect(await read("skills/ce-doc-review/references/interactive.md")).toMatch(
+      /First read `references\/open-questions-defer\.md`[^\n]*remove a recorded entry/,
+    )
   })
 })
