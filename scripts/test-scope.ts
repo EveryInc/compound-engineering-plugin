@@ -42,6 +42,7 @@ export const TEST_GROUPS = {
       "tests/skills/afg-gate.test.ts",
       "tests/skills/afg-map.test.ts",
       "tests/skills/afg-policy.test.ts",
+      "tests/skills/afg-settings.test.ts",
       "tests/skills/afg-target.test.ts",
       "tests/skills/afg-trail.test.ts",
       "tests/skills/afg-until.test.ts",
