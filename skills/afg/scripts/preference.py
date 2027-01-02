@@ -19,8 +19,8 @@ SOURCE = "saved answer"
 SHARED_CAP, GUEST_CAP = 3, 1
 # How merging works here, in the words settings files use, and two things only an answer holds.
 TERMS = ("autonomous_landing", "autonomous_merge_method", "autonomous_ci", "autonomous_checks", "autonomous_landing_steps")
-# What Compound Engineering leaves in a project that uses it. It goes nowhere else.
-OURS = ("docs/plans", "docs/solutions", "docs/brainstorms", "docs/ideation", ".compound-engineering", ".context", "CONCEPTS.md", "STRATEGY.md")
+# What Compound Engineering leaves in a project that uses it. It goes nowhere else. A project without its settings has the default root, `docs`.
+OURS = (*("docs/" + n for n in ("plans", "solutions", "brainstorms", "ideation")), ".compound-engineering", ".context", "CONCEPTS.md", "STRATEGY.md")
 NOTE = "# What afg may do with this person's work in this repository. Written by `/afg`; delete it to be asked again.\n"
 
 
