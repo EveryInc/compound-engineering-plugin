@@ -43,9 +43,13 @@ if a[:2] == ["pr", "merge"]:
         subprocess.run(["git", "-C", os.path.join(d, "..", "origin.git"), "update-ref", "refs/heads/" + w["prs"][a[2]]["baseRefName"], head], check=True)
     w["prs"][a[2]].update(state="MERGED", mergeCommit={"oid": head if not w.get("merge_invisible") else "f" * 40})
     json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
+if a[:2] == ["issue", "edit"]:
+    if not w.get("assign_ignored"): w["issues"][a[2]]["assignees"] = [{"login": "${ME}"}]
+    json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
 if a[0] in ("pr", "issue") and a[1] in ("close", "comment"):
     if a[1] == "close" and not w.get("close_ignored"):
-        w["issues"][a[2]]["state"] = "closed"
+        if a[2] in w["issues"]: w["issues"][a[2]]["state"] = "closed"
+        else: w["prs"][a[2]]["state"] = "CLOSED"
         json.dump(w, open(os.path.join(d, "world.json"), "w"))
     sys.exit(0)
 if a[0] == "api":
@@ -68,6 +72,7 @@ if a[0] == "api":
         page = int(u.rsplit("=", 1)[1])
         out([{"login": x, "type": "User", "permissions": {"push": True}} for x in w["collaborators"][(page - 1) * 100:page * 100]])
     if "/collaborators/" in u: out({"permission": w.get("permission", "none")})
+    if u == "repos/o/r/pulls?state=all&sort=created&direction=desc&per_page=1": out([{"number": n} for n in sorted(map(int, w["prs"]), reverse=True)[:1]])
     if u == "repos/o/r/pulls?state=open&per_page=100" and "--paginate" in a:
         for p in w["prs"].values():
             if p["state"] == "OPEN": print(p["number"])
@@ -115,7 +120,7 @@ if a[0] == "api":
         if m[1] not in w["issues"] and m[1] not in w["prs"]: missing()
         if m[1] not in w["issues"]:
             p = w["prs"][m[1]]
-            out({"number": p["number"], "user": {"login": p["author"]["login"]}, "state": "open", "pull_request": {}, "updated_at": p["updatedAt"]})
+            out({"number": p["number"], "user": {"login": p["author"]["login"]}, "state": "open" if p["state"] == "OPEN" else "closed", "pull_request": {}, "updated_at": p["updatedAt"]})
         out(w["issues"][m[1]])
     if "/branches/" in u: out({"protected": w.get("protected", False)})
     out({"allow_squash_merge": True})
@@ -241,7 +246,7 @@ export class World {
     return this.jsonl("hosts.jsonl")
   }
   writes() {
-    return this.calls().filter((c) => ["merge", "close", "comment"].includes(c[1]!) || c.includes("-X"))
+    return this.calls().filter((c) => ["merge", "close", "comment", "edit"].includes(c[1]!) || c.includes("-X"))
   }
   run(args: string[], input?: unknown) {
     if (args[0] === "adopt" && !args.includes("--via") && !this.noVia) args = [...args, "--via", "lfg"]

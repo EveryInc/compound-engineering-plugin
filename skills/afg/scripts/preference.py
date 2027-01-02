@@ -15,6 +15,10 @@ import store
 ANSWERS = ("merge", "pr", "branch")
 REPOSITORY = re.compile(r"(?!\.\.?/)[A-Za-z0-9._-]+/(?!\.\.?$)[A-Za-z0-9._-]+")
 SOURCE = "saved answer"
+# At most this many open pull requests of AFG's own where others work too, and in a project this account cannot push to.
+SHARED_CAP, GUEST_CAP = 3, 1
+# What Compound Engineering leaves in a project that uses it. It goes nowhere else.
+OURS = ("docs/plans", "docs/solutions", "docs/brainstorms", "docs/ideation", ".compound-engineering", ".context", "CONCEPTS.md", "STRATEGY.md")
 NOTE = "# What afg may do with this person's work in this repository. Written by `/afg`; delete it to be asked again.\n"
 
 
@@ -226,6 +230,218 @@ def choose(core, repo, answer, to, whole):
     return {"answer": answer, "login": repo.login, "whole_repository": bool(whole), "target": fits[0]["to"], "push": fits[0]["push"]}, None
 
 
+# --- whose work it is ---------------------------------------------------------------
+
+def scope(core, repo, policy):
+    """(whether a run may work on other people's items, whether it may close them). Settings files have rules of their own for this."""
+    answer = policy.get("saved")
+    if not answer:
+        return True, True
+    look = policy["autonomous_profile"] is None and answer["answer"] == "merge" and answer["whole_repository"] \
+        and can_push(facts(core, repo, answer["target"])) and not shared(core, repo, answer["target"])
+    return look, False
+
+
+def taken(core, repo, issue):
+    """Whether somebody else has this issue."""
+    people = [core.canonical(x) for x in issue.get("assignees") or []]
+    return bool(people) and repo.login not in people
+
+
+def not_for_this_run(core, repo, policy, rows, origin):
+    """Why work may not start from this issue or pull request, or None."""
+    kind, _, number = origin.partition(":")
+    if kind not in ("issue", "pr") or not number.isdigit() or scope(core, repo, policy)[0]:
+        return None
+    item = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
+    if "pull_request" in item:
+        return None if core.canonical(item.get("user") or {}) == repo.login else "not-yours"
+    return "issue-taken" if taken(core, repo, item) else None
+
+
+def open_cap(core, repo, policy):
+    target = policy["saved"]["target"]
+    if not can_push(facts(core, repo, target)):
+        return GUEST_CAP
+    return min(policy["autonomous_open_pr_cap"], SHARED_CAP) if shared(core, repo, target) else policy["autonomous_open_pr_cap"]
+
+
+def open_count(core, repo, rows, but=None):
+    """Open pull requests of AFG's own, those that wait for a person included, and the jobs about to open one."""
+    done = {r["job"] for r in rows if r["event"] == "job-end" or r["event"] == "adopt" and r.get("pr")}
+    meant = {r["job"] for r in rows if (r["event"] == "job" and r.get("opens_pr") or r["event"] == "publish" and r["opens"])
+             and core.parse_iso(r["at"]) > core.now() - core.timedelta(days=1)}
+    return len(core.open_own_prs(repo, rows)) + sum(1 for j in meant - done - {but} if not core.job_landed(rows, j))
+
+
+# --- publishing -----------------------------------------------------------------------
+
+def brought(core, base, sha):
+    """Files this change adds under a place only Compound Engineering uses, where the project has no such place."""
+    start = core.git("merge-base", base, sha).stdout.strip()
+    added = [n for n in core.git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", start, sha).stdout.split("\0") if n]
+    kept = {p for p in OURS if core.git("ls-tree", "--full-tree", start, "--", p).stdout.strip()}
+    return sorted(n for n in added if n.endswith("config.local.yaml") and n.startswith(".compound-engineering/")
+                  or any(n == p or n.startswith(p + "/") for p in OURS if p not in kept))
+
+
+def same_work(core, repo, policy, rows, pr):
+    """Whether this open pull request is one AFG opened and nobody has added to since."""
+    mine = core.adopted(rows, pr["number"])
+    return bool(mine) and pr["state"] == "OPEN" and core.canonical(pr["author"]) == repo.login and mine[-1]["head"] == pr["headRefOid"]
+
+
+def cmd_publish(core, a, repo):
+    """Say yes or no to one push, before it is made: this commit, to this branch, for this pull request. The caller pushes."""
+    policy, rows = core.load_policy(repo), core.ledger(repo)
+    if not policy["active"]:
+        return core.deny(policy["reason"])
+    answer = policy.get("saved")
+    if not answer:
+        return core.deny("no-saved-answer")
+    if answer["answer"] == "branch":
+        return core.deny("publishes-nothing")
+    if policy["autonomous_landing"] == "direct":
+        return core.deny("lands-directly")
+    job = core.job_of(rows, a.job)
+    if not job or a.job in {r["job"] for r in rows if r["event"] == "job-end"} or core.job_landed(rows, a.job):
+        return core.deny("job-missing")
+    if not core.SHA.match(a.sha) or not core.TARGET.fullmatch(a.branch):
+        return core.deny("sha-invalid" if core.TARGET.fullmatch(a.branch) else "branch-invalid")
+    target, push = facts(core, repo, answer["target"]), facts(core, repo, answer["push"])
+    reasons, opened = [], [r for r in rows if r["event"] == "adopt" and r["job"] == a.job and r.get("pr")]
+    if not can_push(push):
+        reasons.append("cannot-push")
+    if a.branch in (repo.default, repo.onto, push.get("default_branch")):
+        reasons.append("default-branch")
+    base, beside = core.git("merge-base", repo.tip(), a.sha).stdout.strip(), ()
+    if a.pr is None:
+        reasons += [refuses(target)] * bool(refuses(target))
+        if opened:
+            reasons.append("job-already-used")
+        if not any(r["event"] == "adopt" and r["job"] == a.job and r.get("sha") == a.sha for r in rows):
+            reasons.append("not-adopted")
+        if core.git("ls-remote", "--heads", repo.push_to, f"refs/heads/{a.branch}").stdout.strip():
+            reasons.append("branch-taken")
+        cap = open_cap(core, repo, policy)
+        if open_count(core, repo, rows, but=a.job) >= cap:
+            reasons.append("open-pr-cap")
+    else:
+        pr = core.pr_view(repo, a.pr)
+        if not any(r["pr"] == a.pr for r in opened) or not same_work(core, repo, policy, rows, pr) or pr["headRefName"] != a.branch:
+            return core.deny("not-yours")
+        beside = (pr["headRefOid"],)
+        repo.fetch_pr(a.pr, pr["headRefOid"])
+        if core.git("merge-base", "--is-ancestor", pr["headRefOid"], a.sha, check=False).returncode != 0:
+            reasons.append("not-fast-forward")
+    if not core.local_commits_own(repo, a.sha, beside, base):
+        reasons.append("author-not-trusted")
+    extra = brought(core, repo.tip(), a.sha)
+    if extra:
+        reasons.append("not-the-projects")
+    if reasons:
+        return core.deny(*reasons, **({"files": extra} if extra else {}))
+    latest = core.gh_json("api", f"repos/{repo.name}/pulls?state=all&sort=created&direction=desc&per_page=1")
+    with core.locked(repo):
+        core.require_lease(repo, a.token)
+        core.append(repo, "publish", job=a.job, sha=a.sha, to=answer["push"], branch=a.branch, base=repo.onto, opens=a.pr is None, pr=a.pr,
+                    after=max([p["number"] for p in latest], default=0))
+    return core.emit({"authorized": a.sha, "push": [repo.push_to, f"{a.sha}:refs/heads/{a.branch}"], "repository": repo.name, "base": repo.onto,
+                      "pr": a.pr})
+
+
+def authorized(core, repo, rows, job, pr):
+    """Whether this is the pull request whose push was allowed, or its branch as GitHub itself brought it up to date."""
+    row = next((r for r in reversed(rows) if r["event"] == "publish" and r["job"] == job), None)
+    if not row or row["branch"] != pr["headRefName"] or row["base"] != pr["baseRefName"] \
+            or not (pr["number"] > row["after"] if row["opens"] else pr["number"] == row["pr"]):
+        return False
+    return row["sha"] == pr["headRefOid"] or updated(core, repo, rows, pr)
+
+
+def updated(core, repo, rows, pr):
+    mine, head = core.adopted(rows, pr["number"]), pr["headRefOid"]
+    if not mine or not any(r["event"] == "update" and r["pr"] == pr["number"] and r["head"] == mine[-1]["head"] for r in rows):
+        return False
+    repo.fetch_pr(pr["number"], head)
+    parents = core.git("log", "-1", "--format=%P", head).stdout.split()
+    if len(parents) != 2 or parents[0] != mine[-1]["head"] \
+            or core.git("merge-base", "--is-ancestor", parents[1], repo.tip(fresh=True), check=False).returncode != 0:
+        return False
+    # Nothing in it but the two it joins.
+    joined = core.git("merge-tree", "--write-tree", *parents, check=False)
+    return joined.returncode == 0 and joined.stdout.split("\n")[0].strip() == core.git("rev-parse", f"{head}^{{tree}}").stdout.strip()
+
+
+def words(text):
+    return " ".join(text.split())
+
+
+def quoted(core, repo, rule, file):
+    """Whether this text is in that file of the project as it is now."""
+    found = core.git("show", f"{repo.policy_tip()}:{file}", check=False)
+    return found.returncode == 0 and len(words(rule)) >= 10 and words(rule) in words(found.stdout)
+
+
+def cmd_claim(core, a, repo):
+    """Claim an issue the way the project asks before work on it starts. The one thing a run does to an issue it did not open."""
+    policy, rows = core.load_policy(repo), core.ledger(repo)
+    answer = policy.get("saved")
+    if not policy["active"] or not answer or answer["answer"] == "branch":
+        return core.deny(policy.get("reason") or ("publishes-nothing" if answer else "no-saved-answer"))
+    kind, _, number = ((core.job_of(rows, a.job) or {}).get("origin") or "").partition(":")
+    if kind != "issue":
+        return core.deny("job-missing")
+    if not quoted(core, repo, a.rule, a.rule_file):
+        return core.deny("rule-not-found")
+    if a.comment is not None and not 0 < len(a.comment.strip()) <= 300:
+        return core.deny("comment-invalid")
+    with core.locked(repo):
+        core.require_lease(repo, a.token)
+        if any(r["event"] == "claim" and r["issue"] == int(number) for r in core.ledger(repo)):
+            return core.deny("already-claimed")
+        issue = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
+        if issue.get("state") != "open" or taken(core, repo, issue):
+            return core.deny("issue-taken" if issue.get("state") == "open" else "not-open")
+        if a.assign:
+            core.gh("issue", "edit", number, "-R", repo.name, "--add-assignee", "@me")
+            after = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
+            if repo.login not in [core.canonical(x) for x in after.get("assignees") or []]:
+                return core.deny("not-confirmed-claimed")
+        else:
+            core.gh("issue", "comment", number, "-R", repo.name, "--body", a.comment.strip())
+        core.append(repo, "claim", issue=int(number), job=a.job, rule=a.rule, how="assign" if a.assign else "comment")
+    return core.emit({"claimed": int(number)})
+
+
+# --- finished work --------------------------------------------------------------------
+
+def reviewed(rows, job, head):
+    """Somebody who did not write this exact version has read it and found it ready."""
+    subjects = {f"pr:{r['pr']}" if r.get("pr") else f"direct:{r['sha']}" for r in rows if r["event"] == "adopt" and r["job"] == job}
+    last = next((r for r in reversed(rows) if r["event"] == "receipt" and r.get("kind") == "review" and r.get("subject") in subjects and r.get("head") == head), None)
+    return bool(last and last["ok"])
+
+
+def for_person(core, repo, policy, rows, job, pr):
+    """Whether nothing is left for a run on its own open pull request, as long as its checks do not fail."""
+    motion = (core.job_of(rows, job) or {}).get("motion")
+    return reviewed(rows, job, pr["headRefOid"]) and pr.get("mergeable") != "CONFLICTING" and pr.get("reviewDecision") != "CHANGES_REQUESTED" \
+        and core.level_for(policy, motion, repo.login, core.landed_count(repo, rows, motion)) != "merge"
+
+
+def told_scope(core, repo, policy, rows):
+    """Inside locked(): what a run must tell the person once, when it may no longer work on other people's items."""
+    answer = policy["saved"]
+    if not answer["whole_repository"]:
+        return {}
+    look = scope(core, repo, policy)[0]
+    last = next((r["whole"] for r in reversed(rows) if r["event"] == "scope"), True)
+    if look != last:
+        core.append(repo, "scope", whole=look)
+    return {"whole_repository": look, **({} if look or not last else {"tell_owner": "another account may now push here, so this run leaves other people's issues and pull requests alone"})}
+
+
 # --- commands ---------------------------------------------------------------------
 
 def cmd_preference(core, a, repo):
@@ -334,7 +550,18 @@ def add_commands(core, add):
     g.add_argument("--set", choices=ANSWERS, help="save the answer a person gave; without it, show what is saved and what can be chosen here")
     g.add_argument("--remove", action="store_true")
     target(p)
-    return p
+    p = add("publish", own(cmd_publish))
+    p.add_argument("--job", required=True)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--branch", required=True, help="the branch the commit goes to; a new one, unless --pr names its pull request")
+    p.add_argument("--pr", type=int, help="the run's own open pull request that this adds to; without it, the push is for a new one")
+    p = add("claim", own(cmd_claim))
+    p.add_argument("--job", required=True, help="the job whose origin is the issue")
+    p.add_argument("--rule", required=True, help="the project's own words that ask for a claim")
+    p.add_argument("--rule-file", required=True)
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--assign", action="store_true")
+    g.add_argument("--comment")
 
 
 def target(p):

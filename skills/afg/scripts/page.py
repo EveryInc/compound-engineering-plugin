@@ -14,6 +14,7 @@ WHY = {"contract-human": "The contract says a person looks at this kind of work.
        "origin-not-trusted": "AFG could not verify that all input to this work came from trusted sources.", "draft": "It is still a draft.",
        "guard-failed": "It loosens a check.",
        "level-below-merge": "Its level is below merge, so the branch stays unpublished and only a person may land it.",
+       "level-pr": "This work stops at an open pull request, and a person merges it.",
        "target-merge-unpinned": "It lands on the approved branch, which only a person merges: GitHub pins a merge to the head commit, not to the base."}
 PARK_WHY = {"authority": "It is parked for a person to decide.",
             "access": "It is parked because it needs access only a person has.",
