@@ -17,6 +17,8 @@ REPOSITORY = re.compile(r"(?!\.\.?/)[A-Za-z0-9._-]+/(?!\.\.?$)[A-Za-z0-9._-]+")
 SOURCE = "saved answer"
 # At most this many open pull requests of AFG's own where others work too, and in a project this account cannot push to.
 SHARED_CAP, GUEST_CAP = 3, 1
+# How merging works here, in the words settings files use, and two things only an answer holds.
+TERMS = ("autonomous_landing", "autonomous_merge_method", "autonomous_ci", "autonomous_checks", "autonomous_landing_steps")
 # What Compound Engineering leaves in a project that uses it. It goes nowhere else.
 OURS = ("docs/plans", "docs/solutions", "docs/brainstorms", "docs/ideation", ".compound-engineering", ".context", "CONCEPTS.md", "STRATEGY.md")
 NOTE = "# What afg may do with this person's work in this repository. Written by `/afg`; delete it to be asked again.\n"
@@ -59,10 +61,40 @@ def read(path):
             raise Unreadable(f"{path}: cannot read {line!r}")
         out[key] = value
     kinds = {"answer": str, "login": str, "whole_repository": bool, "target": str, "push": str}
-    if set(out) != set(kinds) or any(type(out[k]) is not t for k, t in kinds.items()) or out["answer"] not in ANSWERS or not out["login"] \
-            or not all(REPOSITORY.fullmatch(out[k]) for k in ("target", "push")):
+    more = {"terms": dict, "terms_declined": bool}
+    if not set(kinds) <= set(out) <= set(kinds) | set(more) or any(type(v) is not {**kinds, **more}[k] for k, v in out.items()) \
+            or out["answer"] not in ANSWERS or not out["login"] or not all(REPOSITORY.fullmatch(out[k]) for k in ("target", "push")) \
+            or "terms" in out and unsound(out["terms"]):
         raise Unreadable(f"{path}: not an answer this can read")
     return out
+
+
+def unsound(t):
+    """What is wrong with these merge terms, or None."""
+    wanted = {"autonomous_landing": ("pull-request", "direct"), "autonomous_merge_method": ("squash", "rebase", "merge"), "autonomous_ci": ("required", "if-running", "ignored")}
+    if not isinstance(t, dict) or set(t) - {*TERMS, "landing_rule_file", "accepted_reviewers"}:
+        return "unknown term"
+    missing = [k for k in ("autonomous_landing", "autonomous_merge_method", "autonomous_checks") if not t.get(k)]
+    if missing:
+        return f"{', '.join(missing)} missing"
+    odd = [k for k, v in wanted.items() if k in t and t[k] not in v]
+    if odd:
+        return f"{odd[0]} must be one of {', '.join(wanted[odd[0]])}"
+    if t["autonomous_landing"] == "direct" and t["autonomous_merge_method"] == "rebase":
+        return "direct landing is one commit (squash), or the merge of one (merge)"
+    if t.get("autonomous_ci") == "ignored" and t["autonomous_landing"] != "direct":
+        return "autonomous_ci: ignored needs direct landing"
+
+    def texts(v, least=0):
+        return isinstance(v, list) and len(v) >= least and all(isinstance(x, str) and x.strip() for x in v)
+    checks = t["autonomous_checks"]
+    if not isinstance(checks, list) or not all(isinstance(c, dict) and not set(c) - {"run", "paths"} and texts(list(c.values())) and c.get("run") for c in checks) \
+            or any(re.search(r"[\[\]{},!\\]", c.get("paths", "")) for c in checks):
+        return "a check needs run, and may have paths"
+    if not texts(t.get("autonomous_landing_steps", [])) or not texts(t.get("accepted_reviewers", [])):
+        return "autonomous_landing_steps and accepted_reviewers are lists of text"
+    file = t.get("landing_rule_file")
+    return None if file is None or isinstance(file, str) and t.get("autonomous_landing_steps") else "landing_rule_file is the file the landing steps are quoted from"
 
 
 def save(path, answer):
@@ -78,6 +110,18 @@ def save(path, answer):
 
 
 # --- what applies ---------------------------------------------------------------
+
+def ended(r):
+    """When GitHub says this change merged or closed."""
+    return r.get("ended_at")
+
+
+def after(core, land, reset):
+    """Whether this landing came after that rejection. Where nobody can tell, the rejection counts as the later one."""
+    if ended(land) and ended(reset):
+        return core.parse_iso(ended(land)) > core.parse_iso(ended(reset))
+    return core.parse_iso(land.get("seen") or land["at"]) > core.parse_iso(reset.get("seen") or reset["at"])
+
 
 def carried(core, repo):
     """The answer that could not be saved and that the run now holding the lease was given."""
@@ -130,7 +174,9 @@ def not_ours(core, repo):
 
 def policy(core, answer):
     """What an answer allows where the repository has no settings. Levels come from it, never from a profile."""
-    return {**core.DEFAULTS, "autonomous_profile": None, "autonomous_ci": "if-running"}
+    terms = answer.get("terms") or {}
+    return {**core.DEFAULTS, "autonomous_profile": None, "autonomous_ci": "if-running", **{k: v for k, v in terms.items() if k in TERMS},
+            "accepted_reviewers": [core.spell(x) for x in terms.get("accepted_reviewers") or []]}
 
 
 def level(core, policy, landed):
@@ -232,14 +278,28 @@ def choose(core, repo, answer, to, whole):
 
 # --- whose work it is ---------------------------------------------------------------
 
-def scope(core, repo, policy):
+def scope(core, repo, policy, rows):
     """(whether a run may work on other people's items, whether it may close them). Settings files have rules of their own for this."""
     answer = policy.get("saved")
     if not answer:
         return True, True
     look = policy["autonomous_profile"] is None and answer["answer"] == "merge" and answer["whole_repository"] \
         and can_push(facts(core, repo, answer["target"])) and not shared(core, repo, answer["target"])
-    return look, False
+    return look, look and core.landed_count(repo, rows, None) >= core.EARN_AFTER and not merge_reasons(core, repo, policy)
+
+
+def merge_reasons(core, repo, policy):
+    """What still keeps a run from merging once that is earned. Every term only restricts: the gate decides the rest."""
+    answer = policy["saved"]
+    if not can_push(facts(core, repo, answer["target"])):
+        return ["cannot-push"]
+    terms = answer.get("terms")
+    if not terms:
+        return ["terms-missing"]
+    rules, file = terms.get("autonomous_landing_steps") or [], terms.get("landing_rule_file")
+    if not rules:
+        return ["landing-rule-missing"] if shared(core, repo, answer["target"]) else []
+    return ["landing-rule-changed"] if file and not all(quoted(core, repo, r, file) for r in rules) else []
 
 
 def taken(core, repo, issue):
@@ -251,7 +311,7 @@ def taken(core, repo, issue):
 def not_for_this_run(core, repo, policy, rows, origin):
     """Why work may not start from this issue or pull request, or None."""
     kind, _, number = origin.partition(":")
-    if kind not in ("issue", "pr") or not number.isdigit() or scope(core, repo, policy)[0]:
+    if kind not in ("issue", "pr") or not number.isdigit() or scope(core, repo, policy, rows)[0]:
         return None
     item = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
     if "pull_request" in item:
@@ -423,11 +483,36 @@ def reviewed(rows, job, head):
     return bool(last and last["ok"])
 
 
+def merges(core, repo, policy, rows, motion):
+    """Whether this run may merge its own work of this kind, as far as its answer goes."""
+    return core.level_for(policy, motion, repo.login, core.landed_count(repo, rows, motion)) == "merge" \
+        and (policy["autonomous_profile"] is not None or not merge_reasons(core, repo, policy))
+
+
+def asks_terms(core, repo, policy, rows):
+    """What a person must still say before a run may merge, once that is earned. Declining settles it until they ask for it."""
+    if policy["autonomous_profile"] is not None or policy["saved"]["answer"] != "merge" or policy["saved"].get("terms_declined") \
+            or core.landed_count(repo, rows, None) < core.EARN_AFTER:
+        return []
+    return [x for x in merge_reasons(core, repo, policy) if x != "cannot-push"]
+
+
+def told_terms(core, repo, policy, rows):
+    """Inside locked(): the request for terms, made to the person once."""
+    asks = asks_terms(core, repo, policy, rows)
+    if not asks:
+        return {}
+    first = not any(r["event"] == "terms" and r["asked"] == asks for r in rows)
+    if first:
+        core.append(repo, "terms", asked=asks)
+    return {"terms": asks, **({"tell_owner": "merging is earned, and a person must say how this repository lands changes before AFG merges: run /afg"} if first else {})}
+
+
 def for_person(core, repo, policy, rows, job, pr):
     """Whether nothing is left for a run on its own open pull request, as long as its checks do not fail."""
     motion = (core.job_of(rows, job) or {}).get("motion")
     return reviewed(rows, job, pr["headRefOid"]) and pr.get("mergeable") != "CONFLICTING" and pr.get("reviewDecision") != "CHANGES_REQUESTED" \
-        and core.level_for(policy, motion, repo.login, core.landed_count(repo, rows, motion)) != "merge"
+        and not merges(core, repo, policy, rows, motion)
 
 
 def told_scope(core, repo, policy, rows):
@@ -435,7 +520,7 @@ def told_scope(core, repo, policy, rows):
     answer = policy["saved"]
     if not answer["whole_repository"]:
         return {}
-    look = scope(core, repo, policy)[0]
+    look = scope(core, repo, policy, rows)[0]
     last = next((r["whole"] for r in reversed(rows) if r["event"] == "scope"), True)
     if look != last:
         core.append(repo, "scope", whole=look)
@@ -448,7 +533,7 @@ def cmd_preference(core, a, repo):
     path = file_of(repo)
     if not path:
         return core.deny("origin-unreadable")
-    if a.set or a.remove:
+    if a.set or a.remove or a.terms or a.decline_terms:
         with core.locked(repo):
             state = core.read_state(repo)
             if state.get("token") and core.parse_iso(state["at"]) + core.LEASE_TTL >= core.now():
@@ -472,6 +557,11 @@ def cmd_preference(core, a, repo):
         return core.emit({**out, "ask": None, "choices": [], "recommend": None, "detail": "config.local.yaml is this person's whole policy, and a saved answer changes nothing beside it"})
     choices, recommend, found = offers(core, repo)
     ask = "preference" if not settings and not saved and choices else None
+    if policy.get("saved") and not settings and saved and saved["answer"] == "merge":
+        rows = core.ledger(repo)
+        asks = asks_terms(core, repo, policy, rows)
+        out["merging"] = {"landed": core.landed_count(repo, rows, None), "earned_at": core.EARN_AFTER, "missing": merge_reasons(core, repo, policy)}
+        ask = "terms" if asks else ask
     return core.emit({**out, "access": found, "choices": choices, "recommend": recommend, "ask": ask})
 
 
@@ -482,16 +572,52 @@ def change(core, a, repo, path):
         except FileNotFoundError:
             return core.emit({"removed": False})
         return core.emit({"removed": True})
+    if a.terms or a.decline_terms:
+        return agree(core, a, repo, path)
     if core.settings_of(repo) == "local":
         return core.deny("settings-decide")
     answer, why = choose(core, repo, a.set, a.to, a.whole_repository)
     if why:
         return core.deny(why[0], choices=why[1])
     try:
+        before = read(path) or {}
+        if all(before.get(k) == answer[k] for k in ("answer", "login", "target")):
+            answer.update({k: before[k] for k in ("terms", "terms_declined") if k in before})
+    except Unreadable:
+        pass
+    try:
         save(path, answer)
     except OSError as e:
         whole = " --whole-repository" if answer["whole_repository"] else ""
         return core.deny("not-saved", error=str(e), this_run=f"begin --answer {answer['answer']} --to {answer['target']}{whole}")
+    return core.emit({"saved": answer, "file": path})
+
+
+def agree(core, a, repo, path):
+    """Save how merging works here, as a person confirmed it, or that they want to go on merging themselves."""
+    policy = core.load_policy(repo)
+    answer = dict(policy.get("saved") or {})
+    if answer.get("answer") != "merge" or policy["autonomous_profile"] is not None:
+        return core.deny(policy.get("reason") or "no-merge-answer", detail=policy.get("detail"))
+    answer.pop("terms_declined", None)
+    if a.decline_terms:
+        answer["terms_declined"] = True
+    else:
+        try:
+            terms = json.load(core.sys.stdin)
+        except ValueError:
+            return core.deny("terms-unreadable")
+        problem = unsound(terms)
+        if problem:
+            return core.deny("terms-unsound", detail=problem)
+        answer["terms"] = terms
+        missing = merge_reasons(core, repo, {**policy, "saved": answer})
+        if missing:
+            return core.deny(*missing)
+    try:
+        save(path, answer)
+    except OSError as e:
+        return core.deny("not-saved", error=str(e))
     return core.emit({"saved": answer, "file": path})
 
 
@@ -549,6 +675,9 @@ def add_commands(core, add):
     g = p.add_mutually_exclusive_group()
     g.add_argument("--set", choices=ANSWERS, help="save the answer a person gave; without it, show what is saved and what can be chosen here")
     g.add_argument("--remove", action="store_true")
+    g.add_argument("--terms", action="store_true", help="save the merge terms a person confirmed, as JSON on standard input: " + ", ".join(TERMS)
+                   + ", landing_rule_file (where the landing steps are quoted from) and accepted_reviewers (whose comments on AFG's own pull requests do not stop a merge)")
+    g.add_argument("--decline-terms", action="store_true", help="they go on merging themselves")
     target(p)
     p = add("publish", own(cmd_publish))
     p.add_argument("--job", required=True)

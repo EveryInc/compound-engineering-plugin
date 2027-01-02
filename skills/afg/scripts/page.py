@@ -15,6 +15,9 @@ WHY = {"contract-human": "The contract says a person looks at this kind of work.
        "guard-failed": "It loosens a check.",
        "level-below-merge": "Its level is below merge, so the branch stays unpublished and only a person may land it.",
        "level-pr": "This work stops at an open pull request, and a person merges it.",
+       "terms-missing": "Nobody has said yet how this repository lands changes.",
+       "landing-rule-missing": "Others work here too, and nobody has said how this repository lands changes.",
+       "landing-rule-changed": "The project changed what it says about landing, so a person confirms it again.",
        "target-merge-unpinned": "It lands on the approved branch, which only a person merges: GitHub pins a merge to the head commit, not to the base."}
 PARK_WHY = {"authority": "It is parked for a person to decide.",
             "access": "It is parked because it needs access only a person has.",

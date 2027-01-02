@@ -22,7 +22,7 @@ worktree shares it, and history that exists stays where it is (store.py).
   state.json    the run lease
                 What a person said of this repository is not here but in their home folder (preference.py).
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
-                main-check, looked, blocked, chose, audit, flags, publish, claim, scope,
+                main-check, looked, blocked, chose, audit, flags, publish, claim, scope, terms,
                 upstream-rules, upstream-search, upstream-judge, upstream-ready, upstream-verdict,
                 park, answer, retire, land-intent, land, rejected, close, update
   allowance.json  optional and always in the checkout's folder, written by whatever shares
@@ -1187,11 +1187,14 @@ def landed_count(repo, rows, motion):
     """Clean landings in this motion onto the current landing branch since its last revert or rejected PR.
 
     Trust earned on one branch never counts on another. A rejection on any branch still resets it, and a revert counts
-    whether it sits on the landing branch or the default branch, where policy is read.
+    whether it sits on the landing branch or the default branch, where policy is read. Under a saved answer alone every
+    motion counts together, in the order GitHub gives.
     """
-    lands = [r for r in rows if r["event"] == "land" and r.get("motion") == motion and r.get("onto") == ONTO]
-    resets = [parse_iso(r["at"]) for r in rows if r["event"] == "rejected" and r.get("motion") == motion]
-    last = max(resets, default=None)
+    policy = getattr(repo, "policy", None) or {}
+    every = bool(policy.get("saved")) and policy["autonomous_profile"] is None
+    lands = [r for r in rows if r["event"] == "land" and (every or r.get("motion") == motion) and r.get("onto") == ONTO]
+    rejected = [r for r in rows if r["event"] == "rejected" and (every or r.get("motion") == motion)]
+    last = max((parse_iso(r["at"]) for r in rejected), default=None) if not every else None
     ours = {r.get("merge_sha") for r in lands}
     numbers = {r["pr"] for r in lands if r.get("pr")}
     merges = {r["sha"] for r in lands if r.get("sha") and r.get("by") == "script"}
@@ -1215,7 +1218,9 @@ def landed_count(repo, rows, motion):
         if joined_work(rows, merges, commits):
             last = at
             break
-    return len(counted_landings(rows, (r for r in lands if last is None or parse_iso(r["at"]) > last)))
+    if every:
+        lands = [r for r in lands if all(preference.after(sys.modules[__name__], r, x) for x in rejected)]
+    return len(counted_landings(rows, (r for r in lands if last is None or parse_iso(every and preference.ended(r) or r["at"]) > last)))
 
 
 # --- GitHub facts ------------------------------------------------------------
@@ -1670,18 +1675,18 @@ def author_facts(repo, policy, rows, pr):
     return "unlisted", author, None
 
 
-def people_on(repo, kind, number):
-    """Everyone whose text or code is part of an issue or PR."""
+def people_on(repo, kind, number, heard=()):
+    """Everyone whose text or code is part of an issue or PR. Who only comments or reviews may be named in `heard`, and is left out."""
     item = gh_json("api", f"repos/{repo.name}/issues/{number}")
-    people = [item.get("user")] + [c.get("user") for c in gh_list(repo.name, "issues", number, "comments")]
+    people, said = [item.get("user")], [c.get("user") for c in gh_list(repo.name, "issues", number, "comments")]
     if kind == "pr":
         for what in ("comments", "reviews"):
-            people += [c.get("user") for c in gh_list(repo.name, "pulls", number, what)]
+            said += [c.get("user") for c in gh_list(repo.name, "pulls", number, what)]
         people += [c.get("author") for c in gh_list(repo.name, "pulls", number, "commits")]
-    return {canonical(p or {}) for p in people}
+    return {canonical(p or {}) for p in people} | {canonical(p or {}) for p in said} - set(heard)
 
 
-def origin_trusted(repo, policy, origin):
+def origin_trusted(repo, policy, origin, heard=()):
     if origin in ("internal", "external"):
         return origin == "internal"
     kind, _, number = origin.partition(":")
@@ -1690,14 +1695,14 @@ def origin_trusted(repo, policy, origin):
         return True
     if kind not in ("issue", "pr") or not number.isdigit():
         raise Failure(f"origin must be internal, external, issue:N, pr:N or idea:SLUG, not {origin!r}")
-    return people_on(repo, kind, number) <= set(policy["autonomous_trusted_authors"]) | {repo.login}
+    return people_on(repo, kind, number, heard) <= set(policy["autonomous_trusted_authors"]) | {repo.login}
 
 
 def work_trusted(repo, policy, rows, number):
     """Asked again at landing: every job behind this PR, and everyone who has since spoken on either."""
     jobs = [job_of(rows, r["job"]) for r in adopted(rows, number)]
     return all(j and j.get("origin_trusted") and origin_trusted(repo, policy, j["origin"]) for j in jobs) \
-        and origin_trusted(repo, policy, f"pr:{number}")
+        and origin_trusted(repo, policy, f"pr:{number}", policy.get("accepted_reviewers") or ())
 
 
 def receipt(rows, subject, head, base, kind, **match):
@@ -1855,6 +1860,8 @@ def gate(repo, policy, rows, number):
         reasons.append("origin-not-trusted")
     if level != "merge":
         reasons.append(f"level-{level}")
+    elif policy["autonomous_profile"] is None:
+        reasons += preference.merge_reasons(sys.modules[__name__], repo, policy)
     if pr["isDraft"]:
         reasons.append("draft")
     if pr["baseRefName"] != repo.onto:
@@ -1941,6 +1948,10 @@ def settle(repo, rows):
 
     Each is judged against the branch recorded with it, never the one a later policy names.
     """
+    stamp = {"seen": iso(now())} if repo.answer else {}
+
+    def when(at):
+        return {**stamp, "ended_at": iso(parse_iso(at).astimezone(timezone.utc))} if stamp and at else stamp
     ended = {(r.get("pr"), r.get("head")) for r in rows if r["event"] in ("land", "rejected") and r.get("pr")}
     heads = {}
     for r in rows:
@@ -1971,19 +1982,21 @@ def settle(repo, rows):
         else:
             job = job_of(rows, adoptions[sha]["job"]) or {}
             motion, by = job.get("motion"), "person"
-        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha, onto=rows_of[sha].get("onto"))
+        append(repo, "land", sha=sha, motion=motion, head=sha, by=by, merge_sha=sha, onto=rows_of[sha].get("onto"),
+               # It cannot have landed before it was made.
+               **when(git("log", "-1", "--format=%cI", sha).stdout.strip()))
     for number, h in heads.items():
         if (number, h["head"]) in ended:
             continue
         try:
-            pr = gh_json("pr", "view", str(number), "-R", repo.name, "--json", "state,mergeCommit,headRefOid,baseRefName")
+            pr = gh_json("pr", "view", str(number), "-R", repo.name, "--json", "state,mergeCommit,headRefOid,baseRefName" + (",mergedAt,closedAt" if stamp else ""))
         except Failure:
             continue  # one unreadable PR never stops a run; asked again next time
         meant = h["onto"] or repo.default
         if pr["state"] == "MERGED" and pr.get("baseRefName") != meant:
             # Merged into a branch it was not recorded for: never a clean landing, and the owner hears of a merge the script asked for.
             append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], why="landed-off-target",
-                   landed_on=pr.get("baseRefName"), onto=h["onto"])
+                   landed_on=pr.get("baseRefName"), onto=h["onto"], **when(pr.get("mergedAt")))
             if h["by"] == "land-intent":
                 append(repo, "park", item=f"pr:{number}", updated=None, main=None, tip=tip, why="landed-off-target",
                        recommend=f"check what merged into {pr.get('baseRefName')} and revert it if it should not be there",
@@ -1993,10 +2006,10 @@ def settle(repo, rows):
             if not SHA.match(sha) or not on_branch(sha, h["onto"]):
                 continue  # merged, but not visible on its branch yet; asked again next run
             append(repo, "land", pr=number, motion=h["motion"], head=h["head"],
-                   by="script" if h["by"] == "land-intent" else "person", merge_sha=sha, onto=h["onto"])
+                   by="script" if h["by"] == "land-intent" else "person", merge_sha=sha, onto=h["onto"], **when(pr.get("mergedAt")))
         elif pr["state"] in ("MERGED", "CLOSED") and number in recorded:
             # Closed, or merged only after a person changed it: not a clean landing.
-            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], onto=h["onto"])
+            append(repo, "rejected", pr=number, motion=h["motion"], head=h["head"], onto=h["onto"], **when(pr.get("mergedAt") or pr.get("closedAt")))
 
 
 def not_the_maintainer(repo, policy):
@@ -2077,7 +2090,8 @@ def cmd_begin(a, repo):
                 append(repo, "blocked", item=held["item"], parked_at=held["at"])
             write_state(repo, {})
             return emit({"token": None, "mode": "blocked", "item": held["item"], "why": held["why"], "recommend": held["recommend"], "tell_owner": first})
-        scope = preference.told_scope(sys.modules[__name__], repo, policy, rows) if saved else {}
+        scope, terms = ({}, {}) if not saved else (preference.told_scope(sys.modules[__name__], repo, policy, rows), preference.told_terms(sys.modules[__name__], repo, policy, rows))
+        tell = "; ".join(x["tell_owner"] for x in (scope, terms) if "tell_owner" in x)
         under_allowance = allowance(repo) is not None
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
                            "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {}),
@@ -2088,7 +2102,7 @@ def cmd_begin(a, repo):
             # Still under the lock: only this unissued lease can be here.
             os.unlink(os.path.join(store_dir(repo), "state.json"))
             raise
-    told = {"saved": saved, "first_run": not any(r["event"] == "run" for r in rows), "repository": repo.name, "default_branch": repo.default, **scope} if saved else {}
+    told = {"saved": saved, "first_run": not any(r["event"] == "run" for r in rows), "repository": repo.name, "default_branch": repo.default, **scope, **terms, **({"tell_owner": tell} if tell else {})} if saved else {}
     return emit({"token": token, "mode": "contribute" if prepares else "act", "reclaimed": reclaimed, "jobs_left": jobs_left(policy, ledger(repo)), **told})
 
 
@@ -2312,7 +2326,7 @@ def cmd_observe(a, repo):
                   "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels" + (",mergeable,reviewDecision" if saved else ""))
     issues = gh_json("issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
                      "number,title,author,updatedAt,labels" + (",assignees" if saved else ""))
-    look = preference.scope(sys.modules[__name__], repo, policy)[0]
+    look = preference.scope(sys.modules[__name__], repo, policy, rows)[0]
     park, waits = parked(rows), waiting(repo, rows, state)
 
     def is_parked(item, updated):
@@ -3328,6 +3342,8 @@ def direct_gate(a, repo, policy, rows):
         reasons.append("origin-not-trusted")
     if level_for(policy, job["motion"], repo.login, landed_count(repo, rows, job["motion"])) != "merge":
         reasons.append("level-below-merge")
+    elif policy["autonomous_profile"] is None:
+        reasons += preference.merge_reasons(sys.modules[__name__], repo, policy)
     branch = gh_json("api", f"repos/{repo.name}/branches/{repo.default}")
     if branch.get("protected") is not False or rules_on_default(repo) != []:
         reasons.append("default-branch-protected")
@@ -3400,7 +3416,7 @@ def cmd_close(a, repo):
     item = gh_json("api", f"repos/{repo.name}/issues/{a.number}")
     reasons = []
     own = policy.get("saved") and a.kind == "pr" and adopted(rows, a.number) and canonical(item.get("user") or {}) == repo.login
-    if policy.get("saved") and not own and not preference.scope(sys.modules[__name__], repo, policy)[1]:
+    if policy.get("saved") and not own and not preference.scope(sys.modules[__name__], repo, policy, rows)[1]:
         reasons.append("not-yours")
     # A saved answer never lowers what the file says of closing, and without a file AFG may always take back its own.
     level = level_for({**policy, "saved": None}, "backlog", canonical(item.get("user") or {}), landed_count(repo, rows, "backlog")) \

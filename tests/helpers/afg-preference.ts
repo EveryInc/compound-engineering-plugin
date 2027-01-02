@@ -1,7 +1,9 @@
 import { expect } from "bun:test"
-import { existsSync, readFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { ME, World } from "./afg-world"
+import { ago, ME, World } from "./afg-world"
+
+export const TERMS = { autonomous_landing: "pull-request", autonomous_merge_method: "squash", autonomous_checks: [{ run: "true" }] }
 
 /** A repository with no afg settings, or with the given ones, where a person answers the one question. */
 export class Asked extends World {
@@ -9,6 +11,19 @@ export class Asked extends World {
     super(team, local)
     this.env.COMPOUND_ENGINEERING_HOME = path.join(this.root, "ce")
   }
+  get ledger() { return path.join(this.repo, ".git/compound-engineering/afg/ledger.jsonl") }
+  add(...rows: object[]) {
+    mkdirSync(path.dirname(this.ledger), { recursive: true })
+    for (const r of rows) appendFileSync(this.ledger, JSON.stringify({ at: ago(2), ...r }) + "\n")
+  }
+  /** Changes of AFG's that a person merged some hours ago. */
+  landed(n = 5, motion = "bugs", o: { first?: number; hours?: number } = {}) {
+    for (let i = 0; i < n; i++) {
+      this.add({ event: "land", motion, pr: (o.first ?? 900) + i, merge_sha: "e".repeat(40), by: "person", ended_at: ago(o.hours ?? 5), seen: ago(2) })
+    }
+    return this
+  }
+  terms(over: object = {}) { return this.run(["preference", "--terms"], { ...TERMS, ...over }) }
   get file() { return path.join(this.root, "ce/afg/repos/github.com/o/r.yaml") }
   saved() { return existsSync(this.file) ? readFileSync(this.file, "utf8") : null }
   set(answer: string, ...more: string[]) { return this.run(["preference", "--set", answer, ...more]) }
