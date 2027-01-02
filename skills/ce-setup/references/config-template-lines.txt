@@ -349,3 +349,12 @@
 # `gemini-helium` for antigravity; a `provider/model` id for opencode and
 # ce-config-template-version: 13
 # ce-config-template-version: 14
+# ce-config-template-version: 15
+# Rules for `afg` that hold for everyone. It needs none of them to start:
+# without them it asks each person once and saves the answer in their home
+# folder. `afg welcome` writes these for you. A profile in this file, on the
+# default branch, is the repository policy and config.local.yaml can only
+# tighten it. Without one here, config.local.yaml is the whole policy for
+# that checkout. An invalid autonomous value turns autonomous mode off; it
+# does not fall through to a default.
+# How work lands. `afg welcome` fills these in from the project's own
