@@ -26,6 +26,23 @@ describe("publishing", () => {
     expect(w.status()).toBe("")
   })
 
+  test("once its pull request holds a commit, the worktree and branch it was made in go, and unpublished work stays", () => {
+    const w = begun()
+    const made = (name: string) => {
+      const j = w.made(name, { [`${name}.rb`]: "x\n" })
+      w.git(w.repo, "worktree", "add", "-q", `${w.root}/${name}`, name)
+      w.t("adopt", "--job", j.job, "--sha", j.sha)
+      return j
+    }
+    const sent = made("sent")
+    w.publish(sent, "sent")
+    w.open(5, sent.sha, "sent")
+    expect(w.t("adopt", "--job", sent.job, "--pr", "5", "--head", sent.sha).json.reasons).toBeUndefined()
+    made("waits")
+    expect(w.t("clean").json).toMatchObject({ removed: [`${w.root}/sent`, "refs/heads/sent"], left: [] })
+    expect(w.git(w.repo, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "waits"])
+  })
+
   test("a pull request nobody asked about first is never the run's own", () => {
     const w = begun()
     const j = w.made("fix")

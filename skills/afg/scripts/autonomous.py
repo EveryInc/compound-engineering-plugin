@@ -2168,14 +2168,17 @@ def held_by(sha):
 
 
 def cmd_clean(a, repo):
-    """Remove what landed work left behind here. Uncommitted work, parked branches and other people's worktrees stay."""
+    """Remove what landed work, and a commit GitHub now holds, left behind here. Uncommitted work, parked branches and other people's worktrees stay."""
     with locked(repo):
         require_lease(repo, a.token)
     note_worktrees(repo)
     rows, tip = ledger(repo), repo.tip()
     done = {r["job"] for r in rows if r["event"] == "adopt" and job_landed(rows, r["job"])}
     kept = {k.partition(":")[2] for k in parked(rows) if k.startswith("commit:")}
-    mine = [r for r in rows if r["event"] == "adopt" and r.get("sha") and r["job"] in done and r["sha"] not in kept]
+    # Recorded as a commit and then as the head of its pull request, as under a saved answer.
+    published = {(r["job"], r["head"]) for r in rows if r["event"] == "adopt" and r.get("pr")}
+    mine = [r for r in rows if r["event"] == "adopt" and r.get("sha") and r["sha"] not in kept
+            and (r["job"] in done or (r["job"], r["sha"]) in published)]
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
     paths, left, here = [], [], os.path.realpath(os.getcwd())

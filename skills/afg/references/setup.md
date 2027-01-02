@@ -6,7 +6,7 @@ Use one question at a time, through the host's blocking question tool as `refere
 
 ## Questions
 
-1. **Which repositories, in what share.** Each by its local folder. Say which have settings, which have a contract, and which have neither and will be skipped. `everything`, or the kinds of work from its contract.
+1. **Which repositories, in what share.** Each by its local folder. Say which have settings, which have a contract, and which have neither and will be skipped. A saved answer (`references/preference.md`) is not settings: a grant skips that repository too. `everything`, or the kinds of work from its contract.
 2. **How many tokens a month.** Only tokens are counted, and only where this host's transcripts can be read (Claude Code today); a grant that cannot be measured is charged in full. Say that subscription limits are not read, so a run still ends where the provider ends it.
 3. **How much to keep for the user.** A percentage that is never granted (default 20%), and hours in which nothing starts.
 4. **How much at once.** Tokens and hours for one grant (default two hours), and jobs at a time (default 1).

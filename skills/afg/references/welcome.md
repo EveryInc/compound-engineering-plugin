@@ -10,7 +10,7 @@ Before asking anything the owner's record could answer, read `references/record.
 
 ## Questions
 
-1. **Where the settings live.** `.compound-engineering/config.yaml`, shared through the default branch, or `.compound-engineering/config.local.yaml`, private to this checkout. Recommend shared, committed and landed the way the repository lands work, and local only for a repository the user does not own. Until shared settings are on the default branch they do nothing, so finish by landing that file alone with the user's approval; a run never lands its own policy. A public repository shows them to everyone; say so. When the shared file already sets a profile, local settings can only tighten it. Before writing the local file, confirm git ignores it.
+1. **Where the settings live.** `.compound-engineering/config.yaml`, shared through the default branch, or `.compound-engineering/config.local.yaml`, private to this checkout. Recommend shared, committed and landed the way the repository lands work, and local only for what a saved answer cannot hold. Someone who does not own the repository, or wants nothing committed, needs no settings: offer `references/preference.md` first. Until shared settings are on the default branch they do nothing, so finish by landing that file alone with the user's approval; a run never lands its own policy. A public repository shows them to everyone; say so. When the shared file already sets a profile, local settings can only tighten it. Before writing the local file, confirm git ignores it.
 2. **Risk profile.** Show what each means:
 
    | Motion | cautious | balanced | hands-off |
