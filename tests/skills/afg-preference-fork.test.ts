@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Away, board } from "../helpers/afg-away"
+import { Away } from "../helpers/afg-away"
+import { board } from "../helpers/afg-preference"
 import { ago, cleanup, ME } from "../helpers/afg-world"
 
 // In a fork, or a clone this account cannot push to: where the work can go, and what changing that leaves behind.
@@ -59,7 +60,6 @@ test("a changed destination brings nothing along: not the count, not a pull requ
   w.git(w.repo, "push", "-q", "origin", `${sha}:refs/pull/11/head`)
   expect(w.run(["observe"]).json.prs[0]).toMatchObject({ number: 11, job: null, handling: "diff-only" })
   expect(board(w)).toMatchObject({ repo: `${ME}/r`, items: [{ id: "#11", by: "owner" }] })
-  // What was earned here counts here.
   for (let n = 1; n < 6; n++) w.add({ event: "land", repo: `${ME}/r`, motion: "bugs", pr: 20 + n, merge_sha: "d".repeat(40), by: "person", ended_at: ago(5), seen: ago(2) })
   expect(w.show().merging.landed).toBe(5)
   expect(w.show().merging.missing).toEqual(["terms-missing"])

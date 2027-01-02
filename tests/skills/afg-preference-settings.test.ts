@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { rmSync, mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Asked } from "../helpers/afg-preference"
 import { cleanup, HANDS_OFF, ME } from "../helpers/afg-world"
@@ -97,7 +97,7 @@ describe("a run keeps to what it began with", () => {
   }
   test.each([
     ["the answer", (w: Asked) => writeFileSync(w.file, w.saved()!.replace('"pr"', '"merge"'))],
-    ["its removal", (w: Asked) => writeFileSync(w.file, "")],
+    ["its removal", (w: Asked) => rmSync(w.file)],
     ["the settings", (w: Asked) => { w.write(".compound-engineering/config.yaml", HANDS_OFF); w.push(".compound-engineering/config.yaml") }],
     ["a local file", (w: Asked) => w.write(".compound-engineering/config.local.yaml", HANDS_OFF)],
   ])("when %s changes, it can only end", (_n, change) => {

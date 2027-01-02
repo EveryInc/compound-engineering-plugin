@@ -200,7 +200,7 @@ def handed_over(path, rows, prs):
         ours = {r["pr"]: r["job"] for r in rows if r["event"] == "adopt" and r.get("pr")}
         return policy["saved"]["answer"], {p["number"] for p in prs if p["number"] in ours
                                            and preference.for_person(autonomous, repo, policy, rows, ours[p["number"]], p)}
-    return asked(path, (None, set()), question)
+    return asked(path, (None, set()), question) if os.path.isdir(os.path.join(HOME, "repos")) else (None, set())
 
 
 def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):

@@ -1,12 +1,11 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Asked } from "../helpers/afg-preference"
+import { Asked, begun } from "../helpers/afg-preference"
 import { cleanup, HANDS_OFF, ME } from "../helpers/afg-world"
 
 // What a run under a saved answer may publish.
 setDefaultTimeout(60_000)
 afterAll(cleanup)
 
-const begun = (answer = "pr", others = ["teammate"], team: string | null = null, ...more: string[]) => (new Asked(team).access(true, others) as Asked).on(answer, ...more)
 
 describe("publishing", () => {
   test("one push is allowed for one commit, branch and base, and only its pull request is then the run's own", () => {

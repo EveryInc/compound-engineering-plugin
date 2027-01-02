@@ -174,7 +174,6 @@ describe("landing", () => {
     expect(w.gate(11).allowed).toBe(true)
     guide(w, "# Landing\n\nEverything goes through the merge queue.\n")
     expect(w.gate(11).reasons).toContain("landing-rule-changed")
-    // Whitespace is no change.
     guide(w, `# Landing\n\n${RULE.replace(" once", "\nonce")}\n`)
     expect(w.gate(11).reasons).not.toContain("landing-rule-changed")
   })

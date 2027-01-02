@@ -305,7 +305,6 @@ class Repo:
 
     @property
     def push_to(self):
-        """What git is told to push this run's branches to."""
         push = (self.answer or {}).get("push")
         return self.address(push) if push and push.lower() != self.home[0].lower() else "origin"
 
@@ -1260,7 +1259,7 @@ def landed_count(repo, rows, motion):
             break
     if every:
         lands = [r for r in lands if all(preference.after(sys.modules[__name__], r, x) for x in rejected)]
-    return len(counted_landings(rows, (r for r in lands if last is None or parse_iso(every and preference.ended(r) or r["at"]) > last)))
+    return len(counted_landings(rows, (r for r in lands if last is None or parse_iso(every and r.get("ended_at") or r["at"]) > last)))
 
 
 # --- GitHub facts ------------------------------------------------------------
@@ -2371,7 +2370,7 @@ def cmd_observe(a, repo):
                   "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels" + (",mergeable,reviewDecision" if saved else "") + (",headRepository" if preference.split(repo) else ""))
     issues = gh_json("issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
                      "number,title,author,updatedAt,labels" + (",assignees" if saved else ""))
-    look = preference.scope(sys.modules[__name__], repo, policy, rows)[0]
+    look = preference.everyones(sys.modules[__name__], repo, policy)
     park, waits = parked(rows), waiting(repo, rows, state)
 
     def is_parked(item, updated):
@@ -2397,7 +2396,7 @@ def cmd_observe(a, repo):
         if error:
             p["error"] = error
         if saved and p["handling"] == "own":
-            p["finished"] = checks_at(repo, p["headRefOid"])[0] in ("green", "not-run") and preference.for_person(sys.modules[__name__], repo, policy, rows, p["job"], p)
+            p["finished"] = preference.for_person(sys.modules[__name__], repo, policy, rows, p["job"], p) and checks_at(repo, p["headRefOid"])[0] in ("green", "not-run")
         elif not look:
             p["for_this_run"] = p["handling"] == "own-moved"
     for i in issues:
@@ -2529,7 +2528,6 @@ def job_denials(a, repo, policy, rows, origin, state):
         if level_for(policy, a.motion, repo.login, landed_count(repo, rows, a.motion)) == "report":
             yield ["level-report"], {}
         if policy.get("saved"):
-            # Every one counts here: those that wait for a person and repairs too.
             if preference.open_count(sys.modules[__name__], repo, rows) >= preference.open_cap(sys.modules[__name__], repo, policy):
                 yield ["open-pr-cap"], {}
             return
@@ -2581,7 +2579,7 @@ def start_job(a, repo):
         return ["decision-missing"], {"form": DECISION_FORM}
     origin = a.origin or "internal"
     if policy.get("saved"):
-        why = preference.not_for_this_run(sys.modules[__name__], repo, policy, ledger(repo), origin)
+        why = preference.not_for_this_run(sys.modules[__name__], repo, policy, origin)
         if why:
             return [why], {}
     trusted = origin_trusted(repo, policy, origin)
@@ -3461,7 +3459,7 @@ def cmd_close(a, repo):
     item = gh_json("api", f"repos/{repo.name}/issues/{a.number}")
     reasons = []
     own = policy.get("saved") and a.kind == "pr" and adopted(rows, a.number) and canonical(item.get("user") or {}) == repo.login
-    if policy.get("saved") and not own and not preference.scope(sys.modules[__name__], repo, policy, rows)[1]:
+    if policy.get("saved") and not own and not preference.may_close(sys.modules[__name__], repo, policy, rows):
         reasons.append("not-yours")
     # A saved answer never lowers what the file says of closing, and without a file AFG may always take back its own.
     level = level_for({**policy, "saved": None}, "backlog", canonical(item.get("user") or {}), landed_count(repo, rows, "backlog")) \

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Away, board } from "../helpers/afg-away"
+import { Away } from "../helpers/afg-away"
+import { board } from "../helpers/afg-preference"
 import { cleanup, HANDS_OFF, ME, WELCOME } from "../helpers/afg-world"
 
 // Work for the project a fork came from, pushed to the fork: what a run may do there, and what it may not.
@@ -26,7 +27,6 @@ describe("for the project, from the fork", () => {
     w.git(w.repo, "branch", "-D", "w11")
     expect([w.git(w.repo, "remote", "-v"), w.git(w.repo, "for-each-ref", "refs/heads"), w.heads()]).toEqual(before)
     expect(w.writes()).toEqual([])
-    // One at a time in a project this account cannot push to.
     expect(w.job("bugs", "--origin", "external", "--opens-pr").reasons).toEqual(["open-pr-cap"])
   })
 

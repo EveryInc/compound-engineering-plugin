@@ -1,23 +1,14 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import path from "node:path"
-import { Asked } from "../helpers/afg-preference"
-import { cleanup, HANDS_OFF, ME, SCRIPT } from "../helpers/afg-world"
+import { Asked, begun, board } from "../helpers/afg-preference"
+import { cleanup, HANDS_OFF, ME } from "../helpers/afg-world"
 
 // Whose work a run under a saved answer may touch, and when its own work is the person's.
 setDefaultTimeout(60_000)
 afterAll(cleanup)
 
-const begun = (answer = "pr", others = ["teammate"], team: string | null = null, ...more: string[]) => (new Asked(team).access(true, others) as Asked).on(answer, ...more)
 const issue = (w: Asked, n: number, over: object = {}) => {
   w.w.issues[n] = { number: n, user: { login: "someone" }, state: "open", assignees: [], updated_at: "t", ...over }
   w.save()
-}
-const board = (w: Asked) => {
-  const r = spawnSync("python3", [path.join(path.dirname(SCRIPT), "board.py")], { cwd: w.repo, env: w.env, encoding: "utf8" })
-  if (r.status !== 0) throw new Error(r.stderr)
-  return JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0]
 }
 
 describe("other people's work", () => {
@@ -116,6 +107,13 @@ describe("claiming an issue", () => {
     expect(claim(w, job, RULE, "--assign")).toEqual({ claimed: 1 })
     expect(claim(w, job, RULE, "--comment", "I would like to work on this.").reasons).toEqual(["already-claimed"])
     expect(w.writes().length).toBe(1)
+  })
+
+  test("is not taken as done when GitHub did not assign the issue", () => {
+    const { w, job } = ready()
+    w.w.assign_ignored = true
+    w.save()
+    expect(claim(w, job, RULE, "--assign").reasons).toEqual(["not-confirmed-claimed"])
   })
 
   test("is refused once somebody has the issue, and for an answer that publishes nothing", () => {

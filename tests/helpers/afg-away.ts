@@ -1,9 +1,7 @@
-import { expect } from "bun:test"
-import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Asked } from "./afg-preference"
-import { ME, SCRIPT } from "./afg-world"
+import { ME } from "./afg-world"
 
 // o/r is the project, as in every world. maintainer/r is this account's fork, a second world of its own, so each keeps its own calls.
 const TWO = `#!/usr/bin/env python3
@@ -90,11 +88,4 @@ export class Away extends Asked {
   /** Everything a command changed in the project on GitHub, apart from what git pushed. */
   override writes() { return super.writes().filter((c) => c[3] !== "repos/o/r/forks") }
   heads(at = "origin.git") { return this.git(this.root, "-C", at, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads") }
-}
-
-/** What the board shows for this checkout. */
-export const board = (w: Away) => {
-  const r = spawnSync("python3", [path.join(path.dirname(SCRIPT), "board.py")], { cwd: w.repo, env: w.env, encoding: "utf8" })
-  expect(r.status).toBe(0)
-  return JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0]
 }

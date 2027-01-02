@@ -42,7 +42,6 @@ def file_of(repo):
 
 
 def read(path):
-    """The saved answer, or None when there is none."""
     try:
         with open(path, encoding="utf-8") as f:
             lines = [x for x in f.read().splitlines() if x.strip() and not x.startswith("#")]
@@ -111,23 +110,23 @@ def save(path, answer):
 
 # --- what applies ---------------------------------------------------------------
 
-def ended(r):
-    """When GitHub says this change merged or closed."""
-    return r.get("ended_at")
-
-
 def after(core, land, reset):
     """Whether this landing came after that rejection. Where nobody can tell, the rejection counts as the later one."""
-    if ended(land) and ended(reset):
-        return core.parse_iso(ended(land)) > core.parse_iso(ended(reset))
+    # When GitHub says each merged or closed.
+    if land.get("ended_at") and reset.get("ended_at"):
+        return core.parse_iso(land["ended_at"]) > core.parse_iso(reset["ended_at"])
     return core.parse_iso(land.get("seen") or land["at"]) > core.parse_iso(reset.get("seen") or reset["at"])
+
+
+def leased(core, state):
+    return bool(state.get("token")) and core.parse_iso(state["at"]) + core.LEASE_TTL >= core.now()
 
 
 def carried(core, repo):
     """The answer that could not be saved and that the run now holding the lease was given."""
     state = core.read_state(repo)
     try:
-        return state.get("answer") if state.get("token") and core.parse_iso(state["at"]) + core.LEASE_TTL >= core.now() else None
+        return state.get("answer") if leased(core, state) else None
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -216,7 +215,6 @@ def refuses(d):
 
 
 def split(repo):
-    """Whether work is pushed to one repository for another."""
     a = repo.answer
     return bool(a) and "problem" not in a and a["target"].lower() != a["push"].lower()
 
@@ -239,6 +237,13 @@ def on_the_team(core, repo):
 
 def others(core, repo, name):
     """Whether another account can push there, or None when GitHub does not say."""
+    key = ("others", name.lower())
+    if key not in repo.seen:
+        repo.seen[key] = ask_others(core, repo, name)
+    return repo.seen[key]
+
+
+def ask_others(core, repo, name):
     try:
         for page in range(1, 21):
             rows = core.gh_json("api", f"repos/{name}/collaborators?permission=push&affiliation=all&per_page=100&page={page}")
@@ -288,7 +293,7 @@ def own_fork(core, repo, project):
                         break
                 except core.Failure:
                     pass
-                core.time.sleep(0 if os.environ.get("AFG_NO_WAIT") else 3)
+                time.sleep(0 if os.environ.get("AFG_NO_WAIT") else 3)
             else:
                 return None
         return d["full_name"] if fork_of(d, project) and can_push(d) else None
@@ -300,7 +305,8 @@ def offers(core, repo):
     """(up to three choices this account can use here, which one to recommend and why, what they rest on)"""
     name = repo.home[0]
     here = facts(core, repo, name)
-    push, who = can_push(here), others(core, repo, name) if can_push(here) else None
+    push = can_push(here)
+    who = others(core, repo, name) if push else None
     found = {"can_push": push, "others_can_push": who if push else "unknown", "pull_requests": refuses(here) or "accepted"}
     if push and who is None:
         found["others_can_push"] = "unreadable, so treated as shared"
@@ -363,14 +369,17 @@ def choose(core, repo, answer, to, whole):
 
 # --- whose work it is ---------------------------------------------------------------
 
-def scope(core, repo, policy, rows):
-    """(whether a run may work on other people's items, whether it may close them). Settings files have rules of their own for this."""
+def everyones(core, repo, policy):
+    """Whether a run may work on other people's items. Settings files have rules of their own for this."""
     answer = policy.get("saved")
-    if not answer:
-        return True, True
-    look = policy["autonomous_profile"] is None and answer["answer"] == "merge" and answer["whole_repository"] \
+    return not answer or policy["autonomous_profile"] is None and answer["answer"] == "merge" and answer["whole_repository"] \
         and can_push(facts(core, repo, answer["target"])) and not shared(core, repo, answer["target"])
-    return look, look and core.landed_count(repo, rows, None) >= core.EARN_AFTER and not merge_reasons(core, repo, policy)
+
+
+def may_close(core, repo, policy, rows):
+    """The same, and whether it may close them."""
+    return not policy.get("saved") or everyones(core, repo, policy) \
+        and core.landed_count(repo, rows, None) >= core.EARN_AFTER and not merge_reasons(core, repo, policy)
 
 
 def merge_reasons(core, repo, policy):
@@ -393,10 +402,10 @@ def taken(core, repo, issue):
     return bool(people) and repo.login not in people
 
 
-def not_for_this_run(core, repo, policy, rows, origin):
+def not_for_this_run(core, repo, policy, origin):
     """Why work may not start from this issue or pull request, or None."""
     kind, _, number = origin.partition(":")
-    if kind not in ("issue", "pr") or not number.isdigit() or scope(core, repo, policy, rows)[0]:
+    if kind not in ("issue", "pr") or not number.isdigit() or everyones(core, repo, policy):
         return None
     item = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
     if "pull_request" in item:
@@ -430,7 +439,7 @@ def brought(core, base, sha):
                   or any(n == p or n.startswith(p + "/") for p in OURS if p not in kept))
 
 
-def same_work(core, repo, policy, rows, pr):
+def same_work(core, repo, rows, pr):
     """Whether this open pull request is one AFG opened and nobody has added to since."""
     mine = core.adopted(rows, pr["number"])
     return bool(mine) and pr["state"] == "OPEN" and core.canonical(pr["author"]) == repo.login and mine[-1]["head"] == pr["headRefOid"]
@@ -451,8 +460,10 @@ def cmd_publish(core, a, repo):
     job = core.job_of(rows, a.job)
     if not job or a.job in {r["job"] for r in rows if r["event"] == "job-end"} or core.job_landed(rows, a.job):
         return core.deny("job-missing")
-    if not core.SHA.match(a.sha) or not core.TARGET.fullmatch(a.branch):
-        return core.deny("sha-invalid" if core.TARGET.fullmatch(a.branch) else "branch-invalid")
+    if not core.TARGET.fullmatch(a.branch):
+        return core.deny("branch-invalid")
+    if not core.SHA.match(a.sha):
+        return core.deny("sha-invalid")
     target, push = facts(core, repo, answer["target"]), facts(core, repo, answer["push"])
     reasons, opened = [], [r for r in rows if r["event"] == "adopt" and r["job"] == a.job and r.get("pr")]
     if not can_push(push):
@@ -463,7 +474,8 @@ def cmd_publish(core, a, repo):
         reasons.append("default-branch")
     base, beside = core.git("merge-base", repo.tip(), a.sha).stdout.strip(), ()
     if a.pr is None:
-        reasons += [refuses(target)] * bool(refuses(target))
+        if refuses(target):
+            reasons.append(refuses(target))
         if opened:
             reasons.append("job-already-used")
         if not any(r["event"] == "adopt" and r["job"] == a.job and r.get("sha") == a.sha for r in rows):
@@ -475,7 +487,7 @@ def cmd_publish(core, a, repo):
             reasons.append("open-pr-cap")
     else:
         pr = core.pr_view(repo, a.pr)
-        if not any(r["pr"] == a.pr for r in opened) or not same_work(core, repo, policy, rows, pr) or pr["headRefName"] != a.branch:
+        if not any(r["pr"] == a.pr for r in opened) or not same_work(core, repo, rows, pr) or pr["headRefName"] != a.branch:
             return core.deny("not-yours")
         beside = (pr["headRefOid"],)
         repo.fetch_pr(a.pr, pr["headRefOid"])
@@ -506,6 +518,12 @@ def authorized(core, repo, rows, job, pr):
     return row["sha"] == pr["headRefOid"] or updated(core, repo, rows, pr)
 
 
+def merges_to(core, ours, theirs, commit):
+    """Whether joining the two gives exactly the files of this commit."""
+    joined = core.git("merge-tree", "--write-tree", ours, theirs, check=False)
+    return joined.returncode == 0 and joined.stdout.split("\n")[0].strip() == core.git("rev-parse", f"{commit}^{{tree}}").stdout.strip()
+
+
 def updated(core, repo, rows, pr):
     mine, head = core.adopted(rows, pr["number"]), pr["headRefOid"]
     if not mine or not any(r["event"] == "update" and r["pr"] == pr["number"] and r["head"] == mine[-1]["head"] for r in rows):
@@ -516,8 +534,7 @@ def updated(core, repo, rows, pr):
             or core.git("merge-base", "--is-ancestor", parents[1], repo.tip(fresh=True), check=False).returncode != 0:
         return False
     # Nothing in it but the two it joins.
-    joined = core.git("merge-tree", "--write-tree", *parents, check=False)
-    return joined.returncode == 0 and joined.stdout.split("\n")[0].strip() == core.git("rev-parse", f"{head}^{{tree}}").stdout.strip()
+    return merges_to(core, *parents, head)
 
 
 def words(text):
@@ -548,8 +565,10 @@ def cmd_claim(core, a, repo):
         if any(r["event"] == "claim" and r["issue"] == int(number) for r in core.ledger(repo)):
             return core.deny("already-claimed")
         issue = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
-        if issue.get("state") != "open" or taken(core, repo, issue):
-            return core.deny("issue-taken" if issue.get("state") == "open" else "not-open")
+        if issue.get("state") != "open":
+            return core.deny("not-open")
+        if taken(core, repo, issue):
+            return core.deny("issue-taken")
         if a.assign:
             core.gh("issue", "edit", number, "-R", repo.name, "--add-assignee", "@me")
             after = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
@@ -607,7 +626,7 @@ def told_scope(core, repo, policy, rows):
     answer = policy["saved"]
     if not answer["whole_repository"]:
         return {}
-    look = scope(core, repo, policy, rows)[0]
+    look = everyones(core, repo, policy)
     last = next((r["whole"] for r in reversed(rows) if r["event"] == "scope"), True)
     if look != last:
         core.append(repo, "scope", whole=look)
@@ -623,7 +642,7 @@ def cmd_preference(core, a, repo):
     if a.set or a.remove or a.terms or a.decline_terms:
         with core.locked(repo):
             state = core.read_state(repo)
-            if state.get("token") and core.parse_iso(state["at"]) + core.LEASE_TTL >= core.now():
+            if leased(core, state):
                 return core.deny("run-active", last_renewed=state["at"])
             return change(core, a, repo, path)
     settings, saved, unread = core.settings_of(repo), None, None
@@ -749,8 +768,7 @@ def finished(core, repo, rows):
         refs = core.git("for-each-ref", "--format=%(refname:short)", "--contains", r["sha"], "refs/heads", check=False).stdout.split()
         if not refs:
             continue
-        merged = core.git("merge-tree", "--write-tree", repo.tip(), r["sha"], check=False)
-        if merged.returncode == 0 and merged.stdout.split("\n")[0].strip() == core.git("rev-parse", f"{repo.tip()}^{{tree}}").stdout.strip():
+        if merges_to(core, repo.tip(), r["sha"], repo.tip()):
             # A person landed it in another shape.
             continue
         return {"job": r["job"], "sha": r["sha"], "branches": refs, "what": (core.job_of(rows, r["job"]) or {}).get("what")}

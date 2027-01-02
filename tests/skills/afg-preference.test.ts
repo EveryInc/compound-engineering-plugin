@@ -101,9 +101,9 @@ describe("an answer", () => {
     expect(w.run(["begin"]).json.mode).toBe("contribute")
   })
 
-  test("without push access, a branch is the only thing to choose, and pull requests stop when access goes", () => {
+  test("without push access merging is not a choice, and pull requests stop when access goes", () => {
     const w = new Asked().access(false) as Asked
-    expect(w.show().choices.map((c: any) => c.answer)).toContain("branch")
+    expect(w.show().choices.map((c: any) => c.answer)).toEqual(["pr", "branch"])
     expect(w.set("merge").json.reasons).toEqual(["choice-not-offered"])
     w.access(true, ["teammate"])
     w.set("pr")

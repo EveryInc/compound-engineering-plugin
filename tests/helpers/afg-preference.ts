@@ -1,7 +1,8 @@
 import { expect } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { ago, ME, World } from "./afg-world"
+import { ago, ME, SCRIPT, World } from "./afg-world"
 
 export const TERMS = { autonomous_landing: "pull-request", autonomous_merge_method: "squash", autonomous_checks: [{ run: "true" }] }
 
@@ -84,4 +85,14 @@ export class Asked extends World {
     return j
   }
   job(motion = "stack", ...more: string[]) { return this.t("job", "--motion", motion, "--what", "x", ...more).json }
+}
+
+/** A run that began on this answer, where these others can push too. */
+export const begun = (answer = "pr", others = ["teammate"], team: string | null = null, ...more: string[]) => (new Asked(team).access(true, others) as Asked).on(answer, ...more)
+
+/** What the board shows for this checkout. */
+export const board = (w: Asked) => {
+  const r = spawnSync("python3", [path.join(path.dirname(SCRIPT), "board.py")], { cwd: w.repo, env: w.env, encoding: "utf8" })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return JSON.parse(readFileSync(path.join(w.root, "ce/afg/board.json"), "utf8")).repos[0]
 }

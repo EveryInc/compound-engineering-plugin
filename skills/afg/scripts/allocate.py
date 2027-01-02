@@ -351,7 +351,6 @@ def fits(r, s, only_auto):
     if not p.get("active"):
         return p.get("reason", "inactive"), None
     if p.get("source") == preference.SOURCE:
-        # Said by a person for the work they start, not for a budget.
         return "saved-answer", None
     lease = os.path.join(history(path), "state.json")
     if os.path.exists(lease):
