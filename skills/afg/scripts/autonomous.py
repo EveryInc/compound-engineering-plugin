@@ -20,6 +20,7 @@ Store: <main checkout>/.context/compound-engineering/afg/ under a settings file,
 <git common dir>/compound-engineering/afg/ without one or in a bare repository. Every linked
 worktree shares it, and history that exists stays where it is (store.py).
   state.json    the run lease
+                What a person said of this repository is not here but in their home folder (preference.py).
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
                 main-check, looked, blocked, chose, audit, flags,
                 upstream-rules, upstream-search, upstream-judge, upstream-ready, upstream-verdict,
@@ -55,6 +56,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import contract  # noqa: E402  the files beside this one
 import page  # noqa: E402
+import preference  # noqa: E402
 import store  # noqa: E402
 import upstream  # noqa: E402
 import usage  # noqa: E402
@@ -282,8 +284,10 @@ class Repo:
         self.common = os.path.realpath(common)
         first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
         self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
-        self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = None
+        self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = self._answer = None
         self.beginning = False
+        # An answer handed to `begin`, and what GitHub said about repositories so far.
+        self.given, self.seen = None, {}
 
     @property
     def upstream(self):
@@ -291,6 +295,13 @@ class Repo:
         if self._up is None:
             self._up = upstream.facts(sys.modules[__name__], self) if upstream.wanted(sys.modules[__name__], self) else False
         return self._up
+
+    @property
+    def answer(self):
+        """The saved answer that limits this run, a dict with a "problem" that stops it, or None."""
+        if self._answer is None:
+            self._answer = preference.governing(sys.modules[__name__], self) or False
+        return self._answer or None
 
     def origin(self):
         """Origin's URL matched as (1: host, 2: owner/name), or None when it is not a repository URL."""
@@ -303,6 +314,11 @@ class Repo:
             if "problem" in self.upstream:
                 raise Failure(f"{self.upstream['problem']}: {self.upstream['detail']}")
             self._gh = (self.upstream["parent"], self.upstream["parent_default"])
+        return self.home
+
+    @property
+    def home(self):
+        """Origin's name and default branch, or the parent's in upstream mode."""
         if self._gh is None:
             # Policy and code come from origin, so GitHub facts must be about origin too.
             m = self.origin()
@@ -559,6 +575,9 @@ def load_policy(repo):
         return load_upstream(repo)
     global ONTO
     ONTO, repo._onto = None, repo.default
+    saved = repo.answer
+    if saved and "problem" in saved:
+        return {"active": False, "reason": saved["problem"], "detail": saved["detail"]}
     tip = repo.policy_tip()
     team_text, local_text = settings_texts(repo)
     try:
@@ -596,8 +615,12 @@ def load_policy(repo):
                 "detail": "autonomous_target_branch is approved only by config.yaml on the default branch"}
     elif "autonomous_profile" in mine:
         p, source = {**DEFAULTS, **mine}, "config.local.yaml"
+    elif saved and not settings_of(repo):
+        p, source = preference.policy(sys.modules[__name__], saved), preference.SOURCE
     else:
         return {"active": False, "reason": "no-profile"}
+    if saved:
+        p["saved"] = saved
     if p["autonomous_profile"] == "hands-off" and "autonomous_ci" not in {**team, **mine}:
         # Hosted CI that does not run says nothing. Its own failures still count.
         p["autonomous_ci"] = "if-running"
@@ -712,8 +735,13 @@ def level_for(policy, motion, author, landed):
         return "report"
     if policy["autonomous_landing"] == "upstream":
         return "report"
+    if policy["autonomous_profile"] is None:
+        return preference.level(sys.modules[__name__], policy, landed)
     start, ceiling = TABLE[motion][PROFILES.index(policy["autonomous_profile"])]
     level = ceiling if landed >= EARN_AFTER else start
+    if policy.get("saved"):
+        # The file says what the repository allows, and this person wants no more than an open pull request.
+        level = min(level, "pr", key=LEVELS.index)
     for o in policy["autonomous_overrides"]:
         if o.get("motion", motion) == motion and o.get("author", author) == author:
             level = min(level, o["max"], key=LEVELS.index)
@@ -982,14 +1010,16 @@ def require_token(token):
         raise Failure("token-missing: pass --token with the token `begin` returned")
 
 
-def require_lease(repo, token):
-    """Inside locked(): the caller still holds the run, and its lease is renewed."""
+def require_lease(repo, token, ending=False):
+    """Inside locked(): the caller still holds the run, what it was given still stands, and its lease is renewed."""
     state = read_state(repo)
     require_token(token)
     if state.get("token") != token:
         raise Failure("lease-lost: another run holds or took over the lease")
     if parse_iso(state["at"]) + LEASE_TTL < now():
         raise Failure("lease-lost: the lease expired")
+    if not ending and preference.pin(sys.modules[__name__], repo) != state.get("pin"):
+        raise Failure("settings-changed: the settings, the account or the saved answer are not what this run began with; end it, and a new run can go on")
     state["at"] = iso(now())
     write_state(repo, state)
 
@@ -1996,13 +2026,23 @@ def one_answer_blocks(repo, policy, rows):
 
 
 def cmd_begin(a, repo):
+    if a.answer:
+        why = preference.give(sys.modules[__name__], a, repo)
+        if why:
+            return deny(why[0], choices=why[1])
     policy = load_policy(repo)
     if not policy["active"] or a.dry_run:
         return emit({"token": None, "mode": "report-only", "reason": policy.get("reason", "dry-run"),
                      "detail": policy.get("detail")})
-    stranger = not_the_maintainer(repo, policy)
-    if stranger:
-        return emit({"token": None, "mode": "contribute", "why": stranger})
+    saved = policy.get("saved")
+    prepares = saved and saved["answer"] == "branch"
+    if not saved or policy["autonomous_profile"] and not prepares:
+        stranger = not_the_maintainer(repo, policy)
+        if stranger:
+            return emit({"token": None, "mode": "contribute", "why": stranger})
+    cannot = preference.entry(sys.modules[__name__], repo, policy) if saved else None
+    if cannot:
+        return emit({"token": None, "mode": "report-only", "reason": cannot, "detail": f"this account's access to {repo.name} does not allow the saved answer"})
     with locked(repo):
         if repo.upstream:
             upstream.mark(sys.modules[__name__], repo)
@@ -2019,7 +2059,11 @@ def cmd_begin(a, repo):
         token = secrets.token_hex(TOKEN_HEX // 2)
         settle(repo, ledger(repo))
         rows = ledger(repo)
-        held = None if a.anyway or repo.upstream else one_answer_blocks(repo, policy, rows)
+        left = preference.finished(sys.modules[__name__], repo, rows) if prepares else None
+        if left:
+            write_state(repo, {})
+            return emit({"token": None, "mode": "waiting", "why": "the prepared branch is not landed or removed yet", **left})
+        held = None if a.anyway or repo.upstream or prepares else one_answer_blocks(repo, policy, rows)
         if held:
             first = not any(r["event"] == "blocked" and r["item"] == held["item"] and r["parked_at"] == held["at"] for r in rows)
             if first:
@@ -2028,14 +2072,16 @@ def cmd_begin(a, repo):
             return emit({"token": None, "mode": "blocked", "item": held["item"], "why": held["why"], "recommend": held["recommend"], "tell_owner": first})
         under_allowance = allowance(repo) is not None
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
-                           "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
+                           "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {}),
+                           **({"pin": preference.pin(sys.modules[__name__], repo)} if saved else {}), **({"answer": repo.given} if repo.given else {})})
         try:
             append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=under_allowance)
         except (Failure, OSError):
             # Still under the lock: only this unissued lease can be here.
             os.unlink(os.path.join(store_dir(repo), "state.json"))
             raise
-    return emit({"token": token, "mode": "act", "reclaimed": reclaimed, "jobs_left": jobs_left(policy, ledger(repo))})
+    told = {"saved": saved, "first_run": not any(r["event"] == "run" for r in rows), "repository": repo.name, "default_branch": repo.default} if saved else {}
+    return emit({"token": token, "mode": "contribute" if prepares else "act", "reclaimed": reclaimed, "jobs_left": jobs_left(policy, ledger(repo)), **told})
 
 
 def worktrees():
@@ -2108,7 +2154,7 @@ def cmd_clean(a, repo):
 
 def cmd_end(a, repo):
     with locked(repo):
-        require_lease(repo, a.token)
+        require_lease(repo, a.token, ending=True)
         write_state(repo, {})
     return emit({"ended": True})
 
@@ -2374,6 +2420,12 @@ def job_denials(a, repo, policy, rows, origin, state):
     full, _ = place_reasons(repo, rows, a.motion)
     if "machine-busy" in full:
         yield ["machine-busy"], {}
+    if (policy.get("saved") or {}).get("answer") == "branch":
+        left = preference.finished(sys.modules[__name__], repo, rows)
+        if left:
+            yield ["branch-waiting"], left
+        if a.opens_pr or any(r["event"] == "job" for r in active_work(rows)):
+            yield ["opens-nothing" if a.opens_pr else "one-at-a-time"], {}
     if origin.startswith("idea:") and not any(r["event"] == "park" and r["item"] == origin for r in rows):
         yield ["origin-unknown"], {}
     if origin.startswith("idea:") and owner_question(rows, origin):
@@ -2688,7 +2740,9 @@ def scrubbed_env(tmp):
     subtmp = os.path.join(tmp, "t")
     os.makedirs(subtmp, exist_ok=True)
     env.update(TMPDIR=subtmp, GH_CONFIG_DIR=os.path.join(tmp, "no-gh"), GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true",
-               GIT_SSH_COMMAND="false", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", CI="1")
+               GIT_SSH_COMMAND="false", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", CI="1",
+               # A project's tests never write this person's answers.
+               COMPOUND_ENGINEERING_HOME=os.path.join(tmp, "no-ce"))
     return env
 
 
@@ -3832,10 +3886,10 @@ def cmd_flags(a, repo):
 def open_repo(a):
     """(the repository with nothing read yet, why this command may not run in it)"""
     repo, why = Repo(), []
+    repo.beginning = a.cmd == "begin"
     if upstream.wanted(sys.modules[__name__], repo):
         gh.read_only = True
         os.environ["GH_HOST"] = "github.com"
-        repo.beginning = a.cmd == "begin"
         why = upstream.refuse(a)
     elif m := repo.origin():
         # A call that names only owner/name goes to gh's default host, which must be origin's: with gh signed in
@@ -3878,7 +3932,11 @@ def main():
         g.add_argument("--sha")
 
     add("policy", cmd_policy, token=False)
-    add("begin", cmd_begin, token=False, dry=True).add_argument("--anyway", action="store_true", help="a person is here: run although one answer blocks every landing")
+    p = add("begin", cmd_begin, token=False, dry=True)
+    p.add_argument("--anyway", action="store_true", help="a person is here: run although one answer blocks every landing")
+    p.add_argument("--answer", choices=preference.ANSWERS, help="for this run only: the answer a person gave that could not be saved")
+    preference.target(p)
+    preference.add_commands(sys.modules[__name__], add)
     add("end", cmd_end)
     add("clean", cmd_clean, dry=True)
     add("heartbeat", cmd_heartbeat)

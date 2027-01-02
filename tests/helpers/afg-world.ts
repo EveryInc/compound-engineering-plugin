@@ -63,6 +63,10 @@ if a[0] == "api":
         if m and w.get("view_fails_after_update"): w["view_fails"] = True
         json.dump(w, open(os.path.join(d, "world.json"), "w")); sys.exit(0)
     if u == "repos/o/r": out(w.get("repo_facts", {"allow_squash_merge": True}))
+    if re.match(r"repos/o/r/collaborators\\?permission=push&affiliation=all&per_page=100&page=\\d+$", u):
+        if "collaborators" not in w: print("gh: Must have push access to view repository collaborators. (HTTP 403)", file=sys.stderr); sys.exit(1)
+        page = int(u.rsplit("=", 1)[1])
+        out([{"login": x, "type": "User", "permissions": {"push": True}} for x in w["collaborators"][(page - 1) * 100:page * 100]])
     if "/collaborators/" in u: out({"permission": w.get("permission", "none")})
     if u == "repos/o/r/pulls?state=open&per_page=100" and "--paginate" in a:
         for p in w["prs"].values():
@@ -247,6 +251,15 @@ export class World {
     let json: any
     try { json = JSON.parse(r.stdout) } catch { throw new Error(`${args.join(" ")}: ${r.stdout}${r.stderr}`) }
     return { code: r.status, json }
+  }
+  /** What GitHub says this account may do here, and who else can push. */
+  access(push = true, others: string[] = [], facts: object = {}) {
+    this.w.repo_facts = { full_name: "o/r", default_branch: "main", fork: false, archived: false, has_pull_requests: true, pull_request_creation_policy: "all",
+      allow_squash_merge: true, permissions: { push }, ...facts }
+    if (push) this.w.collaborators = [ME, ...others]
+    else delete this.w.collaborators
+    this.save()
+    return this
   }
   begin() {
     this.once("begin", [], () => { this.token = this.run(["begin"]).json.token })

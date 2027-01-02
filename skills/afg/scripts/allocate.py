@@ -33,6 +33,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
+import preference  # noqa: E402
 from store import TwoHistories, allowance as allowance_file, find as find_history  # noqa: E402
 import usage  # noqa: E402
 
@@ -349,6 +350,9 @@ def fits(r, s, only_auto):
     p = asked(path, "policy")
     if not p.get("active"):
         return p.get("reason", "inactive"), None
+    if p.get("source") == preference.SOURCE:
+        # Said by a person for the work they start, not for a budget.
+        return "saved-answer", None
     lease = os.path.join(history(path), "state.json")
     if os.path.exists(lease):
         with open(lease, encoding="utf-8") as f:
