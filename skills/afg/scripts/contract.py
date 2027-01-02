@@ -874,11 +874,13 @@ def gh(*args):
     return json.loads(p.stdout)
 
 
-def target():
+def target(name=None):
     url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         raise OSError("origin is not a GitHub repository")
+    if name:
+        return gh("api", f"repos/{name}"), name.lower() != m[1].lower()
     r = gh("api", f"repos/{m[1]}")
     return (r["parent"], True) if r.get("fork") and r.get("parent") else (r, False)
 
@@ -899,8 +901,8 @@ def remote_text(repo, path):
     return base64.b64decode(f["content"]).decode("utf-8")
 
 
-def who():
-    repo, fork = target()
+def who(name=None):
+    repo, fork = target(name)
     c = remote_contract(repo)
     if not c:
         return {"welcome": False, "repository": repo["full_name"], "why": "no contract: this repository has not opted in"}, 1
@@ -1035,7 +1037,7 @@ def main():
     p = sub.add_parser("write")
     p.add_argument("--from", dest="draft", required=True)
     p.add_argument("--file", default=PATH)
-    sub.add_parser("who")
+    sub.add_parser("who").add_argument("--for", dest="name", help="the repository the work is for, as owner/name; without it, origin, or its parent where origin is a fork")
     p = sub.add_parser("widens")
     p.add_argument("--map", required=True)
     p.add_argument("--base", required=True)
@@ -1063,7 +1065,7 @@ def main():
             print(json.dumps(write(a.draft, a.file), indent=2))
             return 0
         if a.cmd == "who":
-            out, code = who()
+            out, code = who(a.name)
             print(json.dumps(out, indent=2))
             return code
         if a.cmd == "badge":

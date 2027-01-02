@@ -1,5 +1,5 @@
 # Compound Engineering -- repo config
-# ce-config-template-version: 14
+# ce-config-template-version: 15
 # Copy to .compound-engineering/config.yaml in your project root (team defaults).
 # Optional override: .compound-engineering/config.local.yaml, same keys.
 # Ordinary keys: local wins when set, then this file, then the skill default.
@@ -181,17 +181,18 @@
 
 # --- Autonomous mode (afg) ---
 
-# How far `afg` may go without a person. Unset profile means it reports
-# and does nothing else. `afg setup` writes these for you. A profile in
-# this file, on the default branch, is the repository policy and
-# config.local.yaml can only tighten it. Without one here, config.local.yaml
-# is the whole policy for that checkout. An invalid autonomous value turns
-# autonomous mode off; it does not fall through to a default.
+# Rules for `afg` that hold for everyone. It needs none of them to start:
+# without them it asks each person once and saves the answer in their home
+# folder. `afg welcome` writes these for you. A profile in this file, on the
+# default branch, is the repository policy and config.local.yaml can only
+# tighten it. Without one here, config.local.yaml is the whole policy for
+# that checkout. An invalid autonomous value turns autonomous mode off; it
+# does not fall through to a default.
 
 # autonomous_profile: balanced                # cautious | balanced | hands-off
 # autonomous_motions: [main-red, bugs, backlog, stack]   # also security, climb, create
 
-# How work lands. `afg setup` fills these in from the project's own
+# How work lands. `afg welcome` fills these in from the project's own
 # instructions. Local settings may repeat them, never replace them.
 # autonomous_landing: pull-request            # pull-request | direct (one commit on the default branch, no PR) | upstream (local file only, your fork of a project you do not maintain)
 # autonomous_upstream_open: 3                 # with more of your PRs open there, upstream work only tends them

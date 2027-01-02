@@ -12,13 +12,13 @@ import shutil
 import signal
 import subprocess
 import sys
-import unicodedata
 import urllib.parse
 from datetime import timedelta
 
+from store import CHECKOUT as STORE, opens_as
+
 MOTIONS = ["tend", "bugs"]
 LOCAL = ".compound-engineering/config.local.yaml"
-STORE = ".context/compound-engineering/afg"
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
            "turn", "check", "review", "rule", "park", "since", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
@@ -109,9 +109,6 @@ def facts(core, repo):
     """The fork and its parent, or the problem that keeps this mode off."""
     if local_text(repo) is None:
         return {"problem": "upstream-settings-unreadable", "detail": f"{LOCAL} cannot be read"}
-    def opens_as(name):
-        # What a file system that folds names would open it as.
-        return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold())
     tops = [os.path.dirname(LOCAL), STORE.split("/")[0]]
     listed = [(meta, opens_as(name)) for meta, _, name in (x.partition("\t") for x in core.git("ls-files", "-s", "-z", cwd=repo.main).stdout.split("\0") if x)]
     links = [x for x in (tops[0], LOCAL) if os.path.islink(os.path.join(repo.main, x))]

@@ -1,6 +1,6 @@
 # `afg`
 
-> Autonomous mode for a repository. A run takes one job after another from what you enabled, gets each done through the other skills, and lands, babysits, closes or parks the result within the tolerances you saved. It stops at a usage limit or when nothing is left.
+> Autonomous mode for a repository. Run `/afg` and answer one question: how far may it take work here? It then picks the work itself, gets each job done through the other skills, and delivers it as far as you said. It stops at a usage limit or when nothing is left.
 
 `/lfg` takes one request you name. `afg` (always going) decides what to work on. Once started it keeps going. A schedule, about hourly, starts it again after a limit or when new work arrives.
 
@@ -17,7 +17,8 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 | Question | Answer |
 |----------|--------|
 | What does it do? | Repairs main, works bugs and the PR and issue backlog, updates dependencies, and proposes improvements, within your settings |
-| When to use it | A repository whose routine work should start and finish without you |
+| When to use it | Any repository whose routine work should start without you, yours or one you contribute to |
+| What it needs first | Nothing. It asks once per repository and keeps your answer in your home folder |
 | What it produces | Landed or open PRs, evidence-backed closes, and a digest of what needs you |
 | What's next | Answer the parked items; the next run picks them up |
 
@@ -26,10 +27,13 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 ## Example invocations
 
 ```text
-# In your repository: works until a limit. In someone else's with a contract: prepares one welcome change
+# The first time here: looks around and asks how far it may go. After that: works until a limit
 /afg
 
-# Set up a repository: what its runs may land, and what contributors' agents may do
+# Show, change or remove that answer
+/afg preference
+
+# Set a repository up for everyone: what its runs may land, and what contributors' agents may do
 /afg welcome
 
 # Set up your token budget and the one schedule that spends it
@@ -55,13 +59,39 @@ host schedule -> /afg -> look -> pick by motion order -> delegate to lfg, ce-deb
 
 ---
 
+## First use: one question
+
+`/afg` needs no setup and no committed file. The first time in a repository it reads what GitHub allows your account, the project's contribution and landing rules, and the open work. It writes nothing and runs none of the project's code. Then it names one piece of work it could do and asks how far it may go:
+
+| Answer | What happens |
+|---|---|
+| Merge my own work | It opens pull requests, and merges its own once that is earned and the repository's rules allow it |
+| Open pull requests | It opens them and never merges |
+| Prepare a branch | It finishes one change at a time on your machine and publishes nothing |
+
+Only choices that are possible here are offered, and it recommends one and says why: pull requests where others can push, merging where only you can. The first run delivers the work it named and reports. Later runs keep going, and a schedule can start them. With nobody there and no answer saved, a run names its best candidate and stops.
+
+**Being able to merge is not the same as being asked to.** Your access, the project's written rules and your answer are three separate things, and a run does only what all three allow. An instruction such as "background agents stop at an open pull request" holds whatever you answered.
+
+**Merging is earned.** After five of its changes have landed cleanly, `/afg` asks how this repository lands changes: the route, the method, the checks and, where others can push, the project's landing rule in its own words. It merges only after you confirm. A revert, or someone closing one of its pull requests, starts the count again, and when the quoted rule changes, merging waits for you to look again.
+
+**Other people's work is left alone.** It touches only pull requests it opened and takes only issues that nobody else has. Where no other account can push, you can let it run the whole repository for you. It then also reviews other people's issues and pull requests, and may close one with evidence once merging is earned. It never merges or pushes to somebody else's pull request on a saved answer.
+
+**Forks.** In a fork made to contribute, pull requests go to the original project, from a branch in your fork, and its maintainers decide what merges. In a fork that has become a project of its own, work stays in the fork. It says which it found, and you can choose the other. Without push access or a fork, choosing pull requests lets it make one.
+
+**What stays behind.** Nothing in the checkout. The answer is `~/.compound-engineering/afg/repos/<host>/<owner>/<name>.yaml`, tied to the GitHub account that gave it. Delete it, or use `/afg preference`, and you are asked again. The run history is inside the clone's `.git` folder. What it publishes follows the project's own conventions, without Compound Engineering's.
+
+**When a settings file is worth having.** When the rules should hold for everyone, when other people's pull requests should merge, when you want limits for each kind of work, or when `/afg next` should spend a budget over several repositories: `/afg welcome` writes it. Settings you already have keep working as they did, and you are not asked the question. There, a saved answer can only hold your own runs back.
+
+---
+
 ## What makes it novel
 
 **The skills do the work.** Each job goes through `lfg`, also where work lands straight on main; measured speed work uses `ce-optimize`. The script refuses work whose run does not name the skill it went through, and the digest lists them.
 
 **A script decides landings.** The agent does the work; a bundled script reads policy from the default branch and facts from GitHub, then allows or denies. A PR cannot change the policy that judges it, and text in an issue or PR grants nothing.
 
-**Four settings combine.** A profile sets a start and a ceiling for each motion. Overrides lower a motion or an author. Rules in your own words make a landing stricter. Five clean landings raise a motion to its ceiling, and a revert or a closed PR resets it.
+**With a settings file, four settings combine.** A profile sets a start and a ceiling for each motion. Overrides lower a motion or an author. Rules in your own words make a landing stricter. Five clean landings raise a motion to its ceiling, and a revert or a closed PR resets it.
 
 **Main first.** On the pull-request route, while main is not green, only a repair that fixes every failing check may land. Then one item lands at a time.
 
@@ -130,17 +160,18 @@ Tokens are read from Claude Code's transcripts on this machine. Where nothing ca
 
 ## Safety
 
-- With no `autonomous_profile`, it reports and does nothing else.
+- With no settings file and no saved answer, it asks you once, or reports and stops when nobody is there.
+- A saved answer can never allow what a settings file or the project's rules refuse. Settings that are malformed or partial turn it off; they are not read as none.
 - Code from people you have not listed is never checked out or run. Code from people you list runs here with access to your files and keychain.
 - Closing needs a merged fix, an older duplicate, or a merged replacement, checked by the script.
 - Any process running as you can merge without this skill. Branch rules on the server are the only thing that prevents that.
 - Runs are locked per checkout. Two machines running it on one repository are not coordinated.
 - It needs the GitHub CLI and file locking, so it does not act on native Windows.
 
-Settings and their layering are in [Compound Engineering configuration](./configuration.md).
+Settings, the saved answer and their layering are in [Compound Engineering configuration](./configuration.md).
 
 ## Scheduling
 
-One schedule with `/afg next` covers every repository in your budget. Without a budget, use your host's scheduler with the prompt `/afg` in each repository. In T3 Code, use an interval schedule with a new thread per run; a webhook schedule can start a run when an issue or PR opens. When one parked repair blocks every landing and a run has come back with nothing, later runs say it once and stop, until you answer, the default branch moves, or a day passes. It does not read remaining subscription quota: it works until a provider reports a limit, moves to another provider where you allow one, and otherwise waits for the next scheduled run. Two jobs go at once, up to four while processors are idle. Hosted CI that GitHub refuses to start, or that the repository does not have, is skipped in hands-off; a job that ran and failed still blocks. `autonomous_jobs_per_hour` limits it further if you want that.
+One schedule with `/afg next` covers every repository in your budget. The budget skips repositories that have only a saved answer. Without a budget, and for those, use your host's scheduler with the prompt `/afg` in each repository. In T3 Code, use an interval schedule with a new thread per run; a webhook schedule can start a run when an issue or PR opens. When one parked repair blocks every landing and a run has come back with nothing, later runs say it once and stop, until you answer, the default branch moves, or a day passes. It does not read remaining subscription quota: it works until a provider reports a limit, moves to another provider where you allow one, and otherwise waits for the next scheduled run. Two jobs go at once, up to four while processors are idle. Hosted CI that GitHub refuses to start, or that the repository does not have, is skipped in hands-off; a job that ran and failed still blocks. `autonomous_jobs_per_hour` limits it further if you want that.
 
 When something else shares this machine's capacity across repositories, it can write `.context/compound-engineering/afg/allowance.json`: `{"version": 1, "jobs": 2, "expires_at": "2026-01-01T12:00:00Z"}`. While that file exists, `afg` has no more jobs and workers than `jobs` at once, and starts none after `expires_at`; a file it cannot read starts none, and neither does a run that began with one and lost it. Work already going finishes. It may also hold `work` (the contract's kinds that may start) and `tokens` with `granted_at`. `policy` reports it under `allowance`, and a denial names the file. Without it nothing changes; remove it to stop limiting the repository.

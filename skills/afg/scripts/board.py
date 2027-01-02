@@ -25,7 +25,9 @@ from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import autonomous  # noqa: E402  the file beside this one
+import autonomous  # noqa: E402  the files beside this one
+import preference  # noqa: E402
+import store  # noqa: E402
 
 HOME = os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
 STALE_HOURS = 6
@@ -92,10 +94,23 @@ def hours(iso):
     return round((datetime.now(timezone.utc) - t).total_seconds() / 3600, 1)
 
 
-def ledger(path):
+def history(path):
+    """The folder with this repository's runs, or None when it has none."""
+    common = (run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], path) or "").strip()
+    return store.find(path, os.path.realpath(common) if common else None)
+
+
+def followed(path):
+    try:
+        return history(path) is not None or os.path.isdir(store.places(path, None)[0])
+    except store.TwoHistories:
+        return True
+
+
+def ledger(folder):
     rows = []
     try:
-        with open(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(folder, "ledger.jsonl"), encoding="utf-8") as f:
             for line in f:
                 try:
                     rows.append(json.loads(line))
@@ -122,7 +137,7 @@ def ignored_checks(path, default):
     return out
 
 
-def next_step(pr, parks, on_default, ignored=()):
+def next_step(pr, parks, on_default, ignored=(), handed=False):
     """One next step, and who takes it. 'run' is afg's own; 'owner' is a person's."""
     p = parks.get(f"pr:{pr['number']}")
     if p and p.get("needs") in ("authority", "access", "fact"):
@@ -139,6 +154,8 @@ def next_step(pr, parks, on_default, ignored=()):
         return "run", "wait for its checks, then land it"
     if pr["isDraft"]:
         return "run", "finish it and mark it ready, or close it"
+    if handed:
+        return "owner", "read it and merge it"
     return "run", "test, review and land it" if on_default else "land what it is stacked on"
 
 
@@ -150,24 +167,40 @@ def promise(p):
     return f"LATE since {p['due'][:10]}, tell {p['promised']['late']}: " if late > 0 else f"by {p['due'][:10]}: "
 
 
-def waiting(path, rows):
-    """The script's own rule for what nothing can move yet. Unreadable means nothing waits."""
+def asked(path, default, question):
+    """What the script's own code says of this repository, with main as last fetched: a board only reads, and `render` says so."""
     here = os.getcwd()
     try:
         os.chdir(path)
-        if not any(r.get("until") for r in rows):
-            return set()
         repo = autonomous.Repo()
         if not repo.upstream:
-            # Main as last fetched: a board only reads, and `render` says so.
-            repo._tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.default}").stdout.strip()
+            repo._home_tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.home[1]}").stdout.strip()
+            if repo.away:
+                repo._tip = autonomous.git("rev-parse", "--verify", f"refs/afg/target/{repo.default}").stdout.strip()
             if repo.onto != repo.default:
                 repo._land_tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.onto}").stdout.strip()
-        return autonomous.waiting(repo, rows)
-    except (autonomous.Failure, OSError, KeyError, TypeError, ValueError, AttributeError):
-        return set()
+        return question(repo)
+    except autonomous.UNREADABLE:
+        return default
     finally:
         os.chdir(here)
+
+
+def waiting(path, rows):
+    """The script's own rule for what nothing can move yet. Unreadable means nothing waits."""
+    return asked(path, set(), lambda repo: autonomous.waiting(repo, rows)) if any(r.get("until") for r in rows) else set()
+
+
+def handed_over(path, rows, prs):
+    """Under a saved answer, (what it is, the run's own open pull requests that only a person can move now)."""
+    def question(repo):
+        policy = autonomous.load_policy(repo) if repo.answer else {}
+        if not policy.get("saved"):
+            return None, set()
+        ours = {r["pr"]: r["job"] for r in rows if r["event"] == "adopt" and r.get("pr")}
+        return policy["saved"]["answer"], {p["number"] for p in prs if p["number"] in ours
+                                           and preference.for_person(autonomous, repo, policy, rows, ours[p["number"]], p)}
+    return asked(path, (None, set()), question) if os.path.isdir(os.path.join(HOME, "repos")) else (None, set())
 
 
 def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):
@@ -190,8 +223,17 @@ def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):
 
 
 def look(path):
-    name, rows = origin(path), [r for r in ledger(path) if isinstance(r, dict) and "event" in r]
+    name, folder = origin(path), None
     out = {"path": path, "repo": name, "observed_at": None, "freshness": "current", "items": [], "unreadable": []}
+    try:
+        folder = history(path)
+    except store.TwoHistories as e:
+        out["unreadable"].append(str(e))
+    rows = [r for r in ledger(folder) if isinstance(r, dict) and "event" in r] if folder else []
+    if name and os.path.isdir(os.path.join(HOME, "repos")):
+        # A saved answer can have the work here go to another repository, such as the project this is a fork of.
+        home, name = name, asked(path, name, lambda repo: repo.name if repo.answer else name)
+        rows, out["repo"] = autonomous.about(rows, home, name), name
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():
@@ -214,7 +256,7 @@ def look(path):
                 if isinstance(sha, str) and sha:
                     sha_jobs.setdefault(sha, set()).add(job_id)
     me = (run(["gh", "api", "user", "--jq", ".login"], path) or "").strip()
-    fields = "number,title,url,isDraft,headRefName,baseRefName,mergeable,reviewDecision,statusCheckRollup,createdAt,updatedAt"
+    fields = "number,title,url,isDraft,headRefOid,headRefName,baseRefName,mergeable,reviewDecision,statusCheckRollup,createdAt,updatedAt"
     raw = run(["gh", "pr", "list", "-R", name, "--author", me, "--state", "open", "--limit", "100", "--json", fields], path) if name and me else None
     ours = {r.get("pr"): j for j, rs in adopted.items() for r in rs if r.get("pr")}
     raw_repo = run(["gh", "repo", "view", name, "--json", "defaultBranchRef"], path) if name else None
@@ -223,9 +265,11 @@ def look(path):
         out["unreadable"].append("open pull requests")
     open_prs = set()
     ignored = ignored_checks(path, default) if default else ()
-    for pr in json.loads(raw) if raw else []:
+    prs = json.loads(raw) if raw else []
+    answer, handed = handed_over(path, rows, prs)
+    for pr in prs:
         open_prs.add(pr["number"])
-        who, step = next_step(pr, parks, pr["baseRefName"] == default, ignored)
+        who, step = next_step(pr, parks, pr["baseRefName"] == default, ignored, pr["number"] in handed)
         out["items"].append({"kind": "pr", "id": f"#{pr['number']}", "title": pr["title"], "url": pr["url"], "by": "afg" if pr["number"] in ours else "owner",
                              "who": who if pr["number"] in ours or f"pr:{pr['number']}" in parks else "owner",
                              "step": step, "idle_hours": hours(pr["updatedAt"])})
@@ -242,6 +286,9 @@ def look(path):
             active_heads[job] = heads
             p = parks.get(f"commit:{sha}")
             owner = p and p.get("needs") in ("authority", "access", "fact")
+            if not p and answer and preference.reviewed(rows, job, sha):
+                owner = answer == "branch"
+                p = {"recommend": "read the branch, then push it and open its pull request" if owner else "open its pull request, or park it where the project takes none"}
             out["items"].append({"kind": "commit", "id": sha[:10], "title": j["what"], "by": "afg", "who": "owner" if owner else "run",
                                  "step": promise(p) + p["recommend"] if p else "test, review and land it", "idle_hours": hours(heads[-1]["at"])})
         else:
@@ -266,7 +313,7 @@ def look(path):
         out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
                              "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else promise(p) + p["recommend"], "idle_hours": hours(p["at"])})
-    state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
+    state = read(os.path.join(folder, "state.json"), {}) if folder else {}
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
     seen = autonomous.trail(rows)
@@ -411,7 +458,7 @@ def main():
     here = main_checkout(os.getcwd())
     if a.forget:
         repos = [p for p in repos if p != os.path.realpath(a.forget)]
-    elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "compound-engineering", "afg")):
+    elif here and here not in repos and followed(here):
         repos.append(here)
     write(registry, json.dumps(repos, indent=1) + "\n")
     prev_board = read(os.path.join(HOME, "board.json"), {})
