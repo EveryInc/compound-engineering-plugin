@@ -717,6 +717,8 @@ def agree(core, a, repo, path):
         return core.deny(policy.get("reason") or "no-merge-answer", detail=policy.get("detail"))
     answer.pop("terms_declined", None)
     if a.decline_terms:
+        # Terms confirmed earlier would still let a run merge.
+        answer.pop("terms", None)
         answer["terms_declined"] = True
     else:
         try:

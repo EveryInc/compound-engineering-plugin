@@ -134,6 +134,15 @@ describe("the terms", () => {
     expect(w.saved()).not.toContain("terms")
   })
 
+  test("confirmed earlier let nothing merge once the person declines them", () => {
+    const { w } = ready()
+    expect(w.gate(11).allowed).toBe(true)
+    w.t("end")
+    expect(w.run(["preference", "--decline-terms"]).json.saved.terms).toBeUndefined()
+    w.begin()
+    expect(w.gate(11).reasons).toContain("terms-missing")
+  })
+
   test("belong to a merge answer, and go with it", () => {
     const w = asked()
     w.terms()
