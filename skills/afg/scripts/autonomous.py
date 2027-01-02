@@ -284,7 +284,7 @@ class Repo:
         self.common = os.path.realpath(common)
         first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
         self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
-        self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = self._answer = None
+        self._gh = self._home = self._tip = self._home_tip = self._login = self._up = self._onto = self._land_tip = self._answer = None
         self.beginning = False
         # An answer handed to `begin`, and what GitHub said about repositories so far.
         self.given, self.seen = None, {}
@@ -306,7 +306,27 @@ class Repo:
     @property
     def push_to(self):
         """What git is told to push this run's branches to."""
-        return "origin"
+        push = (self.answer or {}).get("push")
+        return self.address(push) if push and push.lower() != self.home[0].lower() else "origin"
+
+    @property
+    def away(self):
+        """(name, default branch) of the repository the work is for, when a saved answer names another one than origin."""
+        target = (self.answer or {}).get("target")
+        if not target or target.lower() == self.home[0].lower():
+            return None
+        d = preference.facts(sys.modules[__name__], self, target)
+        return d["full_name"], d["default_branch"]
+
+    @property
+    def source(self):
+        """Where git reads the repository the work is for."""
+        return self.address(self.name) if self.away else "origin"
+
+    def address(self, name):
+        """The same transport and credentials as origin, with only the name changed. No remote is added."""
+        m = self.origin()
+        return m.string[:m.start(2)] + name + m.string[m.end(2):]
 
     def origin(self):
         """Origin's URL matched as (1: host, 2: owner/name), or None when it is not a repository URL."""
@@ -315,25 +335,29 @@ class Repo:
 
     @property
     def info(self):
-        if self._gh is None and self.upstream:
-            if "problem" in self.upstream:
+        """The name and default branch of the repository the work is for."""
+        if self._gh is None:
+            if not self.upstream:
+                self._gh = self.away or self.home
+            elif "problem" in self.upstream:
                 raise Failure(f"{self.upstream['problem']}: {self.upstream['detail']}")
-            self._gh = (self.upstream["parent"], self.upstream["parent_default"])
-        return self.home
+            else:
+                self._gh = (self.upstream["parent"], self.upstream["parent_default"])
+        return self._gh
 
     @property
     def home(self):
-        """Origin's name and default branch, or the parent's in upstream mode."""
-        if self._gh is None:
-            # Policy and code come from origin, so GitHub facts must be about origin too.
+        """Origin's name and default branch."""
+        if self._home is None:
+            # Settings and code come from origin, so GitHub facts must be about origin too.
             m = self.origin()
             if not m:
                 raise Failure("origin is not a GitHub repository URL")
             d = gh_json("repo", "view", f"{m[1]}/{m[2]}", "--json", "nameWithOwner,defaultBranchRef")
             if d["nameWithOwner"].lower() != m[2].lower():
                 raise Failure(f"origin is {m[2]} but GitHub answered for {d['nameWithOwner']}")
-            self._gh = (d["nameWithOwner"], d["defaultBranchRef"]["name"])
-        return self._gh
+            self._home = (d["nameWithOwner"], d["defaultBranchRef"]["name"])
+        return self._home
 
     @property
     def name(self):
@@ -370,22 +394,31 @@ class Repo:
         return self._land_tip
 
     def policy_tip(self, fresh=False):
-        """The tip of the default branch, where policy, the contract and maps are read."""
+        """The tip of the default branch, where the contract, maps and a project's rules are read, and settings too where it is origin's."""
+        if not self.upstream and not self.away:
+            return self.home_tip(fresh)
         if fresh or self._tip is None:
-            ref = f"refs/afg/parent/{self.default}" if self.upstream else f"refs/remotes/origin/{self.default}"
+            ref = f"refs/afg/{'parent' if self.upstream else 'target'}/{self.default}"
             kept = upstream.kept_tip(sys.modules[__name__], self) if self.upstream else None
             if kept:
                 self._tip = kept
                 return kept
-            if self.upstream:
-                upstream.plain(sys.modules[__name__], ref)
-            git("fetch", "--quiet", "--no-tags", self.upstream["parent_url"] if self.upstream else "origin", f"+refs/heads/{self.default}:{ref}")
+            upstream.plain(sys.modules[__name__], ref)
+            git("fetch", "--quiet", "--no-tags", self.upstream["parent_url"] if self.upstream else self.source, f"+refs/heads/{self.default}:{ref}")
             self._tip = git("rev-parse", ref).stdout.strip()
         return self._tip
 
+    def home_tip(self, fresh=False):
+        """The tip of origin's default branch. Settings are only ever read here."""
+        if fresh or self._home_tip is None:
+            ref = f"refs/remotes/origin/{self.home[1]}"
+            git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{self.home[1]}:{ref}")
+            self._home_tip = git("rev-parse", ref).stdout.strip()
+        return self._home_tip
+
     def fetch_pr(self, number, expected):
         ref = f"refs/afg/pr-{number}"
-        git("fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:{ref}")
+        git("fetch", "--quiet", "--no-tags", self.source, f"+refs/pull/{number}/head:{ref}")
         got = git("rev-parse", ref).stdout.strip()
         if got != expected:
             raise Failure(f"fetched head {got[:12]} is not {expected[:12]}")
@@ -554,7 +587,7 @@ def pair(text, where):
 
 def settings_texts(repo):
     """(the settings file on the default branch, the local one), each "" when there is none."""
-    tip, path = repo.policy_tip(), ".compound-engineering/config.yaml"
+    tip, path = repo.home_tip(), ".compound-engineering/config.yaml"
     listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
     team, mine = git("show", f"{tip}:{path}").stdout if listed else "", ""
     local = os.path.join(repo.main, ".compound-engineering", "config.local.yaml") if repo.main else ""
@@ -825,6 +858,8 @@ def append(repo, event, **fields):
         onto = fields.pop("onto") if "onto" in fields else repo.onto
         if onto and onto != repo.default:
             fields["onto"] = onto
+    if repo.answer and "problem" not in repo.answer:
+        fields["repo"] = repo.name.lower()
     path = os.path.join(store_dir(repo), "ledger.jsonl")
     line = (json.dumps({"event": event, "at": iso(now()), **fields}, sort_keys=True) + "\n").encode()
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -868,7 +903,12 @@ def ledger(repo):
                 rows.append(row)
     except FileNotFoundError:
         pass
-    return rows
+    return about(rows, repo.home[0], repo.name) if repo.away or any("repo" in r for r in rows) else rows
+
+
+def about(rows, home, name):
+    """What the history holds about one repository. A checkout can have worked for a fork and for its parent, and a row without a name is origin's."""
+    return [r for r in rows if r.get("repo", home.lower()) == name.lower()]
 
 
 @contextmanager
@@ -1385,7 +1425,7 @@ PR_FIELDS = ("number,state,isDraft,author,headRefOid,headRefName,isCrossReposito
 
 
 def pr_view(repo, number):
-    return gh_json("pr", "view", str(number), "-R", repo.name, "--json", PR_FIELDS)
+    return gh_json("pr", "view", str(number), "-R", repo.name, "--json", PR_FIELDS + (",headRepository" if preference.split(repo) else ""))
 
 
 def glob_match(name, glob):
@@ -1662,7 +1702,7 @@ def author_facts(repo, policy, rows, pr):
     author = canonical(pr["author"])
     if author == repo.login:
         mine = [r for r in adopted(rows, pr["number"]) if r.get("head") == pr["headRefOid"]]
-        if mine and not pr["isCrossRepository"]:
+        if mine and preference.from_ours(repo, pr):
             return "own", author, mine[-1]
         # The same account's other PRs are a person's, and a person lands them.
         return "own-unrecorded", author, None
@@ -1828,7 +1868,9 @@ def motion_of(job, facts):
 
 def on_the_team(repo, pr, author):
     """Whether this author can push here. Listing someone as trusted does not make them the team."""
-    if author == repo.login or not pr["isCrossRepository"]:
+    if author == repo.login:
+        return preference.on_the_team(sys.modules[__name__], repo)
+    if not pr["isCrossRepository"]:
         return True
     try:
         return gh_json("api", f"repos/{repo.name}/collaborators/{author}/permission").get("permission") in ("admin", "maintain", "write")
@@ -2137,7 +2179,7 @@ def cmd_clean(a, repo):
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
     paths, left, here = [], [], os.path.realpath(os.getcwd())
-    in_use = set()
+    in_use, kept_refs = set(), {f"refs/heads/{b}" for b in (repo.default, repo.onto, *([repo.home[1]] if repo.away else []))}
     for lines in list(worktrees()):
         tree, head = lines["worktree"], lines.get("HEAD", "")
         # An active check can hold the adopted SHA. Only its creator cleans up its checkout.
@@ -2155,7 +2197,7 @@ def cmd_clean(a, repo):
             in_use.add(lines.get("branch"))
     for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
         ref, sha = row.split(" ")
-        if (ref, sha) not in ours or ref in in_use or ref in (f"refs/heads/{repo.default}", f"refs/heads/{repo.onto}"):
+        if (ref, sha) not in ours or ref in in_use or ref in kept_refs:
             continue
         if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
             left.append({"branch": ref, "head": sha})
@@ -2323,7 +2365,7 @@ def cmd_observe(a, repo):
     state, failing, _ = checks_at(repo, repo.tip())
     saved = policy.get("saved")
     prs = gh_json("pr", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
-                  "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels" + (",mergeable,reviewDecision" if saved else ""))
+                  "number,title,author,isDraft,headRefOid,headRefName,headRepositoryOwner,maintainerCanModify,baseRefName,isCrossRepository,updatedAt,mergeStateStatus,labels" + (",mergeable,reviewDecision" if saved else "") + (",headRepository" if preference.split(repo) else ""))
     issues = gh_json("issue", "list", "-R", repo.name, "--state", "open", "--limit", "200", "--json",
                      "number,title,author,updatedAt,labels" + (",assignees" if saved else ""))
     look = preference.scope(sys.modules[__name__], repo, policy, rows)[0]
@@ -2525,7 +2567,7 @@ def start_job(a, repo):
             return ["kind-missing"], {"listed": listed}
         if listed.get(a.kind) != a.motion:
             return ["not-listed"], {"listed": listed}
-        if contract.audience(policy["contract"], a.kind, repo.login, True) is None:
+        if contract.audience(policy["contract"], a.kind, repo.login, preference.on_the_team(sys.modules[__name__], repo)) is None:
             return ["not-open-to-author"], {"listed": listed}
     refused = gap_denial(a, repo, policy)
     if refused:
@@ -2687,7 +2729,7 @@ def cmd_adopt(a, repo):
             pr = pr_view(repo, a.pr)
         if pr["headRefOid"] != a.head:
             return deny("head-moved")
-        if canonical(pr["author"]) != repo.login or pr["isCrossRepository"]:
+        if canonical(pr["author"]) != repo.login or not preference.from_ours(repo, pr):
             return deny("author-not-trusted")
         commits = gh_list(repo.name, "pulls", a.pr, "commits")
         if not commits or len(commits) >= 250 or commits[-1].get("sha") != a.head:
@@ -3479,7 +3521,7 @@ def cmd_park(a, repo):
         policy, rows = load_policy(repo), ledger(repo)
         named = job_for_subject(argparse.Namespace(pr=None, sha=number), rows)
         if policy["active"] and named:
-            promised = contract_says(policy, named, named["motion"], repo.login, True)[1]
+            promised = contract_says(policy, named, named["motion"], repo.login, preference.on_the_team(sys.modules[__name__], repo))[1]
     if a.needs == "authority" and kind == "pr":
         try:
             refused, facts = gate(repo, load_policy(repo), ledger(repo), int(number))

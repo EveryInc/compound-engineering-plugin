@@ -174,7 +174,9 @@ def asked(path, default, question):
         os.chdir(path)
         repo = autonomous.Repo()
         if not repo.upstream:
-            repo._tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.default}").stdout.strip()
+            repo._home_tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.home[1]}").stdout.strip()
+            if repo.away:
+                repo._tip = autonomous.git("rev-parse", "--verify", f"refs/afg/target/{repo.default}").stdout.strip()
             if repo.onto != repo.default:
                 repo._land_tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.onto}").stdout.strip()
         return question(repo)
@@ -228,6 +230,10 @@ def look(path):
     except store.TwoHistories as e:
         out["unreadable"].append(str(e))
     rows = [r for r in ledger(folder) if isinstance(r, dict) and "event" in r] if folder else []
+    if name and os.path.isdir(os.path.join(HOME, "repos")):
+        # A saved answer can have the work here go to another repository, such as the project this is a fork of.
+        home, name = name, asked(path, name, lambda repo: repo.name if repo.answer else name)
+        rows, out["repo"] = autonomous.about(rows, home, name), name
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():

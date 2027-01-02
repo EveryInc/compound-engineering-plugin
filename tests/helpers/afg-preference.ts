@@ -56,6 +56,9 @@ export class Asked extends World {
   /** Push what `publish` allowed, and open its pull request as GitHub would show it. */
   open(n: number, sha: string, branch: string, extra: object = {}) {
     this.git(this.repo, "push", "-q", "origin", `${sha}:refs/heads/${branch}`, `${sha}:refs/pull/${n}/head`)
+    this.shown(n, sha, branch, extra)
+  }
+  protected shown(n: number, sha: string, branch: string, extra: object) {
     this.w.prs[n] = { number: n, state: "OPEN", isDraft: false, author: { login: ME }, headRefOid: sha, headRefName: branch, isCrossRepository: false, baseRefName: "main",
       mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "", title: "t", url: "u", updatedAt: "2026-01-01T00:00:00Z", headRepositoryOwner: { login: "o" },
       api_commits: [{ sha, author: { login: ME }, commit: { verification: { verified: true } } }], ...extra }

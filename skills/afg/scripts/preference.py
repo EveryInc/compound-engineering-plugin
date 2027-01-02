@@ -153,8 +153,9 @@ def governing(core, repo):
         return {"problem": "preference-unreadable", "detail": unread} if settings else None
     if answer["login"] != repo.login or settings and answer["answer"] == "merge":
         return None
-    if settings and {answer["target"].lower(), answer["push"].lower()} != {repo.home[0].lower()}:
-        return {"problem": "destination-differs", "detail": f"the saved answer is for {answer['target']}, and {repo.home[0]} now has settings of its own"}
+    if (settings or answer["answer"] == "merge") and {answer["target"].lower(), answer["push"].lower()} != {repo.home[0].lower()}:
+        # Settings speak for origin, and nothing ever merges anywhere else.
+        return {"problem": "destination-differs", "detail": f"the saved answer is for {answer['target']}, and this checkout is of {repo.home[0]}"}
     foreign = not_ours(core, repo)
     return {"problem": "history-tracked", "detail": foreign} if foreign else answer
 
@@ -214,6 +215,28 @@ def refuses(d):
     return "no-outside-pull-requests" if d.get("pull_request_creation_policy") not in (None, "all") and not can_push(d) else None
 
 
+def split(repo):
+    """Whether work is pushed to one repository for another."""
+    a = repo.answer
+    return bool(a) and "problem" not in a and a["target"].lower() != a["push"].lower()
+
+
+def fork_of(d, name):
+    return d.get("fork") is True and name.lower() in {str((d.get(k) or {}).get("full_name")).lower() for k in ("parent", "source")}
+
+
+def from_ours(repo, pr):
+    """Whether this pull request comes from where this run pushes."""
+    if not split(repo):
+        return not pr["isCrossRepository"]
+    return f"{(pr.get('headRepositoryOwner') or {}).get('login')}/{(pr.get('headRepository') or {}).get('name')}".lower() == repo.answer["push"].lower()
+
+
+def on_the_team(core, repo):
+    """Whether this account counts as the project's own. Only a saved answer lets one that cannot push get this far."""
+    return not repo.answer or can_push(facts(core, repo, repo.answer["target"]))
+
+
 def others(core, repo, name):
     """Whether another account can push there, or None when GitHub does not say."""
     try:
@@ -235,6 +258,44 @@ def shared(core, repo, name):
 
 # --- what a person can choose -------------------------------------------------------
 
+def own_work(core, repo, fork, parent):
+    """(whether this fork is a project of its own, the evidence). None when the two cannot be compared."""
+    name, out = fork["full_name"], {"of": parent["full_name"]}
+    try:
+        there = f"{parent['full_name'].replace('/', ':')}:{parent['default_branch']}"
+        out["commits_of_its_own"] = core.gh_json("api", f"repos/{name}/compare/{there}...{fork['default_branch']}")["ahead_by"]
+        out["merged_inside"] = bool(core.gh_json("pr", "list", "-R", name, "--state", "merged", "--limit", "1", "--json", "number"))
+    except core.UNREADABLE as e:
+        return None, {**out, "unreadable": str(e)}
+    return out["commits_of_its_own"] > 0 or out["merged_inside"], out
+
+
+def own_fork(core, repo, project):
+    """This account's fork of the project, made now when it has none, or None when neither can be confirmed."""
+    name = f"{repo.login}/{project.split('/')[1]}"
+    try:
+        try:
+            d = core.gh_json("api", f"repos/{name}")
+        except core.Failure as e:
+            if "404" not in str(e):
+                raise
+            name = core.gh_json("api", "-X", "POST", f"repos/{project}/forks")["full_name"]
+            for _ in range(1 if os.environ.get("AFG_NO_WAIT") else 20):
+                # GitHub makes it in the background.
+                try:
+                    d = core.gh_json("api", f"repos/{name}")
+                    if core.git("ls-remote", "--heads", repo.address(name), check=False).stdout.strip():
+                        break
+                except core.Failure:
+                    pass
+                core.time.sleep(0 if os.environ.get("AFG_NO_WAIT") else 3)
+            else:
+                return None
+        return d["full_name"] if fork_of(d, project) and can_push(d) else None
+    except core.UNREADABLE:
+        return None
+
+
 def offers(core, repo):
     """(up to three choices this account can use here, which one to recommend and why, what they rest on)"""
     name = repo.home[0]
@@ -251,18 +312,38 @@ def offers(core, repo):
     pr = {"answer": "pr", "to": name, "push": name, "means": f"AFG opens pull requests in {name} and never merges them."}
     branch = {"answer": "branch", "to": name, "push": name, "means": "AFG prepares one finished branch at a time and publishes nothing. You open the pull request."}
     accepted = not refuses(here)
+
+    def into(up, fork):
+        """The choices for a project that takes changes from this account's fork."""
+        there, where = up["full_name"], f"your fork {fork}" if fork else "your fork, which it finds or creates"
+        outside = {"answer": "pr", "to": there, "push": fork, "means": f"AFG opens pull requests in {there} from {where}. Its maintainers decide what merges."}
+        held = {**branch, "to": there, "push": fork or there, "means": f"AFG prepares one finished branch at a time for {there} and publishes nothing. You open the pull request."}
+        return [] if up.get("archived") is True else [held] if refuses(up) else [outside, held]
     if core.settings_of(repo):
         # The file decides; a person may only ask for less.
         return [pr] * (push and accepted) + [branch], None, found
     if here.get("archived") is True:
         return [], None, found
-    if push:
-        alone = who is False
-        first = run if alone else merge
-        choices = [first] + [pr] * accepted + [branch]
-        pick = first if alone else pr if accepted else branch
-        return choices, {"answer": pick["answer"], "to": name, "why": "no other account can push here" if alone else "other accounts can push here"}, found
-    return [branch], {"answer": "branch", "to": name, "why": "this account cannot push here"}, found
+    if not push:
+        choices = into(here, None)
+        why = "this account cannot push here" + ("" if accepted else ", and the project takes no pull requests from it")
+        return choices, {"answer": choices[0]["answer"], "to": name, "why": why}, found
+    alone, why = who is False, "no other account can push here" if who is False else "other accounts can push here"
+    first = run if alone else merge
+    pick = first if alone else pr if accepted else branch
+    parent = (here.get("parent") or {}).get("full_name") if here.get("fork") is True else None
+    if not parent:
+        return [first] + [pr] * accepted + [branch], {"answer": pick["answer"], "to": name, "why": why}, found
+    up = facts(core, repo, parent)
+    own, found["fork"] = own_work(core, repo, here, up)
+    found["fork"]["pull_requests"] = refuses(up) or "accepted"
+    there = into(up, here["full_name"])
+    if own is False and there:
+        return there + [pr] * accepted, {"answer": there[0]["answer"], "to": up["full_name"], "why": f"this fork has no work of its own, so it looks made to contribute to {up['full_name']}"}, found
+    choices = [first] + [pr] * accepted + (there[:1] if accepted else there[:1] or [branch])
+    if own is None:
+        return choices, None, found
+    return choices, {"answer": pick["answer"], "to": name, "why": (f"this fork has work of its own, and {why}" if own else f"{up['full_name']} is archived, and {why}")}, found
 
 
 def choose(core, repo, answer, to, whole):
@@ -273,7 +354,11 @@ def choose(core, repo, answer, to, whole):
         return None, ("choice-not-offered", choices)
     if len({c["to"] for c in fits}) > 1:
         return None, ("destination-missing", choices)
-    return {"answer": answer, "login": repo.login, "whole_repository": bool(whole), "target": fits[0]["to"], "push": fits[0]["push"]}, None
+    # Asked for only now: making a fork is part of what they chose.
+    push = fits[0]["push"] or own_fork(core, repo, fits[0]["to"])
+    if not push:
+        return None, ("fork-not-confirmed", choices)
+    return {"answer": answer, "login": repo.login, "whole_repository": bool(whole), "target": fits[0]["to"], "push": push}, None
 
 
 # --- whose work it is ---------------------------------------------------------------
@@ -372,6 +457,8 @@ def cmd_publish(core, a, repo):
     reasons, opened = [], [r for r in rows if r["event"] == "adopt" and r["job"] == a.job and r.get("pr")]
     if not can_push(push):
         reasons.append("cannot-push")
+    if split(repo) and not fork_of(push, answer["target"]):
+        reasons.append("fork-not-confirmed")
     if a.branch in (repo.default, repo.onto, push.get("default_branch")):
         reasons.append("default-branch")
     base, beside = core.git("merge-base", repo.tip(), a.sha).stdout.strip(), ()
@@ -643,6 +730,8 @@ def entry(core, repo, policy):
     """Why a run under this answer cannot start, or None."""
     answer = policy["saved"]
     target = facts(core, repo, answer["target"])
+    if split(repo) and not fork_of(facts(core, repo, answer["push"]), answer["target"]):
+        return "fork-not-confirmed"
     if answer["answer"] == "branch":
         return "archived" if target.get("archived") is True else None
     if not can_push(facts(core, repo, answer["push"])):
