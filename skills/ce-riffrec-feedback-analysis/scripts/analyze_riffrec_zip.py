@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 
+ERROR_EVENTS = {"console_error", "error", "exception"}
+
 COMPLAINT_CUES = (
     "weird",
     "doesn't work",
@@ -611,7 +613,7 @@ def select_moments(
                 failed = False
             if failed and not network_is_noise(event):
                 candidates.append({"t": t, "reason": f"failed network request ({status})", "events": [event]})
-        elif event_type in {"console_error", "error", "exception"}:
+        elif event_type in ERROR_EVENTS:
             candidates.append({"t": t, "reason": f"{event_type} event", "events": [event]})
 
     for grouped in clicks_by_target.values():
@@ -636,7 +638,20 @@ def select_moments(
         for fraction in fractions[:max(1, min(max_moments, len(fractions)))]:
             candidates.append({"t": max(0.0, duration * fraction), "reason": "representative video frame", "events": []})
 
-    candidates.sort(key=lambda item: (item["t"], item["reason"]))
+    def priority(item: dict[str, Any]) -> int:
+        if item["reason"].startswith("failed network"):
+            return 0
+        if item["events"] and item["events"][0].get("type") in ERROR_EVENTS:
+            return 1
+        if item["reason"].startswith("repeated clicks"):
+            return 2
+        if "complaint" in item["reason"]:
+            return 3
+        return 4
+
+    # Fill the frame budget with the strongest evidence first. Within each
+    # reason, time order still determines which nearby event survives.
+    candidates.sort(key=lambda item: (priority(item), item["t"], item["reason"]))
     deduped: list[dict[str, Any]] = []
     for candidate in candidates:
         if candidate["t"] < 0:
@@ -647,6 +662,7 @@ def select_moments(
         if len(deduped) >= max_moments:
             break
 
+    deduped.sort(key=lambda item: (item["t"], item["reason"]))
     for index, moment in enumerate(deduped, start=1):
         moment["id"] = f"M{index}"
     return deduped
@@ -745,6 +761,20 @@ def summarize_candidate_findings(moments: list[dict[str, Any]], transcript: str)
                 "expected": "Failures should be handled with durable user feedback and recoverable behavior.",
                 "evidence": [moment["id"] for moment in failed_requests],
                 "confidence": "High for request failure, medium for user impact until screenshots are reviewed",
+            }
+        )
+
+    errors = [moment for moment in moments if any(event.get("type") in ERROR_EVENTS for event in moment["events"])]
+    if errors:
+        findings.append(
+            {
+                "id": f"F{len(findings) + 1}",
+                "title": "The recording contains errors or exceptions",
+                "severity": "P2",
+                "observed": "The session recorded a console error, error event or exception.",
+                "expected": "The interaction should complete without errors.",
+                "evidence": [moment["id"] for moment in errors],
+                "confidence": "High for the error, unknown for user impact",
             }
         )
 
