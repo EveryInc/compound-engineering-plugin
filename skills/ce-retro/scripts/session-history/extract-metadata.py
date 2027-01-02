@@ -87,7 +87,7 @@ def try_codex(lines):
     for line in lines:
         try:
             obj = json.loads(line.strip())
-            if obj.get("type") == "session_meta":
+            if obj.get("type") == "session_meta" and "session" not in meta:
                 p = obj.get("payload", {})
                 meta["platform"] = "codex"
                 meta["cwd"] = p.get("cwd", "")
