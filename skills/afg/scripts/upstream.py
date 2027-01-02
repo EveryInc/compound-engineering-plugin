@@ -16,9 +16,10 @@ import unicodedata
 import urllib.parse
 from datetime import timedelta
 
+from store import CHECKOUT as STORE
+
 MOTIONS = ["tend", "bugs"]
 LOCAL = ".compound-engineering/config.local.yaml"
-STORE = ".context/compound-engineering/afg"
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
            "turn", "check", "review", "rule", "park", "since", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",

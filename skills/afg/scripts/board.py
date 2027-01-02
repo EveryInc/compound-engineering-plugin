@@ -25,7 +25,8 @@ from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import autonomous  # noqa: E402  the file beside this one
+import autonomous  # noqa: E402  the files beside this one
+import store  # noqa: E402
 
 HOME = os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
 STALE_HOURS = 6
@@ -92,10 +93,23 @@ def hours(iso):
     return round((datetime.now(timezone.utc) - t).total_seconds() / 3600, 1)
 
 
-def ledger(path):
+def history(path):
+    """The folder with this repository's runs, or None when it has none."""
+    common = (run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], path) or "").strip()
+    return store.find(path, os.path.realpath(common) if common else None)
+
+
+def followed(path):
+    try:
+        return history(path) is not None or os.path.isdir(store.places(path, None)[0])
+    except store.TwoHistories:
+        return True
+
+
+def ledger(folder):
     rows = []
     try:
-        with open(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(folder, "ledger.jsonl"), encoding="utf-8") as f:
             for line in f:
                 try:
                     rows.append(json.loads(line))
@@ -190,8 +204,13 @@ def superseded_later_park(sha, park, active_heads, sha_jobs, row_pos):
 
 
 def look(path):
-    name, rows = origin(path), [r for r in ledger(path) if isinstance(r, dict) and "event" in r]
+    name, folder = origin(path), None
     out = {"path": path, "repo": name, "observed_at": None, "freshness": "current", "items": [], "unreadable": []}
+    try:
+        folder = history(path)
+    except store.TwoHistories as e:
+        out["unreadable"].append(str(e))
+    rows = [r for r in ledger(folder) if isinstance(r, dict) and "event" in r] if folder else []
     # The script's own rule for what is still parked.
     parks, landed, adopted, ended = autonomous.parked(rows), set(), {}, set()
     for item, park in parks.items():
@@ -266,7 +285,7 @@ def look(path):
         out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
                              "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else promise(p) + p["recommend"], "idle_hours": hours(p["at"])})
-    state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
+    state = read(os.path.join(folder, "state.json"), {}) if folder else {}
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
     seen = autonomous.trail(rows)
@@ -411,7 +430,7 @@ def main():
     here = main_checkout(os.getcwd())
     if a.forget:
         repos = [p for p in repos if p != os.path.realpath(a.forget)]
-    elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "compound-engineering", "afg")):
+    elif here and here not in repos and followed(here):
         repos.append(here)
     write(registry, json.dumps(repos, indent=1) + "\n")
     prev_board = read(os.path.join(HOME, "board.json"), {})

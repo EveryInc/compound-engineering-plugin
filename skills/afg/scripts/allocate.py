@@ -33,6 +33,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
+from store import TwoHistories, allowance as allowance_file, find as find_history  # noqa: E402
 import usage  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "autonomous.py")
@@ -170,11 +171,20 @@ def main_checkout(path):
     return os.path.realpath(folders(path)[0])
 
 
+def history(path):
+    """The folder with this repository's runs, wherever its settings put them, or the one the allowance is in when it has none."""
+    return find_history(main_checkout(path), common_dir(path)) or os.path.dirname(allowance(path))
+
+
+def common_dir(path):
+    return os.path.realpath(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+
+
 def worked_in(path):
     """This repository's folders, those that are gone included."""
     out = set(folders(path))
     try:
-        with open(os.path.join(os.path.dirname(allowance(path)), "worktrees.txt"), encoding="utf-8") as f:
+        with open(os.path.join(history(path), "worktrees.txt"), encoding="utf-8") as f:
             out |= set(f.read().splitlines())
     except FileNotFoundError:
         pass
@@ -182,14 +192,15 @@ def worked_in(path):
 
 
 def allowance(path, make=False):
-    d = main_checkout(path)
-    for part in (".context", "compound-engineering", "afg"):
+    main = main_checkout(path)
+    file, d = allowance_file(main, None), main
+    for part in os.path.relpath(os.path.dirname(file), main).split(os.sep):
         d = os.path.join(d, part)
         if os.path.islink(d):
             raise OSError(f"{d} is a link")
         if make:
             os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "allowance.json")
+    return file
 
 
 def given(path):
@@ -207,7 +218,7 @@ def given(path):
 
 def rows(path):
     try:
-        with open(os.path.join(os.path.dirname(allowance(path)), "ledger.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(history(path), "ledger.jsonl"), encoding="utf-8") as f:
             return list(map(json.loads, f))
     except FileNotFoundError:
         return []
@@ -255,7 +266,12 @@ def waiting(b):
 
 
 def has_ledger(path):
-    return os.path.exists(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"))
+    try:
+        return find_history(main_checkout(path), common_dir(path)) is not None
+    except TwoHistories:
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def cmd_next(a):
@@ -333,7 +349,7 @@ def fits(r, s, only_auto):
     p = asked(path, "policy")
     if not p.get("active"):
         return p.get("reason", "inactive"), None
-    lease = os.path.join(os.path.dirname(allowance(path)), "state.json")
+    lease = os.path.join(history(path), "state.json")
     if os.path.exists(lease):
         with open(lease, encoding="utf-8") as f:
             held = json.load(f)

@@ -16,15 +16,16 @@ Where a subcommand accepts --dry-run (check <subcommand> --help), it previews wi
 performing the requested action, but may still update run bookkeeping (for example,
 clean --dry-run renews the lease and records worktrees while removing nothing).
 
-Store: <main checkout>/.context/compound-engineering/afg/, shared by every
-linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.
+Store: <main checkout>/.context/compound-engineering/afg/ under a settings file, and
+<git common dir>/compound-engineering/afg/ without one or in a bare repository. Every linked
+worktree shares it, and history that exists stays where it is (store.py).
   state.json    the run lease
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
                 main-check, looked, blocked, chose, audit, flags,
                 upstream-rules, upstream-search, upstream-judge, upstream-ready, upstream-verdict,
                 park, answer, retire, land-intent, land, rejected, close, update
-  allowance.json  optional, written by whatever shares this machine's capacity
-                across repositories: {"version": 1, "jobs": <at once>, "expires_at": <UTC>}, and
+  allowance.json  optional and always in the checkout's folder, written by whatever shares
+                this machine's capacity across repositories: {"version": 1, "jobs": <at once>, "expires_at": <UTC>}, and
                 optionally "work" (kinds of the contract), "tokens" and "granted_at".
                 Present, it bounds every new job; this script only reads it.
 """
@@ -54,6 +55,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import contract  # noqa: E402  the files beside this one
 import page  # noqa: E402
+import store  # noqa: E402
 import upstream  # noqa: E402
 import usage  # noqa: E402
 
@@ -529,21 +531,36 @@ def pair(text, where):
     return k.strip(), scalar(v)
 
 
+def settings_texts(repo):
+    """(the settings file on the default branch, the local one), each "" when there is none."""
+    tip, path = repo.policy_tip(), ".compound-engineering/config.yaml"
+    listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
+    team, mine = git("show", f"{tip}:{path}").stdout if listed else "", ""
+    local = os.path.join(repo.main, ".compound-engineering", "config.local.yaml") if repo.main else ""
+    if local and os.path.isfile(local):
+        with open(local, encoding="utf-8") as f:
+            mine = f.read()
+    return team, mine
+
+
+def mentions_settings(text):
+    """Whether any line sets, or tries to set, an autonomous_* key. Parsed values cannot say: an empty one is dropped."""
+    return any(re.match(r"[\W_]*autonomous|\{.*autonomous", strip_comment(line).strip(), re.I) for line in text.lstrip("\ufeff").splitlines())
+
+
+def settings_of(repo):
+    """Which settings files speak here: "committed", "local" or None. The committed one decides what the other may do."""
+    team, mine = map(mentions_settings, settings_texts(repo))
+    return "committed" if team else "local" if mine else None
+
+
 def load_policy(repo):
     if repo.upstream:
         return load_upstream(repo)
     global ONTO
     ONTO, repo._onto = None, repo.default
     tip = repo.policy_tip()
-    path = ".compound-engineering/config.yaml"
-    listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
-    team_text = git("show", f"{tip}:{path}").stdout if listed else ""
-    local_text = ""
-    if repo.main:
-        local = os.path.join(repo.main, ".compound-engineering", "config.local.yaml")
-        if os.path.isfile(local):
-            with open(local, encoding="utf-8") as f:
-                local_text = f.read()
+    team_text, local_text = settings_texts(repo)
     try:
         team = parse_policy(team_text, "config.yaml")
         mine = parse_policy(local_text, "config.local.yaml")
@@ -706,17 +723,22 @@ def level_for(policy, motion, author, landed):
 # --- store -------------------------------------------------------------------
 
 def store_dir(repo, create=True):
-    base = repo.main or repo.common
-    parts = ([".context"] if repo.main else []) + ["compound-engineering", "afg"]
-    path = base
-    for part in parts:
-        path = os.path.join(path, part)
-        if os.path.islink(path):
-            raise Failure(f"store path is a symlink: {path}")
-        if not os.path.isdir(path):
+    checkout, shared = store.places(repo.main, repo.common)
+    path = store.find(repo.main, repo.common)
+    if path is None:
+        if not create:
+            return checkout or shared
+        # Only a new history asks what the settings are.
+        path = checkout if checkout and (repo.upstream or settings_of(repo)) else shared
+    at = repo.main if path == checkout else repo.common
+    for part in os.path.relpath(path, at).split(os.sep):
+        at = os.path.join(at, part)
+        if os.path.islink(at):
+            raise Failure(f"store path is a symlink: {at}")
+        if not os.path.isdir(at):
             if not create:
-                return os.path.join(base, *parts)
-            os.makedirs(path, mode=0o700, exist_ok=True)
+                return path
+            os.makedirs(at, mode=0o700, exist_ok=True)
     st = os.lstat(path)
     if hasattr(os, "getuid") and st.st_uid != os.getuid():
         raise Failure(f"store is not owned by the current user: {path}")
@@ -973,7 +995,7 @@ def require_lease(repo, token):
 
 
 def allowance_path(repo):
-    return os.path.join(store_dir(repo, create=False), "allowance.json")
+    return store.allowance(repo.main, repo.common)
 
 
 def allowance(repo):
