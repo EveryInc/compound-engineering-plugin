@@ -6,9 +6,28 @@ argument-hint: "[mode:agent] [apply:local] [blank to review current branch, or p
 
 # Code Review
 
-Help the caller deliver a correct change within the agreed scope. Find defects and improvements whose consequences justify action; judge the code against its intended behavior and project requirements, not a preferred rewrite. Serious defects remain important even when the diff is small. An adequate change needs no findings.
+Help the caller deliver a correct change within the agreed scope. Find the defects whose consequences justify action, judged against the change's intent and the project's own rules, not against a rewrite you would prefer. A serious defect matters however small the diff. A sound change needs no findings.
 
-**Done when:** required review and validation are complete, retained findings are supported by the source, and the caller has a clear result with any remaining coverage limits. Apply only when the invocation authorizes it, under the rules below.
+**Done when:** every finding you report is supported by source you read, and the caller has the result with any remaining limits on coverage.
+
+Report only, unless the user asked you to apply fixes. Never push, open a PR, file a ticket, or switch branches: a PR or branch argument names what to review, not permission to change the checkout. Never stop to ask a question; infer, and say in Coverage what you inferred.
+
+## Arguments
+
+What is left after removing these tokens is a PR number, a GitHub URL, or a branch name; nothing left means the current branch.
+
+| Token | Effect |
+|---|---|
+| `mode:agent` (older name `mode:headless`) | Return one JSON object instead of a markdown report. Never applies fixes. |
+| `apply:local` | After reviewing, apply the verified fixes in this checkout. An explicit request from the user to fix what this review finds means the same. |
+| `base:<ref>` | Review the current checkout against this ref. |
+| `plan:<path>`, `plan_group:<label>` | The plan to check completeness against, and the one PR group of it that this diff builds. |
+| `depth:full` | Use the full review whatever the change looks like. |
+| `grouping:off`, `grouping:always` | Never, or always, group findings by theme. The default groups them when they span separate concerns. |
+
+Ignore `mode:report-only`, `mode:autofix`, `depth:auto`, and `grouping:auto`; they grant nothing. Stop with a one-line reason when `base:` comes with a PR or branch, when `apply:local` comes with `mode:agent`, when two different `mode:` or `grouping:` tokens appear, or when the mode is one not named here. In `mode:agent` every stop is JSON: `{"status":"failed","reason":"..."}`.
+
+When the user asks for a quick, fast, or light review and `mode:agent` is not set, run the host's built-in code review on the same target and stop. If the host has none, continue here.
 
 ## Artifact Root
 
@@ -20,22 +39,32 @@ Help the caller deliver a correct change within the agreed scope. Find defects a
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
-## Execution spine
+## 1. Settle the scope
 
-Follow these steps in order; the references supply the detail but never change the order. Read each reference when you enter the step whose own work it governs; a read made before that step does not satisfy it, and a reference you only hand to a leaf is not one you read.
+Read each file named here in its own tool call. Some hosts cut the middle out of long output without saying so, so read a shortened part again.
 
-1. Read `references/modes-and-output.md` first. It settles arguments, conflicts, the quick-review short-circuit, the Review depth gate, and what this invocation returns.
-2. **Stage 1.** Read `references/scope.md` and resolve the reviewed diff, the scope mode, and the deterministic scope signals. Then apply that Review depth gate before Stage 2. Lite ends the run without the later spine references; lite and focused each run from this context by `references/depth-paths.md`.
-3. **Stage 2.** Read `references/intent-and-plan.md`, write the intent summary every reviewer receives, and discover the plan Stage 6 verifies requirements against.
-4. **Stage 3.** Read `references/persona-catalog.md` and `references/select-and-route.md`, then select the reviewers the change's risks call for, find the applicable standards files, and decide how the adversarial review will run.
-5. **Stage 3d.** When adversarial is selected for a local reviewed tree, start and persist the sanctioned cross-model job that `references/cross-model-review.md` defines, **before any local persona dispatch**. Invoking this skill is itself the authorization for its configured or allowlisted peer route, once you have made the required disclosure of the recipient and of the code that leaves the machine. Do not ask the user to confirm a second time, and do not skip the peer because the user did not repeat that authorization. An explicit user prohibition on external review overrides it, as does a checkout that sets `cross_model_review_mode: off` with no live opt-in; both are resolved before you bind a route. A started peer replaces the local adversarial persona at this stage, and only a real failure to scope, allowlist, reach, authenticate, or start it leaves the local fallback in the roster; a later stage may still restore the local reviewer under the conditions that reference states.
-6. **Stage 4.** Read `references/dispatch-reviewers.md`. Dispatch the selected local reviewers as one concurrent batch collected in this turn (or via bounded reactive wakeup when the host has no in-turn wait tool, per that reference), sized to the host's active-agent cap. Every successful launch is collected only when its terminal outcome is in hand: a valid compact return is consumed, a tool error or malformed output is recorded as a failed reviewer, and a launch acknowledgement alone is not a result. Use the host's blocking collection capability for asynchronous receipts within the bound that reference states, after which an uncollected reviewer is a failed reviewer; a terminal outcome may arrive as the call's return, a blocking wait's return, or a host-delivered terminal message that names the launch and carries its payload; a progress update is not one. If launched work cannot be collected reliably, stop it, and for any persisted peer (the cross-model job) run the cleanup its reference describes before returning the failure result, and never end the turn on progress to await it. Detaching local review into a polled background job is forbidden. The cross-model peer is the only detached work, and it may overlap this batch.
-7. **Stages 5 and 6.** Once every reviewer result is in, write the finish input `references/finish-input.md` defines and stay in that reference: it owns the validator launch and the run-artifact list. Dispatch in sequence the two leaf subagents it names, each seeded with its own finish reference, which the leaves read from disk and you do not open: a merge leaf (`references/finish-merge.md`) that folds in the peer's findings once and merges from the run dir, then, after you launch and collect the validator it selected, a report leaf (`references/finish-report.md`) that renders the report. Neither leaf launches a subagent; you launch every one. Emit the report leaf's return verbatim as this skill's response. Never synthesize directly from raw reviewer artifacts, and never merge or render in the dispatch context.
+Read `references/scope.md` and follow it. It resolves the diff without touching the checkout, creates the run directory, and finds the criteria, packs, review policy, intent, and plan that the review is judged by.
 
-## Operating principles
+## 2. Choose the depth
 
-- **Report-only by default; never push.** A bare `ce-code-review` invocation produces findings and does not apply them. Entering the apply stage requires `apply:local`, or an explicit user request in the invoking prompt to apply or fix this review's findings; a deprecated `mode:autofix` token is neither. `mode:agent` never mutates the tree, even when nested inside a workflow that later applies findings. Never push, open PRs, or file tickets in any mode.
-- **No blocking prompts.** Never use `AskUserQuestion`, `request_user_input`, `ask_user`, `ask_question`, or other blocking question tools. Infer intent, plan, and scope from explicit tokens, git state, PR metadata, and conversation. Note uncertainty in Coverage or the verdict — do not stop to ask.
-- **A spawned worker or peer starts a new context and does not continue the parent conversation.**
-- **Explicit mutations only.** Never run `gh pr checkout`, `git checkout`, `git switch`, or similar branch-switch commands. Passing a PR number, URL, or branch name selects **review scope**, not permission to mutate the working tree. Uncommitted work can only be reviewed from the checkout that holds it, so to review it on a feature branch, stay on that branch (or check it out yourself) and pass `base:` or no target.
-- **Report outcomes, not machinery.** What you show the user is about the review: what is being examined, which coverage is included and the one-line reason for each conditional lens, the independent cross-model pass, and the findings. Name what the user would recognize, such as a PR number, a reviewer's concern, or a peer model. This skill's internal labels, dispatch bookkeeping, and setup narration stay out of user-facing text. Never claim more about the peer than its receipt attests. This governs *what* you surface and suppress, not the wording; use your own voice.
+Decide from what the change does, not from its size or file names.
+
+- **Lite:** you review alone. Use it when neither case below applies.
+- **Focused:** you review, and one independent adversarial reader reviews too. Use it when the user asks for an adversarial review, or when you can name a believable failure of this change that means unauthorized access or disclosure, lost money, lost or corrupted stored data, an external effect that cannot be undone, or a substantial outage. A check counts when the repository shows that it guards against such a failure, such as a gate before a production deploy. That a check could pass wrongly is not enough by itself. So does prose or configuration that governs such behavior.
+- **Full:** you review with separate readers as well. Use it for `depth:full`, when the scope helper reports `hard_block_full`, or when the change alters authentication, money handling, or a public contract that others depend on. Add the adversarial reader only when the focused condition holds.
+
+Size, CI paths, routine storage or API use, and doubt do not call for the adversarial reader by themselves. Move up if the diff turns out riskier than it looked; never move down.
+
+## 3. Review
+
+Read `references/reviewing.md`. It says what to look for, what makes a finding, and what each finding carries. It is the brief for you and for every reader you send.
+
+On focused and full, read `references/readers.md` and send the readers before you start your own review, so the work overlaps. Then review the diff yourself, at every depth. A reader is worth its cost because it starts from a separate context, so never show one reader another's findings or yours.
+
+Tell the user in a line or two what is being reviewed, which readers are running, and why each one was added. Say nothing in `mode:agent`.
+
+## 4. Finish
+
+Once every reader has returned or its time is up, read `references/finish.md`. It settles which findings survive, the verdict, and the report or JSON. When fixes were authorized, it sends you to `references/apply-local.md` first.
+
+The report or JSON is the last thing this skill writes, including when the review failed or was skipped. It ends this skill, not the turn: when another skill called this one, that skill continues from the result.

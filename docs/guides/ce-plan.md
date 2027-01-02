@@ -123,7 +123,7 @@ Every feature-bearing unit enumerates test scenarios for the behavior it builds:
 
 A plan starts from how the result will be used: who runs or depends on it, what they see when it works, and who finds out when it fails. A mechanism the request did not ask for, such as a guard, retry, recovery path, mode, or abstraction, is built only when an existing contract requires it, when leaving it out causes harm nobody would catch in time, or when adding it later would be expensive (stored data, a public interface, money, security). A concern that fails that test, whether it came from research, a specialist agent, or review, is listed as considered and not built, with the reason and what would change the call. When the call is unclear, the mechanism is built.
 
-The test sizes only what the request did not ask for. A safeguard may not delay, gate, cap, or skip part of a requested behavior; a real conflict between the two goes to Open Questions for the requester. `ce-doc-review`'s scope-guardian applies the same test to every plan in both directions: it flags committed mechanisms that fail it, left-out items that pass it, and requested behavior the plan narrowed.
+The test sizes only what the request did not ask for. A safeguard may not delay, gate, cap, or skip part of a requested behavior; a real conflict between the two goes to Open Questions for the requester. `ce-doc-review` applies the same test to every plan in both directions: it flags committed mechanisms that fail it, left-out items that pass it, and requested behavior the plan narrowed.
 
 ### Confidence check, then research that matches intent
 
@@ -304,7 +304,7 @@ This works on any harness. The host serves the chosen model natively where it ca
 - [`ce-brainstorm`](./ce-brainstorm.md): produce the requirements-only unified plan that `ce-plan` enriches
 - [`ce-ideate`](./ce-ideate.md): upstream "what to even work on" ideation
 - [`ce-work`](./ce-work.md): execute the plan U-ID by U-ID
-- [`ce-doc-review`](./ce-doc-review.md): persona-based review of markdown or HTML plans
+- [`ce-doc-review`](./ce-doc-review.md): independent review of markdown or HTML plans
 - [`ce-prototype`](./ce-prototype.md): offered from the post-plan menu when a remaining feel-question is expensive to unravel
 - [`ce-debug`](./ce-debug.md): bug-shaped prompts route here
 - [`ce-strategy`](./ce-strategy.md): anchor plans to documented product strategy

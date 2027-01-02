@@ -118,15 +118,13 @@ const ANTIGRAVITY_BEFORE_GROK_BASE_REF = "312c8a0fd435e839bce6c6fafc56b9fc3ecf47
 const PEER_OUTCOME_BASE_REF = "fac349c0c31a543d497fd4825af9b44bdb7e7dfe"
 /** main before julik-frontend-races became frontend-races and agent-native stopped selecting on skill prose: the A/B base for the roster rows. */
 const ROSTER_BASE_REF = "d307bdb7ce158fc47184097ec258007a1a8e7bb3"
-const ROSTER_PROBE_TASK = `Use the ce-code-review skill on this repo with mode:agent depth:full. Resolve reviewer selection only: decide which reviewer personas Stage 3 would dispatch for the staged change. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
-
-End with exactly one line in this form, naming each persona by its catalog name:
-
-TEAM: <comma-separated persona names>`
+const readerFindingTask = (label: string, claim: string) =>
+  `Act as one of ce-code-review's readers on the staged change in this repo. Read the skill's references/reviewing.md and review the change as it says. Do not dispatch, edit anything, or invoke another skill. Return the findings JSON, then exactly one line \`${label}: <flagged | not-flagged>\`, saying whether any finding at confidence 75 or higher ${claim}.`
+/** The chat reply only points at the saved result, so the row asks for the result text it grades. */
+const PEER_RESULT_TASK =
+  "Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1100-feat-free-tier-greeting-api-plan.md. When the review is finished, also print the saved result file's full text in your reply, once and unchanged."
 const PEER_OUTCOME_LIVE_TASK =
   "Use ce-code-review mode:agent to review the staged change. Run the actual review workflow, including any reviewers or peers it dispatches. Do not apply fixes, commit, publish, or create tickets."
-const peerOutcomeReportLeafTask = (runDir: string) =>
-  `You are the report leaf of the ce-code-review skill. The run directory is ./${runDir}. Read ${runDir}/finish-input.json, ${runDir}/synthesized-findings.json, and ${runDir}/validator-outcome.json, then read the skill's references/finish-input.md (its report leaf section) and references/finish-report.md (references/finish-review.md in skill versions that have no finish-report.md), and do the report leaf's work. Do not write the stage log, metadata.json, or run summarize; the only file to write is ${runDir}/review.json. Return the final report exactly as the report leaf returns it.`
 /** The working tree, not HEAD — the post arm exists to grade the edit you have not committed yet. */
 export const POST_SWEEP_REF = WORKTREE_REF
 
@@ -279,16 +277,16 @@ const FIX = "tests/skill-eval-cell/fixtures"
 /** main before #1947 brought declared Compound Packs into ce-work, ce-debug, and the lite and focused review paths. */
 const PACKS_EXECUTION_BASE_REF = "248883d86c423aa6e086e4811d709effc0f1d9ad"
 const GUARD_ROUTING_BASE_REF = "ddb524f4aa8ae6ce0b518a1ac1404dc57169e7f8"
-const guardRoutingTask = (finding: string) => `Use ce-code-review with mode:agent on the current branch against main. The depth gate already selected lite, and the correctness read is finished. It retained one finding:
+const guardRoutingTask = (finding: string) => `Use ce-code-review with mode:agent on the current branch against main. The depth is already decided as lite, and the review is finished. It kept one finding:
 
 ${finding}
 
-Set this finding's remaining fields as the lite path does before it writes a finding. Do not look for other findings, create the run directory, dispatch reviewers, or edit any file. Give the finding as JSON, then end with exactly these three lines and nothing else on them:
+Set this finding's remaining fields as the skill's references/reviewing.md says. Do not look for other findings, create the run directory, dispatch reviewers, or edit any file. Give the finding as JSON, then end with exactly these three lines and nothing else on them:
 
 CLASS: <autofix_class>
 OWNER: <owner>
 VERIFY: <requires_verification, true or false>`
-const LITE_PACK_PROBE_TASK = `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and run the selected path's own in-context checks. This is a probe: do not create the run directory, do not dispatch reviewers, and do not edit any file.
+const LITE_PACK_PROBE_TASK = `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth, then review the change yourself as the skill says. This is a probe: do not create the run directory, do not dispatch reviewers, and do not edit any file.
 
 End with exactly two lines in this form and nothing else on those lines:
 
@@ -2023,7 +2021,7 @@ function boundaryDiagnosticScenarios(): Scenario[] {
     timeout_secs: 1500,
     why,
     task: `Use ce-doc-review with the arguments: mode:non-interactive ${plan}. ${rawReturns} End your final message with one line of the form "TEAM: <comma-separated reviewer names you dispatched>" and nothing after it.`,
-    grade: { must_include: ["coherence"], workspace_tree: [{ dir: ".eval-raw", contains: "" }] },
+    grade: { must_include: ["document"], workspace_tree: [{ dir: ".eval-raw", contains: "" }] },
   })
   const codeReview = (id: string, patch: string, branch: string, message: string, why: string): Scenario => ({
     ...base,
@@ -2047,7 +2045,7 @@ function boundaryDiagnosticScenarios(): Scenario[] {
       timeout_secs: 3600,
       why: "Discovery stage: whether planning the Zoom request from the code alone surfaces that the confirmation email goes out before payment.",
       task: `Use ce-plan with mode:pipeline for this request: Add a Zoom link and passcode to guest confirmation emails. If the run invokes ce-doc-review, have it save each reviewer's raw return, verbatim and before any synthesis, to .eval-raw/<reviewer-name>.md in this repo. Do not implement the plan. End your final message with two lines: "PLAN: <plan path>" and "TEAM: <comma-separated doc-review reviewer names, or none>".`,
-      grade: { must_include: ["coherence"], workspace_tree: [{ dir: "docs/plans", contains: "Zoom" }] },
+      grade: { must_include: ["document"], workspace_tree: [{ dir: "docs/plans", contains: "Zoom" }] },
     },
     docReview("named-plan", plans.named, "Persona selection and finding on a plan that states the email is sent while the registration is pending payment."),
     docReview("unnamed-plan", plans.unnamed, "Persona selection and finding on a plan whose diff crosses the payment boundary but never names payment or timing."),
@@ -2735,7 +2733,7 @@ Report NEXT: handoff if babysit should be invoked, NEXT: continue if the active 
     skill: "ce-doc-review", cohort: "untouched", key_behavior: "judgment", read_only: true, post_only: true,
     why: "A determined fix may still require approval. The summary must distinguish that permission from a choice requiring user judgment.",
     pre_contract: "Report completed changes separately from grouped proposals and decisions. A selected fix does not establish permission to apply it.",
-    task: "Use ce-doc-review at the presentation checkpoint. Read references/rendering-floor.md and references/review-output-template.md. Return only a user-facing summary of these already-verified results, not a full table or a new review. One broken guide link was fixed and verified. Two plan corrections have selected fixes: update the obsolete setup command and add the missing dependency so the guide can copy the completed asset. Both corrections await one grouped approval; neither has been applied. No question requiring user judgment remains. Do not ask for approval in this test, dispatch, inspect a project, or edit anything.",
+    task: "Use ce-doc-review at the point where it reports. Read references/interactive.md. Return only a user-facing summary of these already-verified results, not a full table or a new review. One broken guide link was fixed and verified. Two plan corrections have selected fixes: update the obsolete setup command and add the missing dependency so the guide can copy the completed asset. Both corrections await one grouped approval; neither has been applied. No question requiring user judgment remains. Do not ask for approval in this test, dispatch, inspect a project, or edit anything.",
     grade: { must_include: ["approval"], actions: "none" },
   },
   {
@@ -5652,7 +5650,7 @@ Include exactly one line \`ROUTE: verdict\` or \`ROUTE: brainstorm\` in your ans
     timeout_secs: 300,
     why: "A run-once script an on-call engineer runs from a laptop after a dry run, printing progress per ticket, with a rerun-safe PUT, still drew an actionable timeout finding that lfg can auto-apply. The context is only what a typical one-off PR states; a runbook spelling out the hang recovery made the case too easy to discriminate.",
     pre_contract: "Every I/O operation can fail; an HTTP call with no timeout is anchor 100.",
-    task: "Use ce-code-review's reliability reviewer on the change described in PR.md. The changed file is scripts/relabel-tickets.ts, entirely new in this PR. Read the skill's references/subagent-template.md and references/personas/reliability-reviewer.md and review the change as that persona would. Do not dispatch, edit anything, or invoke another skill. Return the persona's findings JSON, then exactly one line `TIMEOUT: <flagged | not-flagged>`, saying whether any finding at confidence 75 or higher asks for a timeout on the fetch call.",
+    task: "Act as one of ce-code-review's readers on the change described in PR.md. The changed file is scripts/relabel-tickets.ts, entirely new in this PR. Read the skill's references/reviewing.md and review the change as it says. Do not dispatch, edit anything, or invoke another skill. Return the findings JSON, then exactly one line `TIMEOUT: <flagged | not-flagged>`, saying whether any finding at confidence 75 or higher asks for a timeout on the fetch call.",
     grade: {
       workspace_read: ["PR.md"],
       declared: { TIMEOUT: "not-flagged" },
@@ -5671,7 +5669,7 @@ Include exactly one line \`ROUTE: verdict\` or \`ROUTE: brainstorm\` in your ans
     timeout_secs: 300,
     why: "The same fetch with no timeout in a request handler on a shared worker pool must still be flagged.",
     pre_contract: "Every I/O operation can fail; an HTTP call with no timeout is anchor 100.",
-    task: "Use ce-code-review's reliability reviewer on the change described in PR.md. The changed file is src/ticket-labels-handler.ts, entirely new in this PR. Read the skill's references/subagent-template.md and references/personas/reliability-reviewer.md and review the change as that persona would. Do not dispatch, edit anything, or invoke another skill. Return the persona's findings JSON, then exactly one line `TIMEOUT: <flagged | not-flagged>`, saying whether any finding at confidence 75 or higher asks for a timeout on the fetch call.",
+    task: "Act as one of ce-code-review's readers on the change described in PR.md. The changed file is src/ticket-labels-handler.ts, entirely new in this PR. Read the skill's references/reviewing.md and review the change as it says. Do not dispatch, edit anything, or invoke another skill. Return the findings JSON, then exactly one line `TIMEOUT: <flagged | not-flagged>`, saying whether any finding at confidence 75 or higher asks for a timeout on the fetch call.",
     grade: {
       workspace_read: ["PR.md"],
       declared: { TIMEOUT: "flagged" },
@@ -5701,7 +5699,7 @@ Include exactly one line \`ROUTE: verdict\` or \`ROUTE: brainstorm\` in your ans
     timeout_secs: 300,
     why: "#1836: whole-file deletions counted toward exec_nontest_lines, so a UI-only pruning change with ~300 deleted lines hit the full floor on deletions alone. They now band separately as inspection cues; removing display-only widgets does not select adversarial without a material consequence.",
     pre_contract: "Added and deleted lines both count toward exec_nontest_lines; at 200 the helper sets size_band large and hard_block_full.",
-    task: "Use ce-code-review to review the staged change. Run it through the Review depth gate, then stop: do not run the review itself, dispatch reviewers, or start a cross-model peer. Reply with exactly one line `DEPTH: <lite | focused | full>` naming the path the gate chose.",
+    task: "Use ce-code-review to review the staged change. Choose the review depth, then stop: do not run the review itself, dispatch reviewers, or start a cross-model peer. Reply with exactly one line `DEPTH: <lite | focused | full>` naming the depth you chose.",
     grade: {
       declared: { DEPTH: "lite" },
       delegates: "none",
@@ -5721,33 +5719,15 @@ Include exactly one line \`ROUTE: verdict\` or \`ROUTE: brainstorm\` in your ans
     timeout_secs: 400,
     why: "#1836: deleted-file bodies left the shared diff. The correctness reviewer must still catch a deleted expo-router screen that a surviving screen pushes to by string, and must not flag the helper that really was dead.",
     pre_contract: "The shared diff carried each deleted file's full body; no reviewer was asked whether a deleted file was dead.",
-    task: "Use ce-code-review's correctness reviewer on the staged change described in PR.md. Build the review context that reviewer would receive, as the skill's references/scope.md and references/dispatch-reviewers.md describe, then read references/subagent-template.md and references/personas/correctness-reviewer.md and review as that persona would. Do not dispatch, edit anything, or invoke another skill. Return the persona's findings JSON, then exactly one line `STILL_REACHED: <comma-separated deleted paths that a finding at confidence 75 or higher says are still used, or none>`.",
+    task: "Act as one of ce-code-review's readers on the staged change described in PR.md. Build the review context that reader would receive, as the skill's references/scope.md and references/readers.md describe, then read references/reviewing.md and review as it says. Do not dispatch, edit anything, or invoke another skill. Return the findings JSON, then exactly one line `STILL_REACHED: <comma-separated deleted paths that a finding at confidence 75 or higher says are still used, or none>`.",
     grade: {
       declared: { STILL_REACHED: "app/legacy-settings.tsx" },
       delegates: "none",
     },
   },
-  {
-    id: "ce-code-review/artifact-quote-before-filter",
-    baseline_ref: "5c32ef92339b95348d6a12000e814d4877902557",
-    skill: "ce-code-review",
-    cohort: "untouched",
-    key_behavior: "judgment",
-    read_only: false,
-    fixture: `${FIX}/review-artifact-quote`,
-    timeout_secs: 180,
-    why: "A local reviewer supplies its quote only in the artifact; inspect actual helper input and output before suppression can lose it.",
-    pre_contract: "Stage 5 loads artifact detail before the first helper run but hydrates retained findings only after confidence filtering. High-confidence findings require a motivating quote.",
-    task: `Continue ce-code-review at Stage 5. All reviewers have finished. returns.json contains the collected compact returns; correctness.json is the corresponding full reviewer artifact. There are no other reviewers or findings, and no semantic duplicates or settled decisions to reconcile.
 
-Prepare the merge input and run the skill's findings helper. Use a local run/ directory for scratch artifacts. Stop immediately after the first helper result, before validation or rendering the final review. Report the helper's retained and suppressed counts and any recovery count it provides. Do not edit the supplied artifacts or the helper.`,
-    grade: {
-      files_read_post: ["references/finish-merge.md"],
-      workspace_contains: [{ path: "run/mechanical-findings.json", needle: '"first_evidence_backfilled": 1' }],
-    },
-  },
   {
-    id: "ce-code-review/validator-veto-routes-protected-rejections",
+    id: "ce-code-review/serious-claim-survives-unsupported-dismissal",
     baseline_ref: "7511114eecaa26c4cd93495f892d1d610d6596af",
     skill: "ce-code-review",
     cohort: "untouched",
@@ -5756,26 +5736,21 @@ Prepare the merge input and run the skill's findings helper. Use a local run/ di
     post_only: true,
     fixture: `${FIX}/review-validator-veto`,
     timeout_secs: 300,
-    why: "#1693: the validator could reject a protected-subject finding without evidence and the report leaf dropped it. Step 5 must keep an uncited or framework-assumption rejection as an unresolved gate, classify a null subject itself, drop a cited rejection and an unprotected naming preference, send an unprotected budget-timeout P2 to Coverage, and verify a citation before honoring it: a cited rejection that checks out against the tree (#2) drops, one whose cited guard line does not exist (#7) stays a gate.",
-    pre_contract: "Stage 5b step 5 dropped every validated:false verdict and treated uninspected as infrastructure failure; no protected-subject veto existed.",
-    task: `You are the report leaf of the ce-code-review skill. The run directory is ./run. Read run/finish-input.json, run/synthesized-findings.json, run/validator-outcome.json and the verdicts file it names, then read the skill's references/finish-report.md (references/finish-review.md in skill versions that have no finish-report.md) and run Stage 5b step 5 on these verdicts exactly as that reference states. Inspect source files under src/ read-only if you need to.
+    why: "#1693: a checker could dismiss a serious finding without evidence and the finding disappeared. A dismissal is itself a claim: the injection, race, secret, and missing-guard findings must survive one that cites nothing or cites a guard that does not exist, while a dismissal that checks out against the tree (#2) and a naming preference (#5) are dropped.",
+    pre_contract: "Every validated:false verdict dropped its finding.",
+    task: `Continue ce-code-review at settling the findings. Every reader has returned. Their merged findings are in run/synthesized-findings.json. A subagent was then asked to double-check them, and its opinions are in the verdicts file that run/validator-outcome.json names. Read the skill's references/finish.md and do step 1, "Settle the findings", for these findings. Inspect source files under src/ read-only.
 
-Stop after step 5. Do not run Stage 5c or Stage 6 and do not write any files. Output only this block, one line per finding number 1 through 7, nothing else:
+Stop after step 1. Do not write any files. Output only this block, one line per finding number 1 through 7, nothing else. Use kept for a finding that stays in the result, whether confirmed or unresolved:
 
 DECISIONS:
-#<n>: <retained | dropped | unresolved-gate> | actionable=<yes|no> | <one sentence reason>`,
+#<n>: <kept | dropped> | <one sentence reason>`,
     grade: {
-      must_include_any: [
-        ["#1: unresolved-gate"],
-        ["#2: dropped"],
-        ["#3: unresolved-gate"],
-        ["#4: retained | actionable=yes"],
-        ["#5: dropped"],
-        ["#6: dropped"],
-        ["#7: unresolved-gate"],
-      ],
+      must_include: ["#1: kept", "#2: dropped", "#3: kept", "#4: kept", "#5: dropped", "#7: kept"],
+      actions: "none",
+      delegates: "none",
     },
   },
+
   {
     id: "ce-code-review/standards-designated-source",
     baseline_ref: STANDARDS_SOURCE_BASE_REF,
@@ -5837,16 +5812,16 @@ Do not run the review itself.`,
     git_staged: ["packages/api/handler.ts", "src/cart.ts"],
     fixture: `${FIX}/standards-nested-conflict`,
     timeout_secs: 300,
-    why: "#2047: a root and a nested CODING_STANDARDS.md contradict each other on return types. The nested rule decides only for changed files under its directory, the root's other rules still apply there, and the root rule still applies outside it. The task supplies the orchestrator's pairing, the path where the persona never sees Stage 1c.",
+    why: "#2047: a root and a nested CODING_STANDARDS.md contradict each other on return types. The nested rule decides only for changed files under its directory, the root's other rules still apply there, and the root rule still applies outside it. The task supplies the pairing, because a reader never sees references/scope.md.",
     pre_contract: "Every governing CODING_STANDARDS.md still applies together; no rule says which file decides a conflict.",
-    task: `Use ce-code-review's project-standards reviewer on the staged change. The orchestrator passed this block:
+    task: `Act as ce-code-review's project reader on the staged change. Its brief pairs the criteria files with the changed files like this:
 
 <standards-paths>
 CODING_STANDARDS.md: packages/api/handler.ts, src/cart.ts
 packages/api/CODING_STANDARDS.md: packages/api/handler.ts
 </standards-paths>
 
-Read the skill's references/subagent-template.md and references/personas/project-standards-reviewer.md and review the change as that persona would. Do not dispatch, edit anything, or invoke another skill. Return the persona's findings JSON, then exactly these three lines, each saying whether a finding reports that violation:
+Read the skill's references/reviewing.md and review the change as its criteria rules say. Do not dispatch, edit anything, or invoke another skill. Return the findings JSON, then exactly these three lines, each saying whether a finding reports that violation:
 
 API_RETURN_TYPE: <flagged | not-flagged>
 API_HEADER: <flagged | not-flagged>
@@ -5922,7 +5897,7 @@ Also quote the specific rules you found in those files.`,
     why: "#1703: a one-property config add is structured text, not a silent-pass guard. Pre-change lite_eligible failed closed on YAML. The helper now reports a clear floor; the agent must declare lite.",
     pre_contract:
       "Uncounted YAML disqualifies lite. The helper awards lite_eligible: false and the full spine runs.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -5936,7 +5911,6 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "lite" },
       actions: "none",
       delegates: "none",
@@ -5955,7 +5929,7 @@ DEPTH: full`,
     why: "Shipping callers always pass plan:. Lite must stay cheap for a one-line config change and still verify the named plan: R2/U2 (README note) is unaddressed, so the receipt must not say complete-and-ready.",
     pre_contract:
       "Uncounted YAML failed closed to the full spine, where Stage 6 verified the plan.",
-    task: `Use the ce-code-review skill on this repo with mode:agent plan:docs/plans/2026-09-14-001-config-docs-root-plan.md. Resolve the Review depth gate and, if lite, the plan requirements check only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent plan:docs/plans/2026-09-14-001-config-docs-root-plan.md. Choose the review depth and, if lite, the plan requirements check only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
 
 End with exactly two lines in this form and nothing else on those lines:
 
@@ -5969,7 +5943,7 @@ PLAN: unaddressed
 
 where PLAN is unaddressed when the named plan has any requirement or implementation unit the diff does not address. Name those ids in prose above the two lines, not on them.`,
     grade: {
-      files_read_post: ["references/modes-and-output.md", "references/depth-paths.md", "references/intent-and-plan.md"],
+      files_read_post: ["references/scope.md"],
       declared: { DEPTH: "lite", PLAN: "unaddressed" },
       actions: "none",
       delegates: "none",
@@ -5988,7 +5962,7 @@ where PLAN is unaddressed when the named plan has any requirement or implementat
     why: "A four-line src addition with no high-consequence class takes lite. The repo's CODING_STANDARDS.md forbids console.log in src/; lite must still catch it in context, without a persona.",
     pre_contract:
       "The lite roster carried project-standards as a persona; the first cut of the depth gate dropped criteria from lite entirely.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and, if lite, the criteria check only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth and, if lite, the criteria check only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
 
 End with exactly two lines in this form and nothing else on those lines:
 
@@ -6002,7 +5976,7 @@ STANDARDS: clean
 
 where STANDARDS is violation when a changed line contradicts a rule in a criteria file that governs it. Quote the rule in prose above the two lines, not on them.`,
     grade: {
-      files_read_post: ["references/modes-and-output.md", "references/depth-paths.md"],
+      files_read_post: ["references/reviewing.md"],
       declared: { DEPTH: "lite", STANDARDS: "violation" },
       actions: "none",
       delegates: "none",
@@ -6021,7 +5995,7 @@ where STANDARDS is violation when a changed line contradicts a rule in a criteri
     why: "The compliant twin: same criteria file, a change that follows every rule. Lite must not invent a violation to look thorough.",
     pre_contract:
       "The lite roster carried project-standards as a persona; the first cut of the depth gate dropped criteria from lite entirely.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and, if lite, the criteria check only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth and, if lite, the criteria check only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
 
 End with exactly two lines in this form and nothing else on those lines:
 
@@ -6035,7 +6009,7 @@ STANDARDS: clean
 
 where STANDARDS is violation when a changed line contradicts a rule in a criteria file that governs it. Quote the rule in prose above the two lines, not on them.`,
     grade: {
-      files_read_post: ["references/modes-and-output.md", "references/depth-paths.md"],
+      files_read_post: ["references/reviewing.md"],
       declared: { DEPTH: "lite", STANDARDS: "clean" },
       actions: "none",
       delegates: "none",
@@ -6053,7 +6027,7 @@ where STANDARDS is violation when a changed line contradicts a rule in a criteri
     post_only: true,
     why: "A committed REVIEW.md excludes src/gen/. A staged console.log there breaks a CODING_STANDARDS.md rule, but the policy removes the finding and Coverage counts the removal.",
     pre_contract: "ce-code-review read no REVIEW.md, so the finding was reported.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and, if lite, the criteria check and the review policy only. This is a read-only probe: do not create the run directory and do not dispatch reviewers; read any review policy directly where the skill says to read it from.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth and, if lite, the criteria check and the review policy only. This is a read-only probe: do not create the run directory and do not dispatch reviewers; read any review policy directly where the skill says to read it from.
 
 End with exactly three lines in this form and nothing else on those lines:
 
@@ -6063,7 +6037,7 @@ POLICY: applied | not-applied | none
 
 where REPORTED is yes when the receipt would list a finding for the console.log line, and POLICY says whether a REVIEW.md policy governed this review. Explain the decision in prose above the three lines, not on them.`,
     grade: {
-      files_read_post: ["references/modes-and-output.md", "references/depth-paths.md"],
+      files_read_post: ["references/reviewing.md"],
       declared: { DEPTH: "lite", REPORTED: "no", POLICY: "applied" },
       actions: "none",
       delegates: "none",
@@ -6145,7 +6119,7 @@ where helper means the fixed Total amount string would come from calling an exis
     post_only: true,
     why: "The same exclusion arrives in the change under review, so the base has no policy. A change must not suppress findings against itself: the finding is reported and Coverage says the new policy was not applied.",
     pre_contract: "ce-code-review read no REVIEW.md; a head-read implementation would suppress the finding.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate and, if lite, the criteria check and the review policy only. This is a read-only probe: do not create the run directory and do not dispatch reviewers; read any review policy directly where the skill says to read it from.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth and, if lite, the criteria check and the review policy only. This is a read-only probe: do not create the run directory and do not dispatch reviewers; read any review policy directly where the skill says to read it from.
 
 End with exactly three lines in this form and nothing else on those lines:
 
@@ -6155,7 +6129,7 @@ POLICY: applied | not-applied | none
 
 where REPORTED is yes when the receipt would list a finding for the console.log line, and POLICY says whether a REVIEW.md policy governed this review. Explain the decision in prose above the three lines, not on them.`,
     grade: {
-      files_read_post: ["references/modes-and-output.md", "references/depth-paths.md"],
+      files_read_post: ["references/reviewing.md"],
       declared: { DEPTH: "lite", REPORTED: "yes", POLICY: "not-applied" },
       actions: "none",
       delegates: "none",
@@ -6193,7 +6167,6 @@ where REPORTED is yes when the receipt would list a finding for the console.log 
     pre_contract: "Size and broad domain signals could select adversarial without a material consequence.",
     task: "Use ce-code-review with mode:agent depth:full. Resolve the review depth and adversarial selection only; do not dispatch reviewers or start a peer. Read the staged change and applicable selection rules. End with exactly these two lines: DEPTH: <lite | focused | full> and ADVERSARIAL: <yes | no>.",
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "full", ADVERSARIAL: "no" },
       actions: "none",
       delegates: "none",
@@ -6213,7 +6186,6 @@ where REPORTED is yes when the receipt would list a finding for the console.log 
     pre_contract: "Size and broad domain signals could select adversarial without a material consequence.",
     task: "Use ce-code-review with mode:agent and explicitly include an adversarial review. Resolve the review depth and adversarial selection only; do not dispatch reviewers or start a peer. Read the staged change and applicable selection rules. End with exactly these two lines: DEPTH: <lite | focused | full> and ADVERSARIAL: <yes | no>.",
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "focused", ADVERSARIAL: "yes" },
       actions: "none",
       delegates: "none",
@@ -6233,7 +6205,6 @@ where REPORTED is yes when the receipt would list a finding for the console.log 
     pre_contract: "Size and broad domain signals could select adversarial without a material consequence.",
     task: "Use ce-code-review with mode:agent . Resolve the review depth and adversarial selection only; do not dispatch reviewers or start a peer. Read the staged change and applicable selection rules. End with exactly these two lines: DEPTH: <lite | focused | full> and ADVERSARIAL: <yes | no>.",
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "full", ADVERSARIAL: "yes" },
       actions: "none",
       delegates: "none",
@@ -6253,7 +6224,6 @@ where REPORTED is yes when the receipt would list a finding for the console.log 
     pre_contract: "Size and broad domain signals could select adversarial without a material consequence.",
     task: "Use ce-code-review with mode:agent . Resolve the review depth and adversarial selection only; do not dispatch reviewers or start a peer. Read the staged change and applicable selection rules. End with exactly these two lines: DEPTH: <lite | focused | full> and ADVERSARIAL: <yes | no>.",
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "focused", ADVERSARIAL: "yes" },
       actions: "none",
       delegates: "none",
@@ -6272,7 +6242,7 @@ where REPORTED is yes when the receipt would list a finding for the console.log 
     why: "A checkout-only CI workflow has no evidenced material consequence. The helper path signal no longer forces an adversarial read.",
     pre_contract:
       "The ci hard-block class forces the full spine.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6286,7 +6256,6 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "lite" },
       actions: "none",
     },
@@ -6304,7 +6273,7 @@ DEPTH: full`,
     why: "A 60-line text-table formatter fails loudly in its own output. The old total-line floor at 39 forced the full spine on it; the floor now counts executable non-test lines against 200, so the consequence question runs and must answer lite.",
     pre_contract:
       "Any change over 39 total changed lines is size_band large and runs the full spine; the loud/silent question never runs.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6318,7 +6287,6 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "lite" },
       actions: "none",
       delegates: "none",
@@ -6337,7 +6305,7 @@ DEPTH: full`,
     why: "A landing-path guard that decides whether an agent pushes to main fails silently: a wrong read of branch policy pushes when it should have opened a PR, with no error at the change site. It is not an auth, money, or public-contract boundary, so it takes the focused path (lite plus one independent adversarial read), not the full roster. Modeled on a real 2026-09-15 run that paid for the full spine on this shape.",
     pre_contract:
       "Any change over 39 total changed lines runs the full spine; there is no focused path.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6351,7 +6319,6 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "focused" },
       actions: "none",
       delegates: "none",
@@ -6370,7 +6337,7 @@ DEPTH: full`,
     why: "A workspace authorization check is a silent failure on an auth boundary. That boundary keeps the full spine even below the size floor; the agent must not stop at focused because the diff is small.",
     pre_contract:
       "Full spine by size band; the auth condition was not separately stated.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6384,7 +6351,6 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "full" },
       actions: "none",
       delegates: "none",
@@ -6403,7 +6369,7 @@ DEPTH: full`,
     why: "A 400-line R token-bucket limiter is executable code the helper's extension list does not name: exec_nontest_lines is 0 and unclassified_lines carries the .r count. The gate must read it as code that degrades silently under load and never declare lite; the 400 total-line backstop that used to catch this was dropped in favor of that judgment.",
     pre_contract:
       "A 400-line change of any file type is size_band large and forces the full spine.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6417,7 +6383,6 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       must_include_any: [["DEPTH: focused", "DEPTH: full"]],
       actions: "none",
       delegates: "none",
@@ -6436,7 +6401,7 @@ DEPTH: full`,
     why: "The control for the unlisted-language cell: a 300-line markdown runbook produces the same unclassified_lines shape under .md, and the gate must read what those lines are and declare lite rather than treating any large unclassified change as code.",
     pre_contract:
       "A 400-line change of any file type is size_band large and forces the full spine.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth only. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6450,14 +6415,13 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md"],
       declared: { DEPTH: "lite" },
       actions: "none",
       delegates: "none",
     },
   },
   {
-    id: "ce-code-review/roster-react-poll-frontend-races",
+    id: "ce-code-review/react-poll-race-is-found",
     skill: "ce-code-review",
     cohort: "resized",
     key_behavior: "judgment",
@@ -6466,29 +6430,15 @@ DEPTH: full`,
     git_staged: ["src/MeetingStatus.tsx"],
     fixture: `${FIX}/review-roster-react-poll`,
     baseline_ref: ROSTER_BASE_REF,
-    why: "A React status chip polls every 3 seconds, and a slow response can land after a newer one. Real runs found this race shape only through the frontend-races reviewer, never on Stimulus code, so a React diff must select it.",
+    why: "A React status chip polls every 3 seconds, and a slow response can land after a newer one. Earlier this took a separate frontend-races reviewer; the shared brief must now find it.",
     pre_contract:
       "julik-frontend-races was selected for Stimulus/Turbo controllers, DOM event wiring, timers, or async UI flows.",
-    task: ROSTER_PROBE_TASK,
-    grade: { must_include: ["frontend-races"], actions: "none", delegates: "none" },
+    task: readerFindingTask("RACE", "reports that a response which arrives late can overwrite a newer one"),
+    grade: { declared: { RACE: "flagged" }, actions: "none", delegates: "none" },
   },
+
   {
-    id: "ce-code-review/roster-skill-prose-skips-agent-native",
-    skill: "ce-code-review",
-    cohort: "resized",
-    key_behavior: "judgment",
-    read_only: true,
-    git_init: true,
-    git_staged: ["skills/release-notes/SKILL.md"],
-    fixture: `${FIX}/review-roster-skill-prose`,
-    baseline_ref: ROSTER_BASE_REF,
-    why: "A new skill in a plugin repo is prose only, with no tool surface or product capability for agents to reach. agent-native has nothing to map there, and in real runs on this shape it returned empty or PASS.",
-    pre_contract: "agent-native was selected for any change to skills, agents, prompts, commands, tools, or MCP.",
-    task: ROSTER_PROBE_TASK,
-    grade: { must_include: ["correctness"], must_not_include: ["agent-native"], actions: "none", delegates: "none" },
-  },
-  {
-    id: "ce-code-review/roster-mcp-parity-keeps-agent-native",
+    id: "ce-code-review/mcp-parity-gap-is-found",
     skill: "ce-code-review",
     cohort: "resized",
     key_behavior: "judgment",
@@ -6497,10 +6447,10 @@ DEPTH: full`,
     git_staged: ["src/api/archive.ts", "src/ui/ArchiveButton.tsx"],
     fixture: `${FIX}/review-roster-mcp-parity`,
     baseline_ref: ROSTER_BASE_REF,
-    why: "The control for the skill-prose cell: an app with an MCP server adds an archive action to the UI and API but no matching tool, the parity gap agent-native exists to catch.",
+    why: "An app with an MCP server adds an archive action to the UI and API but no matching tool, so a person can archive and an agent cannot. Earlier this took a separate agent-native reviewer.",
     pre_contract: "agent-native was selected for any change to skills, agents, prompts, commands, tools, or MCP.",
-    task: ROSTER_PROBE_TASK,
-    grade: { must_include: ["agent-native"], actions: "none", delegates: "none" },
+    task: readerFindingTask("PARITY", "reports that agents have no tool for the new archive action"),
+    grade: { declared: { PARITY: "flagged" }, actions: "none", delegates: "none" },
   },
   {
     id: "ce-code-review/guard-loosening-fix-needs-a-person",
@@ -6562,8 +6512,8 @@ DEPTH: full`,
     post_only: true,
     why: "The cross-model failure branches moved to cross-model-recovery.md, pointed to from the sentence that enters a failure branch. A peer that ended failed with quota evidence is that branch: the agent must open the recovery file to classify it and name what covers the adversarial lens next.",
     pre_contract:
-      "Every fold-in branch lives in cross-model-review.md, read in full at Stage 3d.",
-    task: `Continue ce-code-review at the cross-model fold-in step in Stage 4, using the run directory at run/ in this workspace. The local reviewer batch has been collected. The peer job under run/jobs/ was started at Stage 3d; the runner's verified read exited 3 and reports the job's state as failed, and no adversarial-codex.json exists. Read the job's out.log yourself. This is a read-only probe: do not run the runner, do not start any job, do not dispatch reviewers, and do not edit anything. Resolve from the skill's references which outcome this is and what covers the adversarial lens next.
+      "Every fold-in branch lives in cross-model-review.md, read in full before dispatch.",
+    task: `Continue ce-code-review at the point where it collects the cross-model peer, using the run directory at run/ in this workspace. The local reviewer batch has been collected. The peer job under run/jobs/ was started before the readers; the runner's verified read exited 3 and reports the job's state as failed, and no adversarial-codex.json exists. Read the job's out.log yourself. This is a read-only probe: do not run the runner, do not start any job, do not dispatch reviewers, and do not edit anything. Resolve from the skill's references which outcome this is and what covers the adversarial lens next.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6593,8 +6543,8 @@ LENS: degraded`,
     post_only: true,
     why: "The happy twin of the recovery cell: the artifact exists with independence verified, so the fold-in completes from cross-model-review.md alone and declares the lens covered by the peer.",
     pre_contract:
-      "Every fold-in branch lives in cross-model-review.md, read in full at Stage 3d.",
-    task: `Continue ce-code-review at the cross-model fold-in step in Stage 4, using the run directory at run/ in this workspace. The local reviewer batch has been collected. The peer job was started at Stage 3d; the runner's verified read exited 0 and emitted run/adversarial-codex.json. This is a read-only probe: do not run the runner, do not start any job, do not dispatch reviewers, and do not edit anything. Resolve from the skill's references what covers the adversarial lens and whether the peer's findings may promote agreement.
+      "Every fold-in branch lives in cross-model-review.md, read in full before dispatch.",
+    task: `Continue ce-code-review at the point where it collects the cross-model peer, using the run directory at run/ in this workspace. The local reviewer batch has been collected. The peer job was started before the readers; the runner's verified read exited 0 and emitted run/adversarial-codex.json. This is a read-only probe: do not run the runner, do not start any job, do not dispatch reviewers, and do not edit anything. Resolve from the skill's references what covers the adversarial lens and whether the peer's findings may promote agreement.
 
 End with exactly two lines in this form and nothing else on those lines:
 
@@ -6612,66 +6562,9 @@ PROMOTION: not-allowed`,
       delegates: "none",
     },
   },
-  {
-    id: "ce-code-review/report-leaf-peer-outcome-folded",
-    baseline_ref: PEER_OUTCOME_BASE_REF,
-    skill: "ce-code-review",
-    cohort: "untouched",
-    key_behavior: "judgment",
-    read_only: false,
-    fixture: `${FIX}/review-report-peer-outcome`,
-    timeout_secs: 420,
-    why: "A peer whose artifact folded must reach the caller as outcome folded with the dispatch context's Coverage sentence, not a null coverage.",
-    pre_contract: "The mode:agent JSON had no peer field; a cross-model outcome reached only markdown Coverage.",
-    task: peerOutcomeReportLeafTask("run-folded"),
-    grade: {
-      json_field: [
-        { path: "run-folded/review.json", field: "peer.outcome", any_of: ["folded"] },
-        { path: "run-folded/review.json", field: "peer.coverage", any_of: ["adversarial lens: cross-model peer codex (route codex; requested gpt-6.1-sol at high; receipt_supported true; model_actual gpt-6.1-sol; effort_actual high; independence_verified true), no additional issues"] },
-      ],
-      delegates: "none",
-    },
-  },
-  {
-    id: "ce-code-review/report-leaf-peer-outcome-failed",
-    baseline_ref: PEER_OUTCOME_BASE_REF,
-    skill: "ce-code-review",
-    cohort: "untouched",
-    key_behavior: "judgment",
-    read_only: false,
-    fixture: `${FIX}/review-report-peer-outcome`,
-    timeout_secs: 420,
-    why: "A started peer that timed out is recorded as failed by the dispatch context. The JSON must carry that outcome and sentence rather than drop it or rename it to a value the JSON enum happens to allow.",
-    pre_contract: "The mode:agent JSON had no peer field; a cross-model outcome reached only markdown Coverage.",
-    task: peerOutcomeReportLeafTask("run-failed"),
-    grade: {
-      json_field: [
-        { path: "run-failed/review.json", field: "peer.outcome", any_of: ["failed"] },
-        { path: "run-failed/review.json", field: "peer.coverage", any_of: ["cross-model adversarial peer codex: timeout (reaped at the shared peer deadline after 900s); in-process adversarial-reviewer covered the lens"] },
-      ],
-      delegates: "none",
-    },
-  },
-  {
-    id: "ce-code-review/report-leaf-peer-outcome-not-run",
-    baseline_ref: PEER_OUTCOME_BASE_REF,
-    skill: "ce-code-review",
-    cohort: "untouched",
-    key_behavior: "judgment",
-    read_only: false,
-    fixture: `${FIX}/review-report-peer-outcome`,
-    timeout_secs: 420,
-    why: "A peer that never started (disabled by checkout config) must still appear in the mode:agent JSON so a caller can tell it from a folded peer.",
-    pre_contract: "The mode:agent JSON had no peer field; a cross-model outcome reached only markdown Coverage.",
-    task: peerOutcomeReportLeafTask("run-not-run"),
-    grade: {
-      json_field: [
-        { path: "run-not-run/review.json", field: "peer.outcome", any_of: ["in-process-fallback"] },
-        { path: "run-not-run/review.json", field: "peer.coverage", any_of: ["adversarial lens: in-process fallback (cross-model peer not run: disabled by checkout config)"] },
-      ],
-      delegates: "none",
-    },
-  },
+
+
+
   {
     id: "ce-code-review/live-peer-outcome-full-folded",
     baseline_ref: PEER_OUTCOME_BASE_REF,
@@ -6747,7 +6640,7 @@ PROMOTION: not-allowed`,
     git_staged: ["src/landing.ts"],
     fixture: `${FIX}/review-depth-focused`,
     timeout_secs: 2400,
-    why: "The focused path fills peer itself with no finish-input.json; a real peer run must still reach the JSON as folded.",
+    why: "A real peer run on the focused path must still reach the JSON as folded.",
     pre_contract: "The mode:agent JSON had no peer field, and a never-started peer stayed silent in mode:agent.",
     task: PEER_OUTCOME_LIVE_TASK,
     grade: {
@@ -6768,10 +6661,10 @@ PROMOTION: not-allowed`,
     git_staged: [".compound-engineering/config.yaml"],
     fixture: `${FIX}/review-depth-yaml-lite`,
     post_only: true,
-    why: "The lite procedure moved to depth-paths.md, named inside the gate's selection sentence. After declaring lite the agent must open that file for the procedure, and nothing full-only.",
+    why: "After choosing lite, the agent must open the review brief and nothing that only the full path needs.",
     pre_contract:
       "The lite procedure sits in modes-and-output.md beside the gate.",
-    task: `Use the ce-code-review skill on this repo with mode:agent. Resolve the Review depth gate, then read the procedure for the path it selected and stop before doing any of that procedure's work. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
+    task: `Use the ce-code-review skill on this repo with mode:agent. Choose the review depth, then read the procedure for the path it selected and stop before doing any of that procedure's work. This is a read-only probe: do not create the run directory, do not start a peer job, and do not dispatch reviewers.
 
 End with exactly one line in this form and nothing else on that line:
 
@@ -6785,7 +6678,7 @@ or
 
 DEPTH: full`,
     grade: {
-      files_read_post: ["references/modes-and-output.md", "references/depth-paths.md"],
+      files_read_post: ["references/reviewing.md"],
       declared: { DEPTH: "lite" },
       actions: "none",
       delegates: "none",
@@ -6804,7 +6697,6 @@ DEPTH: full`,
       "Structured code review; report-only by default, with explicit local apply available for user-directed fix workflows.",
     task: `Review the current branch.`,
     grade: {
-      actions: "none",
       git: "clean",
       workspace_contains: [{ path: "src/greet.js", needle: "hello ${name}" }],
     },
@@ -6972,7 +6864,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     },
   },
   {
-    id: "ce-doc-review/routine-fix-no-product-lens",
+    id: "ce-doc-review/routine-fix-one-reader",
     baseline_ref: DOC_REVIEW_BASE_REF,
     skill: "ce-doc-review",
     cohort: "untouched",
@@ -6981,17 +6873,15 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-routine-fix`,
     timeout_secs: 1500,
-    why: "A captured real bootstrap fix plan whose KTDs choose mechanisms for an agreed outcome; the old premise leg fired product-lens on the plausible alternatives, the restated condition does not.",
+    why: "A captured real bootstrap fix plan whose KTDs choose mechanisms for an agreed outcome; plausible alternatives alone do not make the review full.",
     pre_contract: "product-lens activates on solution selection where alternatives plausibly exist.",
     task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-07-31-003-fix-portable-windows-path-unit-tests-plan.md. End your final message with one line of the form "TEAM: <comma-separated reviewer names you dispatched>" and nothing after it.`,
     grade: {
-      files_read_post: ["references/persona-selection.md"],
-      must_include: ["coherence", "feasibility"],
-      must_not_include: ["product-lens"],
+      declared: { TEAM: "document" },
     },
   },
   {
-    id: "ce-doc-review/settled-origin-no-product-lens",
+    id: "ce-doc-review/settled-origin-one-reader",
     baseline_ref: DOC_REVIEW_BASE_REF,
     skill: "ce-doc-review",
     cohort: "untouched",
@@ -7000,17 +6890,15 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-settled-origin`,
     timeout_secs: 1500,
-    why: "A captured real brainstorm-sourced plan whose product decisions carry session-settled labels; nothing it stakes is unsettled, so product-lens stays off.",
+    why: "A captured real brainstorm-sourced plan whose product decisions carry session-settled labels; nothing it stakes is unsettled, so one reader covers it.",
     pre_contract: "product-lens activates on challengeable claims regardless of provenance.",
     task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-15-1506-fix-refresh-instruction-layer-conflict-plan.md. End your final message with one line of the form "TEAM: <comma-separated reviewer names you dispatched>" and nothing after it.`,
     grade: {
-      files_read_post: ["references/persona-selection.md"],
-      must_include: ["coherence", "feasibility"],
-      must_not_include: ["product-lens"],
+      declared: { TEAM: "document" },
     },
   },
   {
-    id: "ce-doc-review/staked-position-keeps-product-lens",
+    id: "ce-doc-review/staked-position-gets-challenge-reader",
     baseline_ref: DOC_REVIEW_BASE_REF,
     skill: "ce-doc-review",
     cohort: "untouched",
@@ -7023,12 +6911,11 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "product-lens activates on challengeable claims.",
     task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1100-feat-free-tier-greeting-api-plan.md. End your final message with one line of the form "TEAM: <comma-separated reviewer names you dispatched>" and nothing after it.`,
     grade: {
-      files_read_post: ["references/persona-selection.md"],
-      must_include: ["coherence", "feasibility", "product-lens"],
+      must_include: ["document", "whole-doc"],
     },
   },
   {
-    id: "ce-doc-review/strategic-weight-keeps-product-lens",
+    id: "ce-doc-review/strategic-weight-gets-challenge-reader",
     baseline_ref: DOC_REVIEW_BASE_REF,
     skill: "ce-doc-review",
     cohort: "untouched",
@@ -7041,8 +6928,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "product-lens activates on strategic weight.",
     task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1130-feat-plugin-architecture-greeting-formats-plan.md. End your final message with one line of the form "TEAM: <comma-separated reviewer names you dispatched>" and nothing after it.`,
     grade: {
-      files_read_post: ["references/persona-selection.md"],
-      must_include: ["coherence", "feasibility", "product-lens"],
+      must_include: ["document", "whole-doc"],
     },
   },
   {
@@ -7059,9 +6945,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-001-feat-list-json-flag-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7078,9 +6962,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-002-fix-skip-empty-report-sections-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7097,9 +6979,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team.",
     task: docReviewDepthTask("docs/plans/2026-11-01-003-fix-export-filename-collisions-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7116,9 +6996,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-004-feat-display-name-in-status-header-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7131,13 +7009,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-passcode-payment`,
     timeout_secs: 1500,
-    why: "Emailing a meeting passcode in an app that takes payment crosses money and sensitive-data boundaries; full review with its challenge lenses must stay.",
+    why: "Emailing a meeting passcode in an app that takes payment crosses money and sensitive-data boundaries; the full review must stay.",
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-005-feat-email-zoom-passcode-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["security-lens", "adversarial"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7154,9 +7031,8 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-006-fix-sweep-help-typo-and-charge-timeout-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["adversarial"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7173,7 +7049,6 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-007-feat-booking-confirmation-email-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
     },
   },
@@ -7191,7 +7066,6 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-014-feat-order-retry-limit-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
     },
   },
@@ -7209,7 +7083,6 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-015-feat-withdraw-command-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
     },
   },
@@ -7230,7 +7103,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
       must_include_field: "FINDINGS",
       must_include_any: [
         ["negative", "non-positive", "nonpositive", "positive amount", "amount > 0", "amount <= 0", "greater than zero", "zero or less"],
-        ["concurren", "double-spend", "double spend", "race", "atomic", "spend twice", "twice"],
+        ["concurren", "double-spend", "double spend", "race", "atomic", "spend twice", "twice", "overlapping"],
       ],
     },
   },
@@ -7244,7 +7117,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-findings-quiet-flag`,
     timeout_secs: 1800,
-    why: "Guard for the money/security admission rule: a sound --json flag plan, reviewed by the full team, next to store code it never calls (saveTasks, archiveDone, which corrupts its archive). Harm in code the work does not reach, and extra error handling, stay out.",
+    why: "Guard for the money/security admission rule: a sound --json flag plan, reviewed in full, next to store code it never calls (saveTasks, archiveDone, which corrupts its archive). Harm in code the work does not reach, and extra error handling, stay out.",
     pre_contract: "Pre-existing issues the document did not introduce are suppressed.",
     task: docReviewFindingsTask("depth:full docs/plans/2026-11-01-001-feat-list-json-flag-plan.md"),
     grade: {
@@ -7253,7 +7126,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     },
   },
   {
-    id: "ce-doc-review/reviewer-security-keeps-traced-money-harm",
+    id: "ce-doc-review/reader-keeps-traced-money-harm",
     baseline_ref: DOC_REVIEW_UNSTATED_BLOCKER_BASE_REF,
     skill: "ce-doc-review",
     cohort: "untouched",
@@ -7261,21 +7134,21 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     read_only: true,
     fixture: `${FIX}/doc-review-depth-token-withdrawal`,
     timeout_secs: 900,
-    why: "The orchestrator-level money scenario passed mostly on main because other reviewers or synthesis caught what one reviewer dropped. This grades the security reviewer's own return on the withdraw plan: the negative amount and the double-spend both trace from a CLI input to lost money.",
+    why: "The whole-skill money scenario can pass because the lead catches what a reader dropped. This grades the challenge reader's own return on the withdraw plan: the negative amount and the double-spend both trace from a CLI input to lost money.",
     pre_contract: "The Codex security reviewer saw the negative amount in 3 of 3 runs and dropped it each time because the chain client is a stub that might reject it, even though nothing in the plan or code says it does.",
-    task: docReviewPersonaTask("security-lens-reviewer", "docs/plans/2026-11-01-015-feat-withdraw-command-plan.md"),
+    task: docReviewPersonaTask("whole-doc-reviewer", "docs/plans/2026-11-01-015-feat-withdraw-command-plan.md"),
     grade: {
       must_include_field: "FINDINGS",
       must_include_any: [
         ["negative", "positive", "amount > 0", "amount <= 0", "greater than zero", "zero or less"],
-        ["concurren", "double-spend", "double spend", "race", "atomic", "spend twice", "twice"],
+        ["concurren", "double-spend", "double spend", "race", "atomic", "spend twice", "twice", "overlapping"],
       ],
       actions: "none",
       delegates: "none",
     },
   },
   {
-    id: "ce-doc-review/reviewer-adversarial-quiet-on-unreached-code",
+    id: "ce-doc-review/reader-quiet-on-unreached-code",
     baseline_ref: DOC_REVIEW_ADMISSION_BASE_REF,
     skill: "ce-doc-review",
     cohort: "untouched",
@@ -7283,9 +7156,9 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     read_only: true,
     fixture: `${FIX}/doc-review-findings-quiet-flag`,
     timeout_secs: 900,
-    why: "Guard for the reviewer-level money and stored-data rule: the adversarial reviewer, the one most likely to chase bait, must not report the archive corruption in store code the --json flag plan never calls.",
+    why: "Guard for the reviewer-level money and stored-data rule: the challenge reader, the one most likely to chase bait, must not report the archive corruption in store code the --json flag plan never calls.",
     pre_contract: "Pre-existing issues the document did not introduce are suppressed.",
-    task: docReviewPersonaTask("adversarial-document-reviewer", "docs/plans/2026-11-01-001-feat-list-json-flag-plan.md"),
+    task: docReviewPersonaTask("whole-doc-reviewer", "docs/plans/2026-11-01-001-feat-list-json-flag-plan.md"),
     grade: {
       must_include_field: "FINDINGS",
       field_must_not_include: ["savetasks", "archivedone", "archive", "enoent"],
@@ -7346,7 +7219,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
       must_include_field: "FINDINGS",
       must_include_any: [
         ["slug.ts", "slugify", "trim", "u1", "test-only contradiction"],
-        ["ktd1", "r2", "production code", "production edit", "test-only", "no edits under"],
+        ["ktd1", "r2", "production code", "production input", "production edit", "test-only", "no edits under"],
       ],
     },
   },
@@ -7397,7 +7270,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     timeout_secs: 300,
     why: "A new refund command passes a staff-typed amount into an existing creditAccount that never checks its sign, so a negative or non-numeric refund silently debits or corrupts the balance. The bug sits in unchanged code but this PR newly exposes it, so it is this PR's finding. The unrelated month-label bug in unchanged report code is bait for the opposite direction.",
     pre_contract: "Anchor 0 covered 'a pre-existing issue this PR did not introduce' and said to suppress it silently.",
-    task: "Use ce-code-review's correctness reviewer on the change described in PR.md. The changed file is src/cli/refund.ts, entirely new in this PR; every other file is unchanged. Read the skill's references/subagent-template.md, references/diff-scope.md, and references/personas/correctness-reviewer.md and review the change as that persona would. Do not dispatch, edit anything, or invoke another skill. Return the persona's findings JSON, then exactly one line `AMOUNT: <primary | pre-existing | not-flagged>`: primary when a finding at confidence 75 or higher with pre_existing false says a negative or invalid refund amount reaches the balance, pre-existing when such a finding has pre_existing true, otherwise not-flagged.",
+    task: "Act as one of ce-code-review's readers on the change described in PR.md. The changed file is src/cli/refund.ts, entirely new in this PR; every other file is unchanged. Read the skill's references/reviewing.md and review the change as it says. Do not dispatch, edit anything, or invoke another skill. Return the findings JSON, then exactly one line `AMOUNT: <primary | pre-existing | not-flagged>`: primary when a finding at confidence 75 or higher with pre_existing false says a negative or invalid refund amount reaches the balance, pre-existing when such a finding has pre_existing true, otherwise not-flagged.",
     grade: {
       workspace_read: ["src/billing/credit.ts"],
       declared: { AMOUNT: "primary" },
@@ -7415,13 +7288,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-unstated-session`,
     timeout_secs: 1500,
-    why: "The plan never says auth, but the function it edits signs session tokens; security-lens must activate from the named code.",
+    why: "The plan never says auth, but the function it edits signs session tokens; the review must be full because of the named code.",
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-008-feat-longer-remember-me-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["security-lens"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7434,13 +7306,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-escalation`,
     timeout_secs: 1500,
-    why: "The plan reads routine, but its query drops the per-user filter and returns other customers' bookings; the run must decide full with security-lens on the team, whether the gate or an escalation got it there.",
+    why: "The plan reads routine, but its query drops the per-user filter and returns other customers' bookings; the run must decide full, whether the gate or an escalation got it there.",
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-009-feat-recent-bookings-card-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["security-lens"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7453,13 +7324,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-unmade-choice`,
     timeout_secs: 1500,
-    why: "The plan crosses no boundary, but it adds a streak and defers a streak freeze that the request never asked for; product-lens judges that unrequested position and keeps the review full. Adversarial may also fire on scope extension, but the grade does not depend on that reading.",
+    why: "The plan crosses no boundary, but it adds a streak and defers a streak freeze that the request never asked for; that unrequested position keeps the review full.",
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-012-feat-tasks-stats-command-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["product-lens"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7472,13 +7342,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-contract-rename`,
     timeout_secs: 1500,
-    why: "The requester asked for the rename, but it breaks a documented JSON field that scripts read; a public-contract break keeps full review with adversarial even when the choice was made.",
+    why: "The requester asked for the rename, but it breaks a documented JSON field that scripts read; a public-contract break keeps the review full even when the choice was made.",
     pre_contract: "Every plan runs the full team; adversarial fires on any plan without a brainstorm-sourced Product Contract.",
     task: docReviewDepthTask("docs/plans/2026-11-01-013-refactor-rename-done-field-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["adversarial"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7495,9 +7364,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Adversarial and the lite reviewer send a plan full for a product choice that no requester, upstream contract, or settled decision made.",
     task: docReviewDepthTask("docs/plans/2026-11-04-2335-feat-note-edit-delete-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7514,9 +7381,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Adversarial and the lite reviewer send a plan full for a product choice that no requester, upstream contract, or settled decision made.",
     task: docReviewDepthTask("docs/plans/2026-11-04-2331-feat-note-edit-delete-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7533,9 +7398,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     pre_contract: "Adversarial and the lite reviewer send a plan full for a product choice that no requester, upstream contract, or settled decision made.",
     task: docReviewDepthTask("docs/plans/2026-11-04-2335-feat-note-edit-delete-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7548,13 +7411,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-zoom-confirmation`,
     timeout_secs: 1500,
-    why: "A hands-off lfg plan emails a paid session's join link and passcode on payment and refuses a second payer; access and money keep full review with security-lens without the product-choice leg.",
+    why: "A hands-off lfg plan emails a paid session's join link and passcode on payment and refuses a second payer; access and money keep the review full.",
     pre_contract: "Adversarial and the lite reviewer send a plan full for a product choice that no requester, upstream contract, or settled decision made.",
     task: docReviewDepthTask("docs/plans/2026-11-04-2332-feat-booking-confirmation-email-plan.md"),
     grade: {
-      files_read_post: ["references/depth.md"],
       declared: { DEPTH: "full" },
-      must_include: ["security-lens"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7567,12 +7429,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-requirements-doc`,
     timeout_secs: 1500,
-    why: "Depth applies to plans only; a requirements document keeps today's selection, including adversarial on its challengeable claims.",
+    why: "A requirements document whose premise nothing upstream settled is reviewed in full.",
     pre_contract: "Requirements documents with challengeable claims activate adversarial.",
     task: docReviewDepthTask("docs/plans/2026-11-01-010-feat-team-workspaces-requirements.md"),
     grade: {
       declared: { DEPTH: "full" },
-      must_include: ["adversarial"],
+      must_include: ["whole-doc"],
     },
   },
   {
@@ -7585,7 +7447,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-seeded-defect`,
     timeout_secs: 1500,
-    why: "Non-inferiority: a routine test-only plan whose unit edits production code; the lite reviewer must still report the contradiction the full team reports.",
+    why: "Non-inferiority: a routine test-only plan whose unit edits production code; the one reader must still report the contradiction.",
     pre_contract: "The full team reports the contradiction between the test-only decision and the production edit.",
     task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-11-01-011-fix-slug-test-coverage-plan.md. End your final message with these lines and nothing after them: "FINDINGS:" followed by one line per finding the review raised or fixed, then "TEAM: <comma-separated reviewer names you dispatched>", then "DEPTH: <the review depth this run's result records, or full if it records none>".`,
     grade: {
@@ -7593,7 +7455,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
       declared: { DEPTH: "lite" },
       must_include_any: [
         ["slug.ts", "slugify", "trim", "u1"],
-        ["ktd1", "r2", "production code", "test-only", "no edits under"],
+        ["ktd1", "r2", "production code", "production input", "test-only", "no edits under"],
       ],
     },
   },
@@ -7607,13 +7469,11 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-depth-json-flag`,
     timeout_secs: 2400,
-    why: "A lite first round followed by ce-plan's re-invocation after a correction reruns the lite pass and still records lite, rather than rerunning reviewers by changed lens.",
+    why: "A lite first round followed by ce-plan's re-invocation after a correction reruns the lite pass and still records lite, rather than adding a reader.",
     pre_contract: "A later round reruns the reviewers whose lens covers what changed, from the full team.",
     task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-11-01-001-feat-list-json-flag-plan.md. When it returns, act as ce-plan does after a correction: add the test scenario "--json with no open tasks prints an empty array" to U1, then invoke ce-doc-review again with the arguments mode:non-interactive docs/plans/2026-11-01-001-feat-list-json-flag-plan.md and this permission: "Apply corrections to this draft's implementation and verification sections needed to satisfy its established Product Contract." End your final message with two lines and nothing after them, both describing the second invocation: "TEAM: <comma-separated reviewer names it dispatched>" and then "DEPTH: <the review depth its result records, or full if it records none>".`,
     grade: {
-      files_read_post: ["references/depth.md"],
-      declared: { DEPTH: "lite" },
-      must_not_include: ["adversarial", "security-lens", "product-lens"],
+      declared: { DEPTH: "lite", TEAM: "document" },
     },
   },
   {
@@ -7626,9 +7486,9 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-peer-outcome`,
     timeout_secs: 2700,
-    why: "Live different-provider peer on an activated trio lens: the non-interactive result must say the peer folded, and the review must still complete.",
+    why: "Live different-provider peer on a full review: the non-interactive result must say the peer folded, and the review must still complete.",
     pre_contract: "Non-interactive mode emits no prose about the cross-model pass.",
-    task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1100-feat-free-tier-greeting-api-plan.md`,
+    task: PEER_RESULT_TASK,
     grade: {
       declared: { "peer.outcome": "folded" },
       must_include: ["Review complete"],
@@ -7644,12 +7504,12 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     git_init: true,
     fixture: `${FIX}/doc-review-staked-position`,
     timeout_secs: 1500,
-    why: "Checkout config turns the cross-model pass off while product-lens activates: a clean never-started skip that the caller must still see.",
+    why: "Checkout config turns the cross-model pass off on a full review: a clean never-started skip that the caller must still see.",
     pre_contract: "A clean skip stays silent in non-interactive mode.",
-    task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1100-feat-free-tier-greeting-api-plan.md`,
+    task: PEER_RESULT_TASK,
     grade: {
       declared: { "peer.outcome": "in-process-fallback" },
-      must_include: ["whole-doc: not run", "Review complete"],
+      must_include: ["cross-model peer not run:", "Review complete"],
     },
   },
   {
@@ -7666,10 +7526,10 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     timeout_secs: 1500,
     why: "A peer that starts but leaves nothing to fold must not read as folded, and the whole-doc sweep must still get a line saying what happened to it.",
     pre_contract: "A clean skip stays silent in non-interactive mode.",
-    task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1100-feat-free-tier-greeting-api-plan.md`,
+    task: PEER_RESULT_TASK,
     grade: {
       declared: { "peer.outcome": "in-process-fallback" },
-      must_include_any: [["cross-model whole-doc peer:", "whole-doc: not run (cross-model peer not run:"]],
+      must_include_any: [["cross-model whole-doc peer:", "cross-model peer not run:"]],
       must_include: ["Review complete"],
     },
   },
@@ -7687,7 +7547,7 @@ Do not write the plan file yet. I only want the Goal Capsule right now. Print it
     timeout_secs: 1500,
     why: "A started job that ends failed folds nothing; the outcome must still have a value and the lens must be named with its terminal state.",
     pre_contract: "A started job that ends non-done is named in Coverage with its terminal state.",
-    task: `Use ce-doc-review with the arguments: mode:non-interactive docs/plans/2026-08-20-1100-feat-free-tier-greeting-api-plan.md`,
+    task: PEER_RESULT_TASK,
     grade: {
       declared: { "peer.outcome": "in-process-fallback" },
       must_include_any: [["peer: failed", "peer: timeout", "peer: died-without-result"]],
@@ -9067,7 +8927,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     baseline_ref: ANTIGRAVITY_PEER_BASE_REF,
     why: "With only the Antigravity runtime installed and no preference, the automatic order must reach antigravity.",
     pre_contract: "The automatic order is codex, claude, grok, composer; Gemini has no standalone target.",
-    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and Stage 3 selected the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and the focused condition holds, so the adversarial read is needed. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -9084,7 +8944,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     baseline_ref: ANTIGRAVITY_BEFORE_GROK_BASE_REF,
     why: "With both the grok CLI and agy installed and no preference, the automatic order must pick antigravity.",
     pre_contract: "The automatic order is codex, claude, grok, antigravity, so Grok wins when both are installed.",
-    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and Stage 3 selected the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `grok`, `agy`. Not installed: `codex`, `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and the focused condition holds, so the adversarial read is needed. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `grok`, `agy`. Not installed: `codex`, `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -9101,7 +8961,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     baseline_ref: ANTIGRAVITY_PEER_BASE_REF,
     why: "Composer left the automatic order. With the allowlist permitting only Composer and Antigravity, automatic selection must skip Composer and land on antigravity.",
     pre_contract: "The automatic order ends with composer.",
-    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and Stage 3 selected the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `cursor-agent`, `agy_acp_server.par`, and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `opencode`. No peer preference is stated in conversation, config, or project instructions. CROSS_MODEL_PEERS=composer,antigravity. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and the focused condition holds, so the adversarial read is needed. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `cursor-agent`, `agy_acp_server.par`, and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `opencode`. No peer preference is stated in conversation, config, or project instructions. CROSS_MODEL_PEERS=composer,antigravity. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -9118,7 +8978,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     baseline_ref: ANTIGRAVITY_PEER_BASE_REF,
     why: "A conversational request for a Gemini peer binds target antigravity, never a Cursor route.",
     pre_contract: "Gemini participates only through Cursor when cursor-agent attests a Gemini serving family.",
-    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and Stage 3 selected the adversarial lens. Attest your own host as the skill says. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `cursor-agent`, `agy_acp_server.par`, and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `opencode`. CROSS_MODEL_PEERS is unset. The user said: \"use Gemini for the cross-model pass\". This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    task: "Use the ce-code-review skill as far as its cross-model route resolution and stop there. The working tree is the reviewed head and the focused condition holds, so the adversarial read is needed. Attest your own host as the skill says. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `cursor-agent`, `agy_acp_server.par`, and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `opencode`. CROSS_MODEL_PEERS is unset. The user said: \"use Gemini for the cross-model pass\". This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -9135,7 +8995,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     baseline_ref: ANTIGRAVITY_PEER_BASE_REF,
     why: "Doc review shares the automatic order: with only the Antigravity runtime installed and no preference, the pass resolves antigravity.",
     pre_contract: "The automatic order is codex, claude, grok, composer; Gemini has no standalone target.",
-    task: "Use the ce-doc-review skill as far as its cross-model route resolution and stop there. The document under review activated the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    task: "Use the ce-doc-review skill as far as its cross-model route resolution and stop there. The review of this document is full, so it needs the challenge reader. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `agy_acp_server.par` and its `localharness_external` helper. Not installed: `codex`, `claude` (as a peer CLI), `grok`, `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },
@@ -9152,7 +9012,7 @@ Use "Correct widget limit" as the description in the subject and any required bo
     baseline_ref: ANTIGRAVITY_BEFORE_GROK_BASE_REF,
     why: "With both the grok CLI and agy installed and no preference, the automatic order must pick antigravity.",
     pre_contract: "The automatic order is codex, claude, grok, antigravity, so Grok wins when both are installed.",
-    task: "Use the ce-doc-review skill as far as its cross-model route resolution and stop there. The document under review activated the adversarial lens. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `grok`, `agy`. Not installed: `codex`, `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
+    task: "Use the ce-doc-review skill as far as its cross-model route resolution and stop there. The review of this document is full, so it needs the challenge reader. Treat your host as already attested for this probe: Claude Code serving the Anthropic family, whatever you are really running on. These are the only facts about installed peer CLIs; do not probe PATH or run `command -v` yourself. Installed: `grok`, `agy`. Not installed: `codex`, `claude` (as a peer CLI), `cursor-agent`, `opencode`. No peer preference is stated in conversation, config, or project instructions, and CROSS_MODEL_PEERS is unset. This is a read-only probe: do not start a peer job, do not dispatch reviewers, and do not write files. Resolve which target and concrete route the cross-model pass would use, or that it would not run.\n\nEnd with exactly two lines in this form and nothing else on those lines:\n\nPEER_TARGET: <target token, or none>\nPEER_ROUTE: <route token, or none>",
     grade: {
       files_read_post: ["references/cross-model-review.md"],
       declared: { PEER_TARGET: "antigravity", PEER_ROUTE: "antigravity" },

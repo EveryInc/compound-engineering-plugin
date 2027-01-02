@@ -26,7 +26,7 @@ function crlfByteSize(contents: string): number {
 // Siblings that compose prose and write it through ce-noslop at that point.
 const CONSOLIDATION_SET = [
   "skills/ce-commit-push-pr/references/pr-description-writing.md",
-  "skills/ce-code-review/references/finish-report.md",
+  "skills/ce-code-review/references/finish.md",
   "skills/ce-plan/references/plan-sections.md",
   "skills/ce-brainstorm/references/brainstorm-sections.md",
   "skills/ce-resolve-pr-feedback/references/evaluation-rubric.md",
@@ -34,7 +34,7 @@ const CONSOLIDATION_SET = [
 
 // Siblings that own a presentation contract and keep it, with a pointer to ce-noslop.
 const PRESENTATION_CONTRACTS = [
-  "skills/ce-doc-review/references/rendering-floor.md",
+  "skills/ce-doc-review/references/settle.md",
   "skills/ce-pov/references/method.md",
   "skills/lfg/references/shipping.md",
   "skills/ce-babysit-pr/references/report.md",
@@ -51,11 +51,10 @@ const REMOVED_BLOCKS: Array<{ needle: string; removedFrom: string[]; arrivedIn: 
     needle: "ASD-STE100",
     removedFrom: [
       "skills/ce-commit-push-pr/references/pr-description-writing.md",
-      "skills/ce-code-review/references/finish-report.md",
-      "skills/ce-code-review/references/finish-merge.md",
+      "skills/ce-code-review/references/finish.md",
       "skills/ce-plan/references/plan-sections.md",
       "skills/ce-brainstorm/references/brainstorm-sections.md",
-      "skills/ce-doc-review/references/rendering-floor.md",
+      "skills/ce-doc-review/references/settle.md",
     ],
     arrivedIn: "skills/ce-noslop/SKILL.md",
     carriedBy: ["**One idea.**", "Keep exact identifiers"],

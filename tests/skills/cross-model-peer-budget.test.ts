@@ -106,7 +106,7 @@ describe("cross-model peer budget", () => {
 
       // Orchestrator deadline receipt — still printed at dispatch.
       expect(doc, `${skill} deadline receipt`).toContain(
-        `echo "peer-deadline-secs=$(( \${CROSS_MODEL_HARD_SECS:-${hard}} + ${DEADLINE_GRACE} ))"`,
+        `peer-deadline-secs=$(( \${CROSS_MODEL_HARD_SECS:-${hard}} + ${DEADLINE_GRACE} ))`,
       )
       // Runner derivation moved into peer-job-runner.py (#1271). Clear ambient
       // CE_PEER_HARD_SECS so a stale export cannot undercut it; never set a
@@ -133,11 +133,6 @@ describe("cross-model peer budget", () => {
         )
       }
     }
-  })
-
-  test("ce-code-review states the derived deadline default consistently", () => {
-    const { hard } = caps(SCRIPTS["ce-code-review"])
-    expect(read(DISPATCH_REFS["ce-code-review"])).toContain(`${hard + DEADLINE_GRACE}s by default`)
   })
 
   test("ce-pov states its aggregate-deadline default", () => {

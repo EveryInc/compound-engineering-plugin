@@ -13,7 +13,7 @@ date: 2026-03-26
 
 ## Pattern
 
-The orchestrator discovers paths and the sub-agent reads what it needs, with a standalone fallback when no paths are passed. The live form is `ce-code-review`'s `<standards-paths>` block (`skills/ce-code-review/references/dispatch-reviewers.md`, "Large shared context: pass paths, not contents") and the fallback in `skills/ce-code-review/references/personas/project-standards-reviewer.md`.
+The orchestrator discovers paths and the sub-agent reads what it needs, with a standalone fallback when no paths are passed. The live form is the brief in `skills/ce-code-review/references/readers.md`, which names each criteria file with the changed files it governs.
 
 Passing full contents instead makes the orchestrator do read work that may go unused, inflates every sub-agent prompt linearly with the number of reference files, and takes away the sub-agent's judgment about relevance.
 

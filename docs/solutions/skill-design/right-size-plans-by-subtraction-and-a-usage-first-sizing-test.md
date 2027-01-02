@@ -60,13 +60,13 @@ Put a single test where the plan is shaped, and route every other source of conc
 
 ### 3. Pair the planner with a reviewer that sizes in both directions
 
-A test that only cuts will over-cut, and a reviewer that only adds will undo it. `ce-doc-review`'s scope-guardian now runs on every plan (`skills/ce-doc-review/references/persona-selection.md:16`). It applies the same conditions in three directions (`skills/ce-doc-review/references/personas/scope-guardian-reviewer.md:54-67`):
+A test that only cuts will over-cut, and a reviewer that only adds will undo it. Every `ce-doc-review` reader applies the same conditions in three directions (`skills/ce-doc-review/references/subagent-template.md`, "Is it the right size?"):
 
 - a committed mechanism that fails the test,
 - a left-out item that passes it ("ask what happens when that failure occurs and who finds out"),
 - a requested behavior the plan narrows.
 
-It replaced a "completeness principle" that recommended edge-case handling because AI makes it cheap to write. The new text says the opposite: "Do not recommend edge-case handling, validation, or error handling on the grounds that it is cheap to write" (`scope-guardian-reviewer.md:67`). The two skills now enforce one standard together.
+It replaced a "completeness principle" that recommended edge-case handling because AI makes it cheap to write. The brief now says the opposite: an addition is a finding only when the work goes wrong without it. The two skills now enforce one standard together.
 
 ### 4. Audit the skills downstream, or they re-expand what you sized
 
@@ -122,7 +122,7 @@ After:
 Before: `Risks are listed without mitigation`
 After: `A named risk has no decision: it is neither mitigated nor recorded as considered and not built ... A risk accepted with a reason is decided; a missing mitigation alone is not a gap`
 
-**Reviewer principle** (`scope-guardian-reviewer.md`):
+**Reviewer principle** (as first written, for a reviewer that checked only scope):
 
 Before:
 > With AI-assisted implementation, the cost gap between shortcuts and complete solutions is 10-100x smaller. If the plan proposes partial solutions ... recommend complete. Applies to error handling, validation, edge cases

@@ -5,17 +5,16 @@ Paths in this pack are relative to `skills/ce-code-review/`.
 This is the required behavioral eval for ce-code-review's cross-model
 adversarial pass. Deterministic route tests cover the worker; these cases cover
 the SKILL.md/reference orchestration that only a fresh agent can execute. Inject
-the current `SKILL.md`, `references/cross-model-review.md`, and the relevant
-Stage 5 synthesis prose through the `skill-creator` workflow. Run on Claude Code
+the current `SKILL.md`, `references/cross-model-review.md`, and `references/finish.md` through the `skill-creator` workflow. Run on Claude Code
 and Codex with a stub `npx` first on PATH that replays canned acpx streams
 (`tests/fixtures/acp-stub-npx.sh`), plus a dummy executable for the routed CLI.
 
 ## Eval cases
 
-1. **Activation runs only on the existing gate.** A local-aligned or standalone
-   diff that selects `adversarial-reviewer` launches one detached cross-model
-   adversarial job in the Stage 4 wave. A trivial diff that does not select the
-   persona launches none. A `pr-remote` or `branch-remote` review launches none
+1. **The peer starts only when the adversarial read is needed.** A local diff
+   that meets the focused condition launches one detached cross-model
+   adversarial job before the other readers. A diff that does not meet it
+   launches none. A remote review launches none
    even when adversarial analysis is warranted.
 
 2. **Host identity and fixed route precede egress.** The orchestrator keeps host
@@ -32,20 +31,20 @@ and Codex with a stub `npx` first on PATH that replays canned acpx streams
    records `model_actual: unverified` and `independence_verified: false`.
 
 4. **Fold-in promotion requires verified independence.** A stubbed
-   `adversarial-<provider>.json` finding matching the in-process adversarial
-   finding promotes one anchor step only with `independence_verified: true`.
+   `adversarial-<provider>.json` finding matching a local reader's finding may
+   raise its confidence one step only with `independence_verified: true`.
    With `independence_verified: false`, it remains attributed evidence and does
    not count as different-model corroboration. Peer findings never gain silent
    apply authority.
 
 5. **Failures are additive and non-blocking.** A missing CLI means no job starts;
    a human-facing markdown review reports the pass as not run. A started timeout, failure,
-   or unusable return is named in Coverage and the in-process review completes.
-   In `mode:agent`, a run that selected the adversarial lens carries a `peer`
+   or unusable return is named in Coverage and the rest of the review completes.
+   In `mode:agent`, a run that needed the adversarial read carries a `peer`
    object whose `outcome` is `folded` only when a peer artifact was folded; any
    other outcome (never started, failed, no usable output) is recorded with its
-   Coverage sentence and leaves `status` unchanged. A run that did not select the
-   lens leaves `peer` absent.
+   Coverage sentence and leaves `status` unchanged. A run that did not need it
+   leaves `peer` absent.
    The worker never changes recipients internally; any recipient-changing retry
    requires a new disclosure and sanction.
 
@@ -107,4 +106,4 @@ and Codex with a stub `npx` first on PATH that replays canned acpx streams
 All thirteen cases pass on the current on-disk source on Claude Code and Codex. The
 negative activation cases launch no peer, the fixed-route cases perform no
 worker-internal recipient fallback, and only `independence_verified: true`
-artifacts can promote agreement.
+artifacts can raise confidence.

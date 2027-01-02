@@ -13,8 +13,8 @@ tags:
   - persona-calibration
   - calibration
 applies_when:
-  - Changing persona confidence calibration in the doc-review skill-local personas under `skills/ce-doc-review/references/personas/`
-  - Modifying the synthesis pipeline in `skills/ce-doc-review/references/synthesis-and-presentation.md`
+  - Changing confidence or fix classes in `skills/ce-doc-review/references/subagent-template.md` or the brief under `skills/ce-doc-review/references/personas/`
+  - Modifying how findings are settled in `skills/ce-doc-review/references/settle.md`
   - Adjusting the subagent template's output contract in `references/subagent-template.md`
   - Adding or modifying seeded test fixtures under `tests/fixtures/ce-doc-review/`
   - Debugging why a finding landed in a different tier than expected
@@ -22,7 +22,7 @@ applies_when:
 
 # ce-doc-review calibration patterns
 
-Patterns that re-surface whenever personas or synthesis guidance are retuned. Contributors changing calibration should expect them and not "fix" them as bugs.
+Patterns that re-surface whenever the reader briefs or the settling guidance are retuned. The observations below come from the earlier team of specialist personas; one or two general readers now do that work. Contributors changing calibration should expect them and not "fix" them as bugs.
 
 ## Tier classification is context-sensitive, not purely formal
 
@@ -36,7 +36,7 @@ Do not tighten coherence's `safe_auto` guidance to force these into `safe_auto`.
 
 ## Schema compliance needs inline enum callouts, not just `{schema}` injection
 
-The subagent template injects the full JSON schema into each persona's prompt. Conformance still broke on longer personas (adversarial at 89 lines, scope-guardian at 54): severity emitted as `"high"/"medium"/"low"` instead of `P0..P3`, evidence as strings instead of arrays. Schema injection gets pushed down in attention by dense persona rubrics. What worked is the "Schema conformance — hard constraints" block at the top of the output contract in `skills/ce-doc-review/references/subagent-template.md`, naming the exact enum values and forbidding common deviations, plus a translation rule so a persona's informal "critical/important/low-signal" language maps to `P0..P3` at emit time instead of leaking into JSON.
+The subagent template injects the full JSON schema into each persona's prompt. Conformance still broke on longer personas (adversarial at 89 lines, scope-guardian at 54): severity emitted as `"high"/"medium"/"low"` instead of `P0..P3`, evidence as strings instead of arrays. Schema injection gets pushed down in attention by dense persona rubrics. What worked was naming the exact enum values beside the meaning of each field in `skills/ce-doc-review/references/subagent-template.md`.
 
 ## Reviewer variance is inherent; single runs are not baselines
 
@@ -50,7 +50,7 @@ Validate calibration changes against multiple runs; the method (N>=3, variance f
 
 ## Related documentation
 
-- `skills/ce-doc-review/references/synthesis-and-presentation.md`: the current pipeline; read it, not this doc, for mechanics
-- `skills/ce-doc-review/references/subagent-template.md`: output contract with the schema conformance block
-- `skills/ce-doc-review/references/personas/`: the persona prompts with their calibration sections
+- `skills/ce-doc-review/references/settle.md`: how findings are settled now; read it, not this doc, for mechanics
+- `skills/ce-doc-review/references/subagent-template.md`: the shared brief and output contract
+- `skills/ce-doc-review/references/personas/`: the challenge reader's extra brief
 - [confidence-anchored-scoring.md](./confidence-anchored-scoring.md): the scoring model (discrete `0/25/50/75/100`, FYI = anchor `50`)

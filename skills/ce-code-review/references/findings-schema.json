@@ -1,17 +1,19 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Code Review Findings",
-  "description": "Structured output schema for code review sub-agents",
   "type": "object",
-  "required": ["reviewer", "findings", "residual_risks", "testing_gaps"],
+  "required": [
+    "reviewer",
+    "findings",
+    "residual_risks",
+    "testing_gaps"
+  ],
   "properties": {
     "reviewer": {
-      "type": "string",
-      "description": "Persona name that produced this output (e.g., 'correctness', 'security')"
+      "type": "string"
     },
     "findings": {
       "type": "array",
-      "description": "List of code review findings. Empty array if no issues found.",
       "items": {
         "type": "object",
         "required": [
@@ -20,106 +22,107 @@
           "file",
           "line",
           "why_it_matters",
+          "evidence",
+          "confidence",
           "autofix_class",
           "owner",
           "requires_verification",
-          "confidence",
-          "evidence",
           "pre_existing"
         ],
         "properties": {
           "title": {
             "type": "string",
-            "description": "Short, specific issue title. 10 words or fewer.",
+            "description": "The symptom, in ten words or so",
             "maxLength": 100
           },
           "severity": {
             "type": "string",
-            "enum": ["P0", "P1", "P2", "P3"],
-            "description": "Issue severity level"
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ],
+            "description": "P0: exploitable hole, lost or corrupted data, critical break. P1: serious defect normal use will reach. P2: moderate problem with a real downside. P3: minor."
           },
           "file": {
             "type": "string",
-            "description": "Relative file path from repository root"
+            "description": "Path from the repository root"
           },
           "line": {
             "type": "integer",
-            "description": "Primary line number of the issue",
             "minimum": 1
           },
           "why_it_matters": {
             "type": "string",
-            "description": "Impact and failure mode -- not 'what is wrong' but 'what breaks'"
-          },
-          "autofix_class": {
-            "type": "string",
-            "enum": ["gated_auto", "manual", "advisory"],
-            "description": "Routing hint for the caller after review (this skill does not apply fixes). gated_auto = concrete suggested_fix proposed; caller applies after judgment. manual = needs design or cross-cutting decisions. advisory = report-only."
-          },
-          "owner": {
-            "type": "string",
-            "enum": ["downstream-resolver", "human", "release"],
-            "description": "Who should own the next action for this finding after synthesis"
-          },
-          "requires_verification": {
-            "type": "boolean",
-            "description": "Whether any fix for this finding must be re-verified with targeted tests or a follow-up review pass"
-          },
-          "protected_subject": {
-            "type": ["string", "null"],
-            "enum": [
-              "memory-safety",
-              "concurrency",
-              "data-loss",
-              "authorization-authentication",
-              "injection",
-              "public-contract",
-              "secrets-exposure",
-              "cryptography",
-              null
-            ],
-            "description": "Protected subject this finding's alleged failure falls under, or null when none applies. Optional: set by the Stage 5b validation pass, never by the reviewing sub-agent. Classify the actual claim, not a scary word in the title -- a naming preference about a token helper is not a token-handling defect. A protected finding may only be rejected on cited evidence that refutes it; without such evidence its validation_status is 'unresolved'."
-          },
-          "validation_status": {
-            "type": "string",
-            "enum": ["confirmed", "rejected", "unresolved"],
-            "description": "Outcome of the Stage 5b validation pass for this finding. Optional: absent when no validator ran, so unvalidated findings stay schema-valid. 'unresolved' means the claim was neither confirmed nor disproven -- it is a verification gate, not a proven defect, and it is report-only."
-          },
-          "validation_reason": {
-            "type": "string",
-            "description": "One sentence citing the inspected evidence behind a confirmed or rejected outcome, or naming the missing evidence behind an unresolved one. Optional; present whenever validation_status is present."
-          },
-          "suggested_fix": {
-            "type": ["string", "null"],
-            "description": "Concrete minimal fix the reviewer can defend from the diff and surrounding code. Propose one whenever any defensible code change is reachable from review context (parallel patterns, framework conventions, or the cited code itself). Imperfect information is not grounds for omission -- propose the most defensible default given what you can see, name any assumption you are making, and let the user override. 'I need <specific input> to commit' is a soft punt: the right question is 'what code change would I propose if I had to choose now?' and propose that, with the assumption named. Omit only when there is genuinely no code-level change to propose -- e.g., the finding is a question rather than a fix ('what is the intended SLA here?'), or the resolution is purely an organizational action with no code component (legal sign-off, business policy decision). These cases are rare in code review. A bad suggestion is still worse than none, but a soft punt is the failure mode this field is designed to prevent."
-          },
-          "confidence": {
-            "type": "integer",
-            "enum": [0, 25, 50, 75, 100],
-            "description": "Anchored confidence score. Use exactly one of 0, 25, 50, 75, 100. Each anchor has a behavioral criterion the reviewer must honestly self-apply. 0: Not confident. This is a false positive that does not stand up to light scrutiny. Pre-existing status is the pre_existing field, not this anchor. 25: Somewhat confident. Might be a real issue but could also be a false positive; the reviewer could not verify from the diff and surrounding code alone. 50: Moderately confident. The reviewer verified this is a real issue but it may be a nitpick, narrow edge case, or have minimal practical impact. Relative to the diff's other concerns, it is not very important. Style preferences and subjective improvements land here. 75: Highly confident. The reviewer double-checked the diff and confirmed the issue will affect users, downstream callers, or runtime behavior in normal usage. The bug, vulnerability, or contract violation is clearly present and actionable. 100: Absolutely certain. The issue is verifiable from the code itself -- compile error, type mismatch, definitive logic bug, or an explicit project-standards violation with a quotable rule. No interpretation required."
+            "description": "What a user, operator, or caller experiences, then why the fix removes the cause"
           },
           "evidence": {
             "type": "array",
-            "description": "Code-grounded evidence: snippets, line references, or pattern descriptions. At least 1 item. For any finding at confidence anchor 75 or 100, the first item MUST be the verbatim motivating line(s) with file:line -- the exact code text that makes the finding true (the quote-the-line gate). A finding whose triggering line cannot be quoted must step down to anchor 50. When the finding's claim depends on line history (pre_existing, intentional design, introduced-by-this-diff, or P0/P1 confidence that depends on authorship/age), include one additional concise provenance line from targeted git blame/log (short hash, author, date/subject) -- never replace the quote-the-line item, never dump full-file blame, omit when the finding is justified from the diff alone.",
-            "items": { "type": "string" },
-            "minItems": 1
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "The first item is the line that makes the finding true, copied exactly, with its file:line"
+          },
+          "confidence": {
+            "type": "integer",
+            "enum": [
+              50,
+              75,
+              100
+            ],
+            "description": "100: the code alone proves it, or a quoted rule is plainly broken. 75: followed from a realistic trigger to the bad result. 50: real, but one step could not be confirmed; only for a P0 or P1, or about security, concurrency, or stored data."
+          },
+          "suggested_fix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The specific change to make, naming any assumption. null only when no code change would answer the finding."
+          },
+          "autofix_class": {
+            "type": "string",
+            "enum": [
+              "gated_auto",
+              "manual",
+              "advisory"
+            ],
+            "description": "gated_auto: the fix is clear and local. manual: it needs a design choice. advisory: nothing breaks if it is left."
+          },
+          "owner": {
+            "type": "string",
+            "enum": [
+              "downstream-resolver",
+              "human",
+              "release"
+            ],
+            "description": "downstream-resolver: work on the code. human: only a person can decide. release: a rollout step."
+          },
+          "requires_verification": {
+            "type": "boolean",
+            "description": "The fix needs a targeted test or check"
           },
           "pre_existing": {
             "type": "boolean",
-            "description": "True if this issue exists in unchanged code unrelated to the current diff"
+            "description": "The problem is in code this change neither touches nor makes newly reachable"
           }
         }
       }
     },
     "residual_risks": {
       "type": "array",
-      "description": "Unresolved risks whose relevance and material consequence are supported by project evidence; exclude rejected claims and duplicates of findings",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      },
+      "description": "Relevant risks that could not be settled; no rejected claims and no repeats of findings"
     },
     "testing_gaps": {
       "type": "array",
-      "description": "Worthwhile missing coverage for a concrete scenario in the reviewed scope; exclude hypothetical cases and gaps already carried by findings",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      },
+      "description": "Scenarios worth a test that no finding covers"
     }
   }
 }

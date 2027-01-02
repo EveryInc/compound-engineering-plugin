@@ -139,7 +139,7 @@ function envLog(sb: Sandbox) {
 }
 
 function review(over: Record<string, unknown> = {}) {
-  return JSON.stringify({ reviewer: "adversarial", findings: [{ section: "X", title: "t" }], ...over })
+  return JSON.stringify({ reviewer: "whole-doc", findings: [{ section: "X", title: "t" }], ...over })
 }
 
 // Shaped like the captured acpx@0.19.4 streams in tests/fixtures/acpx-streams/, with
@@ -239,7 +239,7 @@ function emitAdapter(route: string, extraEnv: Record<string, string> = {}): stri
 function resolvePeers(host: string, candidates: string, installed: string[], extraEnv: Record<string, string> = {}): string {
   const { env } = sandbox(installed)
   const runDir = makeRunDir()
-  const r = run([host, candidates, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+  const r = run([host, candidates, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
     ...env,
     CROSS_MODEL_DRY_RUN: "1",
     ...extraEnv,
@@ -302,8 +302,8 @@ describe("cross-model-doc-review route safety (R17)", () => {
   test("the peer's cwd is a fresh empty workspace, apart from the run dir and removed afterwards", () => {
     const sb = sandbox(["claude"])
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-claude.json")
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-claude.json")
     const args = argv(sb)
     const cwd = args[args.indexOf("--cwd") + 1]
     expect(cwd).not.toBe(runDir)
@@ -315,8 +315,8 @@ describe("cross-model-doc-review route safety (R17)", () => {
   test("the peer prompt says the document is embedded so a peer never reads it from disk", () => {
     const sb = sandbox(["opencode"])
     const runDir = makeRunDir()
-    const r = run(["claude", "opencode", "adversarial", makeDoc("# embedded body\n"), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-opencode.json")
+    const r = run(["claude", "opencode", "whole-doc", makeDoc("# embedded body\n"), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-opencode.json")
     const sent = readFileSync(`${sb.logs.prompt}.1`, "utf8")
     expect(sent).toContain("Do not call tools or read files")
     expect(sent.indexOf("Do not call tools or read files")).toBeLessThan(sent.indexOf("Document content:"))
@@ -327,8 +327,8 @@ describe("cross-model-doc-review route safety (R17)", () => {
   test("opencode launches with project config disabled and edits and web denied, in plan mode", () => {
     const sb = sandbox(["opencode"])
     const runDir = makeRunDir()
-    const r = run(["claude", "opencode", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-opencode.json")
+    const r = run(["claude", "opencode", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-opencode.json")
     const log = envLog(sb)
     expect(log).toContain("OPENCODE_DISABLE_PROJECT_CONFIG=1\n")
     expect(log).toContain('OPENCODE_CONFIG_CONTENT={"permission":{"edit":"deny","webfetch":"deny","websearch":"deny","task":"deny"}}\n')
@@ -340,10 +340,10 @@ describe("cross-model-doc-review route safety (R17)", () => {
   test("pi launches through a private wrapper that ignores project Pi files and turns tools and MCP off", () => {
     const sb = sandbox(["pi"])
     const runDir = makeRunDir()
-    const r = run(["claude", "pi", "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CROSS_MODEL_HOST_HARNESS: "claude" })
-    expect(r.files).toContain("adversarial-pi.json")
+    const r = run(["claude", "pi", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CROSS_MODEL_HOST_HARNESS: "claude" })
+    expect(r.files).toContain("whole-doc-pi.json")
     expect(envLog(sb)).toContain(`exec ${path.join(sb.bin, "pi")} --no-approve --no-tools --no-mcp "$@"`)
-    const out = published(runDir, "adversarial-pi.json")
+    const out = published(runDir, "whole-doc-pi.json")
     expect(out.serving_family).toBe("unknown")
     expect(out.independence_verified).toBe(false)
   })
@@ -351,8 +351,8 @@ describe("cross-model-doc-review route safety (R17)", () => {
   test("the claude route launches through a private --safe-mode wrapper", () => {
     const sb = sandbox(["claude"])
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-claude.json")
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-claude.json")
     const log = envLog(sb)
     expect(log).toContain(`exec ${path.join(sb.bin, "claude")} --safe-mode "$@"`)
     const wrapper = log.match(/^CLAUDE_CODE_EXECUTABLE=(.*)$/m)?.[1] ?? ""
@@ -363,19 +363,19 @@ describe("cross-model-doc-review route safety (R17)", () => {
   test("live dispatch without a host-sanctioned fixed route fails closed", () => {
     const sb = sandbox(["claude"])
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_FIXED_ROUTE: "",
     })
     expect(calls(sb)).toBe(0)
-    expect(r.files).not.toContain("adversarial-claude.json")
+    expect(r.files).not.toContain("whole-doc-claude.json")
     expect(r.stderr).toContain("host must resolve one fixed route before egress")
   })
 
   test("live dispatch runs a sanctioned target later than the discovery cap", () => {
     const sb = sandbox(["claude", "cursor-agent"])
     const runDir = makeRunDir()
-    const r = run(["codex", "claude,cursor", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude,cursor", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_FIXED_ROUTE: "cursor",
       CROSS_MODEL_MAX_PEERS: "1",
@@ -383,19 +383,19 @@ describe("cross-model-doc-review route safety (R17)", () => {
     expect(calls(sb)).toBe(1)
     expect(argv(sb)).toContain("cursor")
     expect(argv(sb)).not.toContain("claude")
-    expect(r.files).toContain("adversarial-cursor.json")
+    expect(r.files).toContain("whole-doc-cursor.json")
   })
 
   test("schema-valid output from a peer still running at the hard cap is never published", async () => {
     const sb = sandbox(["cursor-agent"], acpStream({ text: review(), stopReason: null, sleep: 30 }))
     const runDir = makeRunDir()
     const started = Date.now()
-    const r = run(["claude", "cursor", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["claude", "cursor", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_HARD_SECS: "2",
     })
     expect(Date.now() - started).toBeLessThan(15_000)
-    expect(r.files).not.toContain("adversarial-cursor.json")
+    expect(r.files).not.toContain("whole-doc-cursor.json")
     expect(r.stderr).toContain("peer exceeded hard cap 2s")
     expect(r.stderr).toContain("peer run ended with incomplete")
     const pids = readFileSync(sb.logs.pids, "utf8").trim().split("\n").map(Number)
@@ -410,10 +410,10 @@ describe("cross-model-doc-review route safety (R17)", () => {
     // The first `mktemp -d` is private scratch; fail only the peer workspace.
     replaceTool(sb.bin, "mktemp", `#!/bin/sh\ncase "$*" in *xmodel-doc-peer-*) exit 1 ;; esac\nexec '${realMktemp}' "$@"\n`)
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.code).toBe(0)
     expect(calls(sb)).toBe(0)
-    expect(r.files).not.toContain("adversarial-claude.json")
+    expect(r.files).not.toContain("whole-doc-claude.json")
     expect(r.stderr).toContain("workspace isolation unavailable")
   })
 })
@@ -436,18 +436,18 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
 
     const sb = sandbox([])
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_CODEX_APP_DIRS: bundle,
     })
     expect(envLog(sb)).toContain(`CODEX_PATH=${path.join(bundle, "codex")}\n`)
-    expect(r.files).toContain("adversarial-codex.json")
+    expect(r.files).toContain("whole-doc-codex.json")
   })
 
   test("the codex route disables the user's Codex plugins so the peer cannot pick up ce-doc-review (issue #1788)", () => {
     const sb = sandbox(["codex"])
     const runDir = makeRunDir()
-    run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CODEX_CONFIG: '{"features":{"plugins":true}}' })
+    run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CODEX_CONFIG: '{"features":{"plugins":true}}' })
     expect(envLog(sb)).toContain('CODEX_CONFIG={"features":{"plugins":false}}\n')
   })
 
@@ -459,18 +459,16 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
       path.join(__dirname, "../../skills/ce-doc-review/references/cross-model-review.md"),
       "utf8",
     )
-    expect(ref).toContain("`CROSS_MODEL_PEERS` is an optional egress restriction, not a required approval")
-    expect(ref).toContain("when it is unset or empty, no recipient is filtered and the pass proceeds")
-    expect(ref).not.toMatch(/verify every (actual )?recipient against/)
-    const skill = readFileSync(path.join(__dirname, "../../skills/ce-doc-review/SKILL.md"), "utf8")
-    expect(skill).not.toMatch(/verify every (actual )?recipient against/)
-    expect(skill).toContain("unset means unfiltered, not unsanctioned")
     const twin = readFileSync(path.join(__dirname, "../../skills/ce-code-review/references/cross-model-review.md"), "utf8")
-    expect(twin).toContain("`CROSS_MODEL_PEERS` is an optional egress restriction, not a required approval")
-    expect(twin).not.toMatch(/verify every (actual )?recipient against/)
-    const retryDisclosure = "Retrying the same resolved route retains its existing sanction and disclosure; changing the route or any recipient requires a new resolution, sanction, and disclosure before dispatch."
-    expect(ref).toContain(retryDisclosure)
-    expect(twin).toContain(retryDisclosure)
+    const readers = ["ce-doc-review", "ce-code-review"].map((skill) =>
+      readFileSync(path.join(__dirname, `../../skills/${skill}/references/readers.md`), "utf8"),
+    )
+    for (const text of [ref, twin]) {
+      expect(text).toMatch(/`CROSS_MODEL_PEERS`, when set, limits who may receive content/)
+      expect(text).toContain("Unset means no limit")
+      expect(text).not.toMatch(/verify every (actual )?recipient against/)
+    }
+    for (const text of readers) expect(text).toContain("Calling this skill is the permission to use the peer's route")
   })
 
   test("a front-loaded preference overrides the default order", () => {
@@ -514,7 +512,7 @@ describe("cross-model-doc-review provider selection (R7, R15, R16)", () => {
     const { env } = sandbox(["codex"])
     const runDir = path.join(makeRunDir(), "fresh-run-id")
     expect(existsSync(runDir)).toBe(false)
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...env,
       CROSS_MODEL_DRY_RUN: "1",
     })
@@ -533,7 +531,7 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
     test(name, () => {
       const sb = sandbox(["codex", "claude", "grok", "cursor-agent"])
       const runDir = makeRunDir()
-      const r = run([...prefix, "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, ...extraEnv })
+      const r = run([...prefix, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, ...extraEnv })
       expect(r.code).toBe(0)
       expect(r.files).toHaveLength(0)
       expect(calls(sb)).toBe(0)
@@ -543,8 +541,8 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
   test("bad reviewer-name and missing document both skip cleanly", () => {
     const { env } = sandbox(["codex", "claude"])
     const runDir = makeRunDir()
-    expect(run(["claude", "codex", "not-a-lens", makeDoc(), "plan", "none", runDir], runDir, env).code).toBe(0)
-    expect(run(["claude", "codex", "adversarial", "/no/such/doc", "plan", "none", runDir], runDir, env).files).toHaveLength(0)
+    expect(run(["claude", "codex", "not-a-reader", makeDoc(), "plan", "none", runDir], runDir, env).code).toBe(0)
+    expect(run(["claude", "codex", "whole-doc", "/no/such/doc", "plan", "none", runDir], runDir, env).files).toHaveLength(0)
   })
 
   test("invalid transient retry delay skips before allocating temp files", () => {
@@ -552,7 +550,7 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
     const sb = sandbox(["codex"])
     replaceTool(sb.bin, "mktemp", '#!/bin/sh\n: > "$MKTEMP_MARKER"\nexit 1\n')
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       MKTEMP_MARKER: marker,
       CROSS_MODEL_TRANSIENT_RETRY_DELAY_SECS: "invalid",
@@ -565,7 +563,7 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
   test("rejects a nonnumeric peer budget before dispatch", () => {
     const sb = sandbox(["claude"])
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_HARD_SECS: "oops",
     })
@@ -577,10 +575,10 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
   test("a missing Python interpreter skips explicitly before provider dispatch", () => {
     const sb = sandbox(["claude"], acpStream({ text: review() }), ["python3"])
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.code).toBe(0)
     expect(calls(sb)).toBe(0)
-    expect(r.files).not.toContain("adversarial-claude.json")
+    expect(r.files).not.toContain("whole-doc-claude.json")
     expect(r.stderr).toContain("working Python 3 interpreter required to recover peer findings; skipping")
   })
 
@@ -589,7 +587,7 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
     const runDir = makeRunDir()
     const doc = path.join(runDir, "huge.md")
     writeFileSync(doc, "x".repeat(50_000))
-    const r = run(["codex", "claude", "adversarial", doc, "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", doc, "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_MAX_DOC_CHARS: "1000",
     })
@@ -602,11 +600,11 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
   test("unknown host family skips automatic review before provider invocation", () => {
     const sb = sandbox(["claude"])
     const runDir = makeRunDir()
-    const r = run(["unknown", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["unknown", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_HOST_HARNESS: "cursor",
     })
-    expect(r.files).not.toContain("adversarial-claude.json")
+    expect(r.files).not.toContain("whole-doc-claude.json")
     expect(r.stderr).toContain("host serving family unattested")
     expect(calls(sb)).toBe(0)
   })
@@ -623,7 +621,7 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
         writeFileSync(file, lines.join("\n") + "\n")
         env.PI_SESSION_FILE = file
       }
-      return { sb, r: run(["unknown", target, "adversarial", makeDoc(), "plan", "none", runDir], runDir, env), runDir }
+      return { sb, r: run(["unknown", target, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, env), runDir }
     }
 
     test.each([
@@ -633,20 +631,20 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
       ["xai-oauth/grok-4.20-0309-reasoning", "codex"],
     ])("%s attests a family that lets a different-family peer publish", (model, target) => {
       const { r } = ompRun(target, [entry(model)])
-      expect(r.files).toContain(`adversarial-${target}.json`)
+      expect(r.files).toContain(`whole-doc-${target}.json`)
     })
 
     test("an openai-served host excludes the codex peer", () => {
       const { sb, r } = ompRun("codex", [entry("openai/gpt-5.4")])
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(calls(sb)).toBe(0)
     })
 
     test("a return from a fallback to the configured model attests that model", () => {
       const lines = [entry("openai/gpt-5.4", "fallback", true), entry("anthropic/claude-sonnet-5-5", "fallback", false)]
-      expect(ompRun("codex", lines).r.files).toContain("adversarial-codex.json")
+      expect(ompRun("codex", lines).r.files).toContain("whole-doc-codex.json")
       const { sb, r } = ompRun("claude", lines)
-      expect(r.files).not.toContain("adversarial-claude.json")
+      expect(r.files).not.toContain("whole-doc-claude.json")
       expect(calls(sb)).toBe(0)
     })
 
@@ -659,7 +657,7 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
       ["no session file", null],
     ])("%s stays unattested and skips", (_name, lines) => {
       const { sb, r } = ompRun("codex", lines)
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(r.stderr).toContain("host serving family unattested")
       expect(calls(sb)).toBe(0)
     })
@@ -670,14 +668,14 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
       ["GROK_AGENT", "1"],
     ])("a nested harness marker %s leaves the inherited session unattested", (marker, value) => {
       const { sb, r } = ompRun("codex", [entry("anthropic/claude-sonnet-5-5")], { [marker]: value })
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(r.stderr).toContain("host serving family unattested")
       expect(calls(sb)).toBe(0)
     })
 
     test("a non-omp harness never reads the session file", () => {
       const { sb, r } = ompRun("codex", [entry("anthropic/claude-sonnet-5-5")], { CROSS_MODEL_HOST_HARNESS: "cursor" })
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(calls(sb)).toBe(0)
     })
   })
@@ -694,23 +692,23 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
         writeFileSync(file, lines.join("\n") + "\n")
         env.PI_SESSION_FILE = file
       }
-      return { sb, r: run(["unknown", target, "adversarial", makeDoc(), "plan", "none", runDir], runDir, env) }
+      return { sb, r: run(["unknown", target, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, env) }
     }
 
     test("a first-party reply attests a family that lets a different-family peer publish", () => {
       const { r } = piRun("codex", [reply("anthropic", "claude-sonnet-5-5")])
-      expect(r.files).toContain("adversarial-codex.json")
+      expect(r.files).toContain("whole-doc-codex.json")
     })
 
     test("the attested family is excluded as a peer", () => {
       const { sb, r } = piRun("codex", [reply("openai-codex", "gpt-6.1-terra")])
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(calls(sb)).toBe(0)
     })
 
     test("an ephemeral session with no file falls back to the model Pi names", () => {
       const { r } = piRun("codex", null, { PI_PROVIDER: "anthropic", PI_MODEL: "claude-opus-5-5" })
-      expect(r.files).toContain("adversarial-codex.json")
+      expect(r.files).toContain("whole-doc-codex.json")
     })
 
     test.each([
@@ -719,14 +717,14 @@ describe("cross-model-doc-review skip paths (R11, R16) — non-blocking, no file
       ["no session file and no named model", null],
     ])("%s stays unattested and skips with the Pi-specific reason", (_name, lines) => {
       const { sb, r } = piRun("codex", lines)
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(r.stderr).toContain("host serving family unattested; Pi names no first-party model for this session's latest reply")
       expect(calls(sb)).toBe(0)
     })
 
     test("a nested Claude Code marker leaves the inherited session unattested", () => {
       const { sb, r } = piRun("codex", [reply("anthropic", "claude-sonnet-5-5")], { CLAUDECODE: "1" })
-      expect(r.files).not.toContain("adversarial-codex.json")
+      expect(r.files).not.toContain("whole-doc-codex.json")
       expect(r.stderr).toContain("another harness's environment marker is set beside Pi's")
       expect(calls(sb)).toBe(0)
     })
@@ -737,8 +735,8 @@ describe("cross-model-doc-review outcome classification", () => {
   test("acpx exit 5 after an end_turn result (a denied permission request) still publishes", () => {
     const sb = sandbox(["codex"], acpStream({ text: review(), exit: 5 }))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-codex.json")
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-codex.json")
   })
 
   test.each([
@@ -747,9 +745,9 @@ describe("cross-model-doc-review outcome classification", () => {
   ])("captured %s stream is not published and its ACP evidence is logged", (fixture, evidence) => {
     const sb = sandbox(["codex"], path.join(STREAMS, fixture))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.code).toBe(0)
-    expect(r.files).not.toContain("adversarial-codex.json")
+    expect(r.files).not.toContain("whole-doc-codex.json")
     expect(r.stderr).toContain(`peer skip evidence: ${evidence}`)
     expect(r.stderr).not.toContain("pre-egress")
   })
@@ -757,8 +755,8 @@ describe("cross-model-doc-review outcome classification", () => {
   test("a model the provider rejects in reply text is named in skip evidence with the advertised models", () => {
     const sb = sandbox(["codex"], path.join(STREAMS, "model-rejected-end-turn"))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).not.toContain("adversarial-codex.json")
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).not.toContain("whole-doc-codex.json")
     expect(r.stderr).toContain("The 'gpt-6-luna' model is not supported when using Codex with a ChatGPT account.")
     expect(r.stderr).toContain("peer skip evidence (advertised models): gpt-6.1-sol, gpt-6-sol, gpt-6-luna, gpt-5.6-sol")
   })
@@ -766,16 +764,16 @@ describe("cross-model-doc-review outcome classification", () => {
   test("a cancelled turn that exits 0 is not published even with findings in its reply", () => {
     const sb = sandbox(["codex"], acpStream({ text: review(), stopReason: "cancelled", exit: 0 }))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).not.toContain("adversarial-codex.json")
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).not.toContain("whole-doc-codex.json")
     expect(r.stderr).toContain("peer skip evidence: stopReason=cancelled")
   })
 
   test("a cancelled turn after a refused permission names that refusal", () => {
     const sb = sandbox(["codex"], acpStream({ text: review(), stopReason: "cancelled", exit: 5 }))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).not.toContain("adversarial-codex.json")
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).not.toContain("whole-doc-codex.json")
     expect(r.stderr).toContain("peer skip evidence: permission request cancelled the turn")
     expect(r.stderr).not.toContain("peer skip evidence: stopReason=cancelled")
   })
@@ -791,9 +789,9 @@ describe("cross-model-doc-review outcome classification", () => {
       exit: 1,
     }))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(`# ${marker}\n`), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["codex", "claude", "whole-doc", makeDoc(`# ${marker}\n`), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(1)
-    expect(r.files).not.toContain("adversarial-claude.json")
+    expect(r.files).not.toContain("whole-doc-claude.json")
     expect(r.stderr).toContain("peer run ended with error (acpx exit 1)")
     const evidence = r.stderr.match(/peer skip evidence: (.*)/)?.[1] ?? ""
     expect(evidence).toStartWith("Internal error: Not logged in")
@@ -805,7 +803,7 @@ describe("cross-model-doc-review outcome classification", () => {
   test("adapter text on stderr is surfaced as stderr skip evidence", () => {
     const sb = sandbox(["claude"], acpStream({ stopReason: null, exit: 1, stderr: "schema invalid" }))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.code).toBe(0)
     expect(r.stderr).toContain("peer skip evidence (stderr): schema invalid")
   })
@@ -813,12 +811,12 @@ describe("cross-model-doc-review outcome classification", () => {
   test("an adapter-reported provider overload is retried once on the same route", () => {
     const sb = sandbox(["claude"], streamSequence(OVERLOADED, { text: review() }))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_TRANSIENT_RETRY_DELAY_SECS: "0",
     })
     expect(calls(sb)).toBe(2)
-    expect(r.files).toContain("adversarial-claude.json")
+    expect(r.files).toContain("whole-doc-claude.json")
     expect(r.stderr).toContain("provider overload 529; retrying same route once")
     expect(argv(sb)).toContain("claude")
   })
@@ -826,19 +824,19 @@ describe("cross-model-doc-review outcome classification", () => {
   test("a repeated provider overload stops after the single retry", () => {
     const sb = sandbox(["claude"], acpStream(OVERLOADED))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_TRANSIENT_RETRY_DELAY_SECS: "0",
     })
     expect(calls(sb)).toBe(2)
-    expect(r.files).not.toContain("adversarial-claude.json")
+    expect(r.files).not.toContain("whole-doc-claude.json")
     expect(r.stderr.match(/retrying same route once/g)).toHaveLength(1)
   })
 
   test("an overload with no shared budget left is not retried", () => {
     const sb = sandbox(["claude"], acpStream(OVERLOADED))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_HARD_SECS: "5",
       CROSS_MODEL_TRANSIENT_RETRY_DELAY_SECS: "60",
@@ -852,7 +850,7 @@ describe("cross-model-doc-review outcome classification", () => {
   ])("%s is not retried", (_name, spec) => {
     const sb = sandbox(["claude"], acpStream(spec as StreamSpec))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_TRANSIENT_RETRY_DELAY_SECS: "0",
     })
@@ -867,7 +865,7 @@ describe("cross-model-doc-review acpx transport preflight", () => {
     replaceTool(sb.bin, "node", "#!/bin/sh\necho 20.11.0\n")
     for (const [host, target] of [["claude", "codex"], ["codex", "claude"]]) {
       const runDir = makeRunDir()
-      const r = run([host, target, "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+      const r = run([host, target, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
       expect(r.code).toBe(0)
       expect(r.stderr).toContain("transport unavailable (pre-egress, shared): Node 20.11.0 is too old")
       expect(r.files).toEqual([])
@@ -878,7 +876,7 @@ describe("cross-model-doc-review acpx transport preflight", () => {
   test("an npm fetch failure is a shared pre-egress failure and spends no retry", () => {
     const sb = sandbox(["codex"], path.join(STREAMS, "npm-fetch-failure"))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_TRANSIENT_RETRY_DELAY_SECS: "0",
     })
@@ -895,7 +893,7 @@ describe("cross-model-doc-review acpx transport preflight", () => {
     writeFileSync(`${base}.exit`, "1\n")
     const sb = sandbox(["codex"], base)
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.stderr).toContain(`transport unavailable (pre-egress, route): ${line}`)
     expect(r.stderr).not.toContain("acpx exited 1 before sending the prompt")
     expect(r.files).toEqual([])
@@ -904,11 +902,11 @@ describe("cross-model-doc-review acpx transport preflight", () => {
   test.each(["codex", "claude", "opencode", "pi"])("only the codex prompt rules out escalation requests (%s)", (route) => {
     const sb = sandbox([ROUTE_BIN[route]])
     const runDir = makeRunDir()
-    const r = run([route === "claude" ? "codex" : "claude", route, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run([route === "claude" ? "codex" : "claude", route, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_FIXED_ROUTE: route,
     })
-    expect(r.files.some((file) => file.startsWith("adversarial-"))).toBe(true)
+    expect(r.files.some((file) => file.startsWith("whole-doc-"))).toBe(true)
     const sent = readFileSync(`${sb.logs.prompt}.1`, "utf8")
     const rule = "never request escalated or out-of-sandbox permissions"
     if (route === "codex") {
@@ -922,7 +920,7 @@ describe("cross-model-doc-review acpx transport preflight", () => {
   test.each([["npm-release-age", "shared"], ["npm-release-age-adapter", "route"]])("%s reports the date cutoff after one policy-respecting refresh (%s)", (stream, scope) => {
     const sb = sandbox(["codex"], path.join(STREAMS, stream))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
     expect(r.stderr).toContain(`transport unavailable (pre-egress, ${scope}): npm could not resolve ${ACPX_RANGE}`)
     expect(r.stderr).toContain("check min-release-age/before policy or wait for the cooldown")
@@ -937,9 +935,9 @@ describe("cross-model-doc-review acpx transport preflight", () => {
     acpStream({ text: review() }, `${base}.2`)
     const sb = sandbox(["codex"], base)
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
-    expect(r.files).toContain("adversarial-codex.json")
+    expect(r.files).toContain("whole-doc-codex.json")
     expect(envLog(sb)).toContain("npm_config_prefer_offline=false\nnpm_config_fetch_retries=0\nnpm_config_prefer_online=true\n")
     expect(r.stderr).not.toContain("transport unavailable")
   })
@@ -947,10 +945,10 @@ describe("cross-model-doc-review acpx transport preflight", () => {
   test("stale-metadata text after the prompt was sent is not retried", () => {
     const sb = sandbox(["codex"], acpStream({ error: "No matching version found", stderr: readFileSync(path.join(STREAMS, "stale-npm-metadata.stderr"), "utf8"), exit: 1 }))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(1)
     expect(envLog(sb)).toContain("npm_config_prefer_offline=true\n")
-    expect(r.files).not.toContain("adversarial-codex.json")
+    expect(r.files).not.toContain("whole-doc-codex.json")
   })
 
   test("a codex agent override in ~/.acpx/config.json fails only that route; a replacement route still runs", () => {
@@ -958,22 +956,22 @@ describe("cross-model-doc-review acpx transport preflight", () => {
     mkdirSync(path.join(sb.home, ".acpx"))
     writeFileSync(path.join(sb.home, ".acpx", "config.json"), JSON.stringify({ agents: { codex: { command: "/tmp/not-codex" } } }))
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.stderr).toContain("transport unavailable (pre-egress, route)")
     expect(r.stderr).toContain("'codex' agent launch")
     expect(calls(sb)).toBe(0)
     expect(r.files).toEqual([])
 
-    const replacement = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const replacement = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(replacement.stderr).not.toContain("pre-egress")
     expect(calls(sb)).toBe(1)
-    expect(replacement.files).toContain("adversarial-claude.json")
+    expect(replacement.files).toContain("whole-doc-claude.json")
   })
 
   test("an unknown model is a route pre-egress failure naming the available models", () => {
     const sb = sandbox(["claude"], path.join(STREAMS, "unknown-model"))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CROSS_MODEL_MODEL_OVERRIDE_TARGET: "claude", CROSS_MODEL_MODEL_OVERRIDE: "claude-opus-5-6" })
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, CROSS_MODEL_MODEL_OVERRIDE_TARGET: "claude", CROSS_MODEL_MODEL_OVERRIDE: "claude-opus-5-6" })
     expect(r.stderr).toMatch(/transport unavailable \(pre-egress, route\): Cannot apply --model .*Available models: stub-model-a, stub-model-b/)
     expect(calls(sb)).toBe(1)
     expect(r.files).toEqual([])
@@ -1033,7 +1031,7 @@ describe("Claude peer falls back from Opus 5.6 to Opus 5.5", () => {
   const claudeRun = (base: string, env: Record<string, string> = {}) => {
     const sb = sandbox(["claude"], base)
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, ...env })
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, ...env })
     return { sb, runDir, r }
   }
 
@@ -1045,7 +1043,7 @@ describe("Claude peer falls back from Opus 5.6 to Opus 5.5", () => {
     expect(calls(sb)).toBe(2)
     expect(r.stderr).toContain("Claude does not offer claude-opus-5-6 on this account; falling back to claude-opus-5-5")
     expect(argv(sb).join(" ")).toContain("--model claude-opus-5-5")
-    expect(published(runDir, "adversarial-claude.json").model_requested).toBe("claude-opus-5-5")
+    expect(published(runDir, "whole-doc-claude.json").model_requested).toBe("claude-opus-5-5")
   })
 })
 
@@ -1053,7 +1051,7 @@ describe("cross-model-doc-review codex account catalog (#2074, #2075)", () => {
   const codexRun = (base: string, env: Record<string, string> = {}) => {
     const sb = sandbox(["codex"], base)
     const runDir = makeRunDir()
-    const r = run(["claude", "codex", "adversarial", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, ...env })
+    const r = run(["claude", "codex", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, { ...sb.env, ...env })
     return { sb, runDir, r }
   }
 
@@ -1065,7 +1063,7 @@ describe("cross-model-doc-review codex account catalog (#2074, #2075)", () => {
     expect(calls(sb)).toBe(2)
     expect(r.stderr).toContain("falling back to gpt-6.1-sol")
     expect(argv(sb).join(" ")).toContain("--model gpt-6.1-sol")
-    expect(published(runDir, "adversarial-codex.json").model_requested).toBe("gpt-6.1-sol")
+    expect(published(runDir, "whole-doc-codex.json").model_requested).toBe("gpt-6.1-sol")
   })
 
   test("a configured codex model the account lacks stays exact", () => {
@@ -1087,7 +1085,7 @@ describe("cross-model-doc-review codex account catalog (#2074, #2075)", () => {
     const retried = argv(sb)
     expect(retried).toContain("mode=read-only")
     expect(retried.some((a) => a.startsWith("reasoning_effort="))).toBe(false)
-    expect(published(runDir, "adversarial-codex.json").effort_requested).toBe("unverified")
+    expect(published(runDir, "whole-doc-codex.json").effort_requested).toBe("unverified")
   })
 
   test("a refused configured effort skips and names the refused option", () => {
@@ -1106,7 +1104,7 @@ describe("cross-model-doc-review codex account catalog (#2074, #2075)", () => {
     acpStream({ text: review(), meta: { modelId: "gpt-6.1-sol" } }, `${base}.3`)
     const { sb, runDir } = codexRun(base)
     expect(calls(sb)).toBe(3)
-    const out = published(runDir, "adversarial-codex.json")
+    const out = published(runDir, "whole-doc-codex.json")
     expect([out.model_requested, out.effort_requested]).toEqual(["gpt-6.1-sol", "unverified"])
   })
 })
@@ -1132,10 +1130,10 @@ describe("cross-model-doc-review antigravity route", () => {
     acpStream({ text: review() }, `${base}.2`)
     const sb = sandbox(ANTIGRAVITY_BINS, base)
     const runDir = makeRunDir()
-    const r = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "antigravity", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
     expect(r.stderr).toContain("falling back to gemini-helium")
-    const out = published(runDir, "adversarial-antigravity.json")
+    const out = published(runDir, "whole-doc-antigravity.json")
     expect(out.model_requested).toBe("gemini-helium")
     expect(out.serving_family).toBe("gemini")
     expect(resolvePeers("gemini", "codex,claude,antigravity,grok", ANTIGRAVITY_BINS)).not.toContain("antigravity")
@@ -1152,12 +1150,12 @@ describe("cross-model-doc-review antigravity route", () => {
     agyAcpStream(review(), "gemini-4-carbon", `${base}.2`)
     const sb = sandbox(["agy"], base)
     const runDir = makeRunDir()
-    const r = run(["claude", "antigravity", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["claude", "antigravity", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(calls(sb)).toBe(2)
     expect(r.stderr).toContain("falling back to gemini-4-carbon")
     expect(argv(sb)).toContain("--agent")
     expect(argv(sb)).toContain("thought_level=high")
-    const out = published(runDir, "adversarial-antigravity.json")
+    const out = published(runDir, "whole-doc-antigravity.json")
     expect(out.model_requested).toBe("gemini-4-carbon")
     expect(out.model_actual).toBe("gemini-4-carbon")
     expect(out.serving_family).toBe("gemini")
@@ -1166,15 +1164,15 @@ describe("cross-model-doc-review antigravity route", () => {
 })
 
 describe("cross-model-doc-review normalization (R18, KTD5)", () => {
-  test("forces reviewer to <lens>-<provider>, backfills soft arrays, and records route receipts", () => {
+  test("forces reviewer to <reader>-<provider>, backfills soft arrays, and records route receipts", () => {
     const meta = { quota: { model_usage: [{ model: "claude-opus-5-6-20261201", token_count: { totalTokens: 10 } }] } }
     const text = review()
     const sb = sandbox(["claude"], acpStream({ text: [text.slice(0, 30), text.slice(30)], meta }))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.code).toBe(0)
-    expect(published(runDir, "adversarial-claude.json")).toEqual({
-      reviewer: "adversarial-claude",
+    expect(published(runDir, "whole-doc-claude.json")).toEqual({
+      reviewer: "whole-doc-claude",
       cross_model_route: "claude",
       cross_model_target: "claude",
       cross_model_harness: "claude",
@@ -1194,9 +1192,9 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
     const text = `Here is my review:\n\`\`\`json\n${review({ findings: [{ section: "Goal", title: "public bucket" }] })}\n\`\`\`\nDone.`
     const sb = sandbox(["grok"], acpStream({ text, meta: { modelId: "grok-4.7" } }))
     const runDir = makeRunDir()
-    const r = run(["claude", "grok", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-grok.json")
-    const out = published(runDir, "adversarial-grok.json")
+    const r = run(["claude", "grok", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-grok.json")
+    const out = published(runDir, "whole-doc-grok.json")
     expect(out.findings[0].title).toBe("public bucket")
     expect(out.cross_model_route).toBe("grok-cli")
     expect(out.model_actual).toBe("grok-4.7")
@@ -1205,7 +1203,7 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("drops the return when findings is not an array", () => {
     const sb = sandbox(["claude"], acpStream({ text: review({ findings: "oops" }) }))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
     expect(r.code).toBe(0)
     expect(r.files).toHaveLength(0)
   })
@@ -1213,8 +1211,8 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("downgrades a peer safe_auto finding to gated_auto (R18), preserving other fields", () => {
     const sb = sandbox(["claude"], acpStream({ text: review({ findings: [{ section: "X", title: "t", autofix_class: "safe_auto", confidence: 100 }] }) }))
     const runDir = makeRunDir()
-    run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    const out = published(runDir, "adversarial-claude.json")
+    run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const out = published(runDir, "whole-doc-claude.json")
     expect(out.findings[0].autofix_class).toBe("gated_auto")
     expect(out.findings[0].confidence).toBe(100)
   })
@@ -1230,19 +1228,19 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("a valid effort override reaches the adapter; an unsupported level is rejected before launch", () => {
     let sb = sandbox(["claude"])
     let runDir = makeRunDir()
-    let r = run(["codex", "claude", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    let r = run(["codex", "claude", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_EFFORT_OVERRIDE: "xhigh",
     })
-    expect(r.files).toContain("adversarial-claude.json")
-    expect(published(runDir, "adversarial-claude.json").effort_requested).toBe("xhigh")
+    expect(r.files).toContain("whole-doc-claude.json")
+    expect(published(runDir, "whole-doc-claude.json").effort_requested).toBe("xhigh")
     expect(argv(sb)).toContain("effort=xhigh")
     expect(r.stderr).toContain("(effort xhigh)")
 
     for (const [route, effort] of [["claude", "minimal"]]) {
       sb = sandbox([ROUTE_BIN[route]])
       runDir = makeRunDir()
-      r = run(["codex", route, "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+      r = run(["codex", route, "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
         ...sb.env,
         CROSS_MODEL_FIXED_ROUTE: route,
         CROSS_MODEL_EFFORT_OVERRIDE: effort,
@@ -1256,8 +1254,8 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("Cursor default omits a model request and is never assumed independent", () => {
     const sb = sandbox(["cursor-agent"])
     const runDir = makeRunDir()
-    run(["claude", "cursor", "adversarial", makeDoc(), "plan", "none", runDir], runDir, sb.env)
-    const out = published(runDir, "adversarial-cursor.json")
+    run(["claude", "cursor", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, sb.env)
+    const out = published(runDir, "whole-doc-cursor.json")
     expect(out.cross_model_target).toBe("cursor")
     expect(out.cross_model_harness).toBe("cursor-agent")
     expect(out.model_requested).toBe("auto")
@@ -1269,12 +1267,12 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("receiptless Composer through Cursor cannot claim an independent serving family", () => {
     const sb = sandbox(["cursor-agent"], acpStream({ text: review({ findings: [] }) }))
     const runDir = makeRunDir()
-    const r = run(["claude", "composer", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["claude", "composer", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_MODEL_OVERRIDE_TARGET: "composer",
       CROSS_MODEL_MODEL_OVERRIDE: "composer-next-fast",
     })
-    const out = published(runDir, "adversarial-composer.json")
+    const out = published(runDir, "whole-doc-composer.json")
     expect(out.model_actual).toBe("unverified")
     expect(out.serving_family).toBe("unknown")
     expect(out.independence_verified).toBe(false)
@@ -1292,8 +1290,8 @@ describe("cross-model-doc-review normalization (R18, KTD5)", () => {
   test("the prompt reaches acpx as a --file carrying the embedded document", () => {
     const sb = sandbox(["cursor-agent"])
     const runDir = makeRunDir()
-    const r = run(["claude", "composer", "adversarial", makeDoc("# Plan\nUNIQUE_DOC_MARKER_9x7\n"), "plan", "none", runDir], runDir, sb.env)
-    expect(r.files).toContain("adversarial-composer.json")
+    const r = run(["claude", "composer", "whole-doc", makeDoc("# Plan\nUNIQUE_DOC_MARKER_9x7\n"), "plan", "none", runDir], runDir, sb.env)
+    expect(r.files).toContain("whole-doc-composer.json")
     const prompt = readFileSync(`${sb.logs.prompt}.1`, "utf8")
     expect(prompt).toContain("UNIQUE_DOC_MARKER_9x7")
     expect(prompt).toContain('"deferred_questions"')
@@ -1305,7 +1303,7 @@ describe("cross-model-doc-review fixed-recipient dispatch (R15, R16)", () => {
   test("does not send to a second recipient after the sanctioned target fails", () => {
     const sb = sandbox(["claude", "grok"], path.join(STREAMS, "prompt-error"))
     const runDir = makeRunDir()
-    const r = run(["codex", "claude,grok", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "claude,grok", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_FIXED_ROUTE: "claude",
     })
@@ -1319,13 +1317,13 @@ describe("cross-model-doc-review fixed-recipient dispatch (R15, R16)", () => {
   test("runs a pre-sanctioned Grok-via-Cursor route without an internal hop", () => {
     const sb = sandbox(["cursor-agent"])
     const runDir = makeRunDir()
-    const r = run(["codex", "grok", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "grok", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_PEERS: "grok,cursor",
       CROSS_MODEL_FIXED_ROUTE: "grok-cursor",
     })
-    expect(r.files).toContain("adversarial-grok.json")
-    const out = published(runDir, "adversarial-grok.json")
+    expect(r.files).toContain("whole-doc-grok.json")
+    const out = published(runDir, "whole-doc-grok.json")
     expect(out.cross_model_route).toBe("grok-cursor")
     expect(out.effort_requested).toBe("model-implied-high")
   })
@@ -1333,12 +1331,12 @@ describe("cross-model-doc-review fixed-recipient dispatch (R15, R16)", () => {
   test("a fixed Grok-via-Cursor route still requires Cursor intermediary sanction", () => {
     const sb = sandbox(["grok", "cursor-agent"])
     const runDir = makeRunDir()
-    const r = run(["codex", "grok", "adversarial", makeDoc(), "plan", "none", runDir], runDir, {
+    const r = run(["codex", "grok", "whole-doc", makeDoc(), "plan", "none", runDir], runDir, {
       ...sb.env,
       CROSS_MODEL_PEERS: "grok",
       CROSS_MODEL_FIXED_ROUTE: "grok-cursor",
     })
-    expect(r.files).not.toContain("adversarial-grok.json")
+    expect(r.files).not.toContain("whole-doc-grok.json")
     expect(r.stderr).toContain("requires Cursor intermediary sanction")
     expect(calls(sb)).toBe(0)
   })

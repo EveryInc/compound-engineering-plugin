@@ -48,7 +48,7 @@ Capture parsed JSON (`status`, `actionable_findings`, `findings`, `artifact_path
 Apply a finding in the working tree only when **all** of the following hold:
 
 1. **`suggested_fix` is present** — concrete change shape from the reviewer.
-2. **`confidence` is `100`, or `75` with cross-persona agreement noted in the report** — do not apply anchor-50 findings.
+2. **`confidence` is `100`, or `75` when its `reviewers` names more than one reviewer** — do not apply anchor-50 findings.
 3. **The fix is mechanical** — one coherent change; no change to a contract, permission, or security stance; no new public API shape; no behavior change that needs product sign-off.
 4. **Evidence still matches the code** at the cited `file:line` before editing.
 

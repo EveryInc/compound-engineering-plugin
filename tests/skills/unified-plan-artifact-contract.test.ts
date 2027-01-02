@@ -86,25 +86,14 @@ const docReview = readRepoFile("skills/ce-doc-review/SKILL.md")
 const docReviewTemplate = readRepoFile(
   "skills/ce-doc-review/references/subagent-template.md",
 )
-// Reviewer payload construction (slices, provenance, settled decisions) moved into
-// the dispatch reference the body mandates before Phase 2 dispatch.
-const docReviewDispatch = readRepoFile("skills/ce-doc-review/references/dispatch.md")
-// Document classification signals moved into the Phase 1 intake reference.
-const docReviewIntake = readRepoFile("skills/ce-doc-review/references/document-intake.md")
+const docReviewIntake = readRepoFile("skills/ce-doc-review/references/intake.md")
 const codeReview = readRepoFile("skills/ce-code-review/SKILL.md")
-// Plan discovery, readiness classification, and requirement extraction moved into the
-// reference the body's spine mandates before reviewer selection.
-const codeReviewIntent = readRepoFile(
-  "skills/ce-code-review/references/intent-and-plan.md",
-)
-const codeReviewMerge = readRepoFile("skills/ce-code-review/references/finish-merge.md")
-const codeReviewReport = readRepoFile("skills/ce-code-review/references/finish-report.md")
+const codeReviewScope = readRepoFile("skills/ce-code-review/references/scope.md")
+const codeReviewFinish = readRepoFile("skills/ce-code-review/references/finish.md")
 const ceWorkShipping = readRepoFile(
   "skills/ce-work/references/shipping-workflow.md",
 )
-const docReviewSynthesis = readRepoFile(
-  "skills/ce-doc-review/references/synthesis-and-presentation.md",
-)
+const docReviewSettle = readRepoFile("skills/ce-doc-review/references/settle.md")
 const simplifyCode = readRepoFile("skills/ce-simplify-code/SKILL.md")
 const prDescriptionWriting = readRepoFile(
   "skills/ce-commit-push-pr/references/pr-description-writing.md",
@@ -202,16 +191,13 @@ describe("unified plan artifact contract", () => {
     expect(brainstormSkill).toContain("do not declare it written or enter Phase 4 while any check fails")
   })
 
-  test("ce-doc-review personas map unified-* document types to their base review lens", () => {
-    // Another-agent P2 (PR #972): persona prompts branch on `Document type:
-    // requirements` / `plan`, but the orchestrator may pass `unified-requirements`
-    // / `unified-plan` — so the persona's adaptation block silently never fires on
-    // a unified artifact. The shared subagent-template must map unified-* to base.
-    const subagentTemplate = readRepoFile(
-      "skills/ce-doc-review/references/subagent-template.md",
-    )
-    expect(subagentTemplate).toMatch(/apply the `requirements` branch for `unified-requirements`/i)
-    expect(subagentTemplate).toMatch(/the `plan` branch for `unified-plan`/i)
+  test("ce-doc-review tells a reader what each document type is reviewed for", () => {
+    for (const type of ["unified-requirements", "unified-plan", "requirements", "plan"]) {
+      expect(docReviewIntake).toContain(`| \`${type}\` |`)
+    }
+    expect(docReviewIntake).toMatch(/Missing implementation sections are expected/)
+    expect(docReviewTemplate).toMatch(/For `requirements` and `unified-requirements`, do not report missing implementation planning/)
+    expect(docReviewTemplate).toMatch(/For `unified-plan`, the Product Contract decides what to build/)
   })
 
   test("ce-plan enriches unified plans in place and preserves legacy inputs", () => {
@@ -316,19 +302,14 @@ describe("unified plan artifact contract", () => {
   })
 
   test("review and publishing skills understand unified artifacts", () => {
-    expect(docReview).toContain("unified-requirements")
-    expect(docReview).toContain("unified-plan")
-    expect(docReview).toContain("only a Product Contract")
-    expect(docReview).toContain("HTML unified artifacts")
-    expect(docReviewDispatch).toContain("section slice")
-    expect(docReviewIntake).toContain("product_contract_source: ce-brainstorm")
-    expect(docReviewDispatch).toContain("product_contract_source:<value>")
+    expect(docReviewIntake).toContain("`product_contract_source:<value>`")
     expect(docReviewTemplate).toContain("product_contract_source:ce-brainstorm")
     expect(docReviewTemplate).toContain("product_contract_source:ce-plan-bootstrap")
+    expect(docReviewSettle).toContain("for an HTML item with an ID, follow its nearest sibling")
 
-    expect(codeReviewIntent).toContain("<root>/plans/*.{md,html}")
-    expect(codeReviewIntent).toContain("inspect the contents before checking completeness")
-    expect(codeReviewIntent).toContain("does not create implementation-unit obligations")
+    expect(codeReviewScope).toContain("a file in `<root>/plans/` whose name clearly matches the branch")
+    expect(codeReviewScope).toContain("a wrong plan is worse than none")
+    expect(codeReviewScope).toContain("A Product Contract with no units states intent only")
 
     expect(proof).toContain("Only publish markdown")
     expect(proof).toContain("requirements-only")
@@ -408,8 +389,7 @@ describe("unified plan artifact contract", () => {
   test("ce-code-review discovery/extraction covers HTML and Product Contract requirements", () => {
     // Codex #972 P2: discovery must scan .html and extraction must read
     // Product Contract > Requirements, matching the completeness contract.
-    expect(codeReviewIntent).toMatch(/unified `Product Contract` -> `### Requirements`/)
-    expect(codeReviewIntent).toMatch(/Product Contract without implementation planning[\s\S]{0,80}product intent only/i)
+    expect(codeReviewScope).toContain("`### Requirements` under `Product Contract`")
   })
 
   test("ce-plan 5.1.5 synthesis gate fires for unified-plan sources, not only legacy docs", () => {
@@ -579,23 +559,11 @@ describe("session-settled decision contract", () => {
   })
 
   test("ce-code-review discards settled preferences, retains defects, and protects decisions during apply", () => {
-    const stage5 = sliceSection(
-      codeReviewMerge,
-      "### Stage 5: Merge findings",
-      "### Stage 5b",
+    expect(codeReviewFinish).toMatch(/`session-settled:`, drop a finding that only prefers the rejected alternative/)
+    expect(codeReviewFinish).toMatch(/Keep one that shows a real defect, or that the decision cannot deliver the outcome, and set `settled_conflict`/)
+    expect(readRepoFile("skills/ce-code-review/references/apply-local.md")).toMatch(
+      /\*\*Do not apply\*\*[^\n]*one that would reverse a settled decision/,
     )
-    expect(stage5).toContain("Discard findings that merely prefer an alternative")
-    expect(stage5).toContain("including candidates already stamped `settled_conflict`")
-    // Negative boundary: defects inside a settled approach are not demoted.
-    expect(stage5).toContain("Keep evidence of a real defect")
-    expect(stage5).toContain("with normal severity")
-    const stage5c = sliceSection(
-      codeReviewReport,
-      "### Stage 5c: Act on findings",
-      "### Stage 6",
-    )
-    expect(stage5c).toContain("Local apply does not authorize reversing a settled decision")
-    expect(stage5c).toContain("return the consequential choice to the user")
   })
 
   test("PR description Step C carries the session-settled provenance element", () => {
@@ -608,12 +576,10 @@ describe("session-settled decision contract", () => {
     expect(stepC).toContain("session-settled:")
   })
 
-  test("ce-doc-review threads settled KTDs through the {settled_ktds} slot and protects the annotation", () => {
-    expect(docReviewDispatch).toContain("| `{settled_ktds}` |")
-    expect(docReviewTemplate).toContain("Settled decisions: {settled_ktds}")
-    expect(docReviewSynthesis).toContain(
-      "must never remove or reword a `session-settled:` annotation",
-    )
+  test("ce-doc-review gives readers the settled decisions and protects the annotation", () => {
+    expect(docReviewIntake).toMatch(/\*\*Settled decisions:\*\*[^\n]*`session-settled:`/)
+    expect(docReviewTemplate).toMatch(/`session-settled:` notes: they record who decided, so never suggest removing or rewording one/)
+    expect(docReviewSettle).toContain("touches no `session-settled:` note")
   })
 
   test("ce-simplify-code honors session-settled structure pins", () => {
@@ -931,10 +897,6 @@ describe("Product Contract section catalog and routing destinations", () => {
 })
 
 describe("Goal Capsule objective is outcome-shaped (issue #1423)", () => {
-  const coherence = readRepoFile(
-    "skills/ce-doc-review/references/personas/coherence-reviewer.md",
-  )
-
   test("both section contracts define Objective as an outcome and give the mechanism a Means slot", () => {
     for (const [doc, marker] of [
       [planSections, "**Goal Capsule**"],
@@ -972,24 +934,15 @@ describe("Goal Capsule objective is outcome-shaped (issue #1423)", () => {
     expect(exit).toMatch(/Means/)
   })
 
-  // 2026-08-24: the pin was the phrase "mechanism-only Objective", which named
-  // only the no-outcome shape. The reviewer now covers the outcome-shaped
-  // Objective stated at the changed component's altitude too, so the pin
-  // asserts the condition and its leniency guard rather than the old label.
-  test("coherence reviewer flags an Objective that cannot outlive its mechanism", () => {
-    expect(coherence).toMatch(/Goal Capsule Objective/)
-    expect(coherence).toMatch(/component being changed/i)
-    expect(coherence).toMatch(/outside the changed component/i)
-    expect(coherence).toMatch(/Means line/)
-    // Without the mixed-clause rule, one acceptable clause exonerates the
-    // whole Objective and neither Claude nor Codex flagged the three-clause
-    // capsule this reviewer exists to catch.
-    expect(coherence).toMatch(/other clauses of the same Objective/i)
+  test("the document reader flags an objective that only names its mechanism", () => {
+    expect(docReviewTemplate).toMatch(/objective is an outcome someone outside the changed component could recognize, in words that stand without the rest of the plan/)
+    // Without the clause rule, one acceptable clause exonerated a three-clause objective.
+    expect(docReviewTemplate).toMatch(/one good clause does not excuse another/)
   })
 
   // 2026-08-31: an Objective can pass the who-can-check / different-implementation
   // tests and still not be holdable as a goal without later sections. Both
-  // section contracts and the coherence reviewer must name that altitude
+  // section contracts must name that altitude
   // separately from the component-internals one, and must not bury it after
   // the "however brief" exemption.
   test("both section contracts require an Objective a reader can hold without the rest of the plan", () => {
@@ -1001,11 +954,6 @@ describe("Goal Capsule objective is outcome-shaped (issue #1423)", () => {
       expect(capsule).toMatch(/rest of the plan/i)
       expect(capsule).toMatch(/owning R-IDs/i)
     }
-  })
-
-  test("coherence reviewer flags an Objective a reader cannot hold as the goal", () => {
-    expect(coherence).toMatch(/cannot hold as the goal/i)
-    expect(coherence).toMatch(/however brief.*does not apply here/i)
   })
 })
 

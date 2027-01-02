@@ -13,10 +13,8 @@ const RULE_COPIES = [
 const POINTER = "`references/subagent-model.md`"
 
 const SPAWN_SITE_POINTERS: Record<string, number> = {
-  "skills/ce-code-review/references/dispatch-reviewers.md": 1,
-  "skills/ce-code-review/references/scope.md": 1,
-  "skills/ce-code-review/references/finish-input.md": 2,
-  "skills/ce-doc-review/references/dispatch.md": 1,
+  "skills/ce-code-review/references/readers.md": 1,
+  "skills/ce-doc-review/references/readers.md": 1,
 }
 
 describe("review subagent model rule", () => {

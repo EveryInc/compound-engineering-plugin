@@ -41,17 +41,13 @@ describe("GPT-5.6 skill migration", () => {
   })
 
   test("does not treat Codex task wording as a model override", async () => {
-    const [codeReviewSkill, codeReviewDispatch, simplifyCode] = await Promise.all([
-      readSkill("ce-code-review/SKILL.md"),
-      readSkill("ce-code-review/references/dispatch-reviewers.md"),
+    const [reviewModel, simplifyCode] = await Promise.all([
+      readSkill("ce-code-review/references/subagent-model.md"),
       readSkill("ce-simplify-code/references/reviewer-dispatch.md"),
     ])
-    const codeReview = `${codeReviewSkill}\n${codeReviewDispatch}`
-
-    for (const skill of [codeReview, simplifyCode]) {
-      expect(skill).toContain("explicit model or custom-agent selector")
-      expect(skill).toContain("task wording alone does not select a different model")
-    }
+    expect(reviewModel).toContain("passed as `model` and `reasoning_effort`")
+    expect(simplifyCode).toContain("explicit model or custom-agent selector")
+    expect(simplifyCode).toContain("task wording alone does not select a different model")
   })
 
   test("does not reference the retired Codex work-delegation config", async () => {

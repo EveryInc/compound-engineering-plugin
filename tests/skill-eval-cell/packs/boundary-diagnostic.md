@@ -1,6 +1,6 @@
 # Release-Before-Payment Boundary Diagnostic
 
-Use this evaluator-owned pack to find the pipeline stage where a "released before paid" defect stops being caught: planning, persona selection, the reviewer's own finding, or synthesis. It is diagnostic. It does not test a skill change, and it is not a runtime reference to inject into the agent under test.
+Use this evaluator-owned pack to find the pipeline stage where a "released before paid" defect stops being caught: planning, the choice of readers, the reader's own finding, or settling the findings. It is diagnostic. It does not test a skill change, and it is not a runtime reference to inject into the agent under test.
 
 **This is a reconstruction.** It was built from the description in issue #1999 (a Zoom link and passcode emailed to guests before they pay), not from that run's transcript. Whether it explains the original run is unresolved.
 

@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
 # cross-model-doc-review.sh
 #
-# Runs ONE ce-doc-review judgment persona through ONE or more DIFFERENT model
-# PROVIDERS than the host (the "peer(s)") in separate, read-only, least-privilege
-# processes, and writes each peer's findings as JSON into the run dir. Each peer
-# gets the same canonical persona brief the in-process reviewer uses
-# (references/personas/<persona-file>.md) so it is genuinely "that persona, on a
-# different model." One invocation per persona is required because each lens
-# carries its own persona brief and produces its own <lens>-<provider>.json
-# return that folds in and fingerprints against its in-process twin.
+# Runs ce-doc-review's whole-document challenge reader through ONE or more
+# DIFFERENT model PROVIDERS than the host (the "peer(s)") in separate, read-only,
+# least-privilege processes, and writes each peer's findings as JSON into the run
+# dir. Each peer gets the same brief a local challenge reader would get
+# (references/personas/whole-doc-reviewer.md).
 #
 # Independence is by PROVIDER, not CLI brand. A provider is reached by a ROUTE:
 # its dedicated CLI, or (for fixed grok-cursor / composer routes) cursor-agent.
-# Every route runs through acpx (the Agent Client Protocol client). All
-# activated lenses run on ONE model per provider at high reasoning, except codex
-# and native grok on extra-high; Cursor's grok preset is high and composer's
+# Every route runs through acpx (the Agent Client Protocol client). Each
+# provider runs ONE model at high reasoning, except codex and native grok on
+# extra-high; Cursor's grok preset is high and composer's
 # fast tier is its ceiling (accepted exceptions).
 #
 # Usage:
@@ -36,13 +33,10 @@
 #                   host, applies the CROSS_MODEL_PEERS allowlist, and walks this
 #                   order picking the first available provider(s) up to
 #                   CROSS_MODEL_MAX_PEERS.
-#   <reviewer-name> one of the three trio lenses: security-lens | adversarial |
-#                   product-lens. The SHORT name the in-process persona emits; it
-#                   forces the fold-in reviewer field to <reviewer-name>-<provider>
-#                   so cross-persona agreement in synthesis matches the in-process
-#                   twin. The persona-brief filename is DERIVED from it (not a
-#                   caller argument) so a caller cannot point the brief read at an
-#                   arbitrary path.
+#   <reviewer-name> whole-doc, the only reader that runs as a peer. The script
+#                   sets the returned reviewer field to <reviewer-name>-<provider>.
+#                   The brief's filename is DERIVED from it (not a caller argument)
+#                   so a caller cannot point the brief read at an arbitrary path.
 #   <document-path> the document under review (embedded into the peer prompt)
 #   <document-type> requirements | plan | unified-requirements | unified-plan
 #   <origin>        the Origin context slot (a path, product_contract_source:<v>,
@@ -757,11 +751,8 @@ fi
 # --- derive persona-brief filename from the allowlisted reviewer-name -------
 # Never a caller argument -> no path-traversal / arbitrary-file-read surface.
 case "$REVIEWER_NAME" in
-  security-lens) PERSONA_FILE="security-lens-reviewer" ;;
-  adversarial)   PERSONA_FILE="adversarial-document-reviewer" ;;
-  product-lens)  PERSONA_FILE="product-lens-reviewer" ;;
-  whole-doc)     PERSONA_FILE="whole-doc-reviewer" ;;   # broad whole-document sweep; embeds the full doc, no in-process twin
-  *) skip "reviewer-name '$REVIEWER_NAME' is not a cross-model reviewer (want security-lens|adversarial|product-lens|whole-doc); skipping" ;;
+  whole-doc) PERSONA_FILE="whole-doc-reviewer" ;;
+  *) skip "reviewer-name '$REVIEWER_NAME' is not a cross-model reviewer (want whole-doc); skipping" ;;
 esac
 
 # --- self-locate skill root + canonical sibling files ----------------------
@@ -772,24 +763,18 @@ SCHEMA="$SKILL_ROOT/references/findings-schema.json"
 [ -f "$SCHEMA" ]  || skip "findings schema not found at $SCHEMA; skipping"
 SCHEMA_CONTENT="$(cat "$SCHEMA")" || skip "cannot read findings schema; skipping"
 
-# The peer adapts on the same context slots (Document type / Origin) the in-process
-# reviewer does, but the trio persona briefs only define adaptation for the bare
-# `requirements`/`plan` values. The canonical context-slot rules -- which map
-# `unified-*` onto their base branch, carry the unified slice-suppression rules, and
-# define how to read non-path Origin values -- live only in the subagent template, so
-# extract them from there (single source of truth) and fold them into the peer prompt.
-# Best-effort: a missing block degrades unified/Origin scoping but must not fail the pass.
+# The rules for reading the context slots (Document type / Origin) live only in the
+# subagent template, so extract them from there and fold them into the peer prompt.
+# Best-effort: a missing block degrades scoping but must not fail the pass.
 TEMPLATE="$SKILL_ROOT/references/subagent-template.md"
 CONTEXT_SLOT_RULES="$(awk '/<context-slots-rules>/{f=1} f; /<\/context-slots-rules>/{if(f)exit}' "$TEMPLATE" 2>/dev/null)"
 [ -n "$CONTEXT_SLOT_RULES" ] || log "context-slot rules not found in $TEMPLATE; peer prompt will omit unified/Origin adaptation rules"
 
-# The trio persona briefs defer their confidence rubric + false-positive catalog to
-# the template's <output-contract> block, which every in-process reviewer receives.
-# The isolated peer can't resolve that reference on its own, so embed it too --
-# otherwise the peer calibrates anchors / suppresses false positives differently from
-# its in-process twin, weakening the cross-model agreement signal.
+# The confidence rubric and the list of what not to report live in the template's
+# <output-contract> block, which every local reader receives. The isolated peer cannot
+# open that file, so embed the block too.
 OUTPUT_CONTRACT_RULES="$(awk '/<output-contract>/{f=1} f; /<\/output-contract>/{if(f)exit}' "$TEMPLATE" 2>/dev/null)"
-[ -n "$OUTPUT_CONTRACT_RULES" ] || log "output-contract not found in $TEMPLATE; peer prompt omits the shared confidence rubric / FP catalog (calibration may differ from the twin)"
+[ -n "$OUTPUT_CONTRACT_RULES" ] || log "output-contract not found in $TEMPLATE; peer prompt omits the shared confidence rubric"
 
 # --- resolve which provider(s) to run (exclude host, allowlist, availability) --
 ALLOW="${CROSS_MODEL_PEERS:-}"                 # optional egress allowlist
@@ -867,7 +852,7 @@ SELECTED="$(printf '%s' "$SELECTED" | sed 's/^ *//')"
 
 [ "$MAX_PEERS" -ge 1 ] || skip "CROSS_MODEL_MAX_PEERS=0; cross-model pass disabled"
 [ -n "$SELECTED" ] || skip "no different-provider peer reachable (host=$HOST_PROVIDER, candidates='$CANDIDATES'); the pass needs a peer agent CLI on PATH (codex, claude, grok, cursor-agent, opencode, pi, or the Antigravity ACP runtime), not an API key alone; skipping"
-log "reachable cross-model candidates for lens $REVIEWER_NAME: $SELECTED (host $HOST_PROVIDER excluded; up to $MAX_PEERS successful peer(s))"
+log "reachable cross-model candidates for reader $REVIEWER_NAME: $SELECTED (host $HOST_PROVIDER excluded; up to $MAX_PEERS successful peer(s))"
 
 # first_n <max> <space-separated list> -> the first <max> tokens.
 first_n() {
@@ -887,7 +872,7 @@ fi
 # --- compose the peer prompt from the canonical persona (single source) ----
 # The full findings schema is embedded so the peer knows every required field.
 # The document content is embedded directly inside the <review-context> block,
-# with the same context slots the in-process persona adapts on. The reviewer
+# with the same context slots a local reader receives. The reviewer
 # field is normalized to <reviewer-name>-<provider> after the run, so the prompt
 # asks only for the short name.
 # Private scratch holds the prompt, the ACP stream, and the launch files. It is
@@ -920,8 +905,7 @@ DOC_BASENAME="$(basename "$DOC_PATH")"
 {
   cat "$PERSONA"
   printf '\n\n---\n\n'
-  # Shared output-contract (confidence rubric + FP catalog) the persona brief defers
-  # to, so the peer calibrates like its in-process twin.
+  # Shared output-contract, so the peer calibrates like a local reader.
   [ -n "$OUTPUT_CONTRACT_RULES" ] && printf '%s\n\n' "$OUTPUT_CONTRACT_RULES"
   printf 'This is an authorized document review of the maintainer\047s own repository.\n'
   # The whole document is embedded below. Say so, so a peer never goes looking for the
@@ -1232,7 +1216,7 @@ attempt_route() {   # <provider> <route>
   PROVIDER_OUTCOME="failed"
   build_cmd "$route"
   PEER_ROUTE="$route"
-  log "peer run: provider=$provider route=$route model=$(route_model "$route") (effort $(route_effort "$route")) transport=$(acpx_package_spec) lens=$REVIEWER_NAME read-only least-privilege (idle ${IDLE_SECS}s / hard ${HARD_SECS}s); full document content egresses to this provider via this route"
+  log "peer run: provider=$provider route=$route model=$(route_model "$route") (effort $(route_effort "$route")) transport=$(acpx_package_spec) reader=$REVIEWER_NAME read-only least-privilege (idle ${IDLE_SECS}s / hard ${HARD_SECS}s); full document content egresses to this provider via this route"
   started="$(date +%s)"
   run_peer_cmd
   if acpx_npm_resolution_retryable "$PEERERR" "$PEERLOG" && [ "$(acpx_outcome "$PEERLOG")" = not-sent ]; then
@@ -1311,7 +1295,7 @@ run_provider() {   # <provider>
   esac
   # Per-peer empty workspace, kept SEPARATE from the shared fold-in dir (RUN_DIR)
   # and from private scratch: it is the peer's working directory, so a peer has
-  # no path handle to RUN_DIR or to another lens's published artifact from it.
+  # no path handle to RUN_DIR or to another reader's published artifact from it.
   PEER_WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/xmodel-doc-peer-XXXXXX")" || { PEER_WORKDIR=""; log "provider $provider workspace isolation unavailable; skipping"; rm -f "$OUT"; return 0; }
   acpx_preflight "$primary" "$PEER_WORKDIR" || { log "transport unavailable (pre-egress, $ACPX_SCOPE): $ACPX_UNAVAILABLE"; rm -f "$OUT"; return 0; }
   if [ "$primary" = claude ]; then
@@ -1328,7 +1312,7 @@ run_provider() {   # <provider>
   fi
   # Track the route that actually produced the fold-in, so the artifact records
   # whether a grok return went out directly (grok-cli -> xAI) or through Cursor
-  # (grok-cursor -> Cursor also received the full document). The <lens>-<provider>
+  # (grok-cursor -> Cursor also received the full document). The <reader>-<provider>
   # filename alone cannot encode that intermediary.
   ACTUAL_ROUTE="$primary"
   provider_deadline=$(( $(date +%s) + HARD_SECS ))
@@ -1406,19 +1390,16 @@ run_provider() {   # <provider>
     fi
   fi
 
-  # --- normalize + validate against the synthesis reviewer-return contract ---
+  # --- normalize + validate against the reader return contract ---
   # Force reviewer = <reviewer-name>-<provider>; backfill soft arrays; drop the
-  # file if findings is not an array. Peer findings fold in as a corroboration
-  # signal only -- synthesis (references/synthesis-and-presentation.md) never
-  # auto-applies them and caps the cross-model bonus at one anchor step.
-  # Downgrade any peer finding's autofix_class from safe_auto to gated_auto: the
-  # no-silent-fixes rule forbids a peer from granting silent-apply authority, and enforcing it here (not
-  # only in synthesis prose) means a peer cannot self-authorize a Phase 4 auto-apply
-  # regardless of what it returns. gated_auto preserves the peer's proposed fix but
-  # routes it through user confirmation.
+  # file if findings is not an array. references/settle.md decides what happens to
+  # a peer finding. Downgrade any peer finding's autofix_class from safe_auto to gated_auto: the
+  # no-silent-fixes rule forbids a peer from granting silent-apply authority, and
+  # enforcing it here means a peer cannot authorize an edit whatever it returns.
+  # gated_auto preserves the peer's proposed fix for the reviewing agent to judge.
   # Publish ONLY the normalized OUT into RUN_DIR. RAW_OUT lives in private scratch
   # and is never a fold-in artifact — if this script dies before normalize
-  # (orphaned launch), synthesis finds no .json in RUN_DIR.
+  # (orphaned launch), the reviewing agent finds no .json in RUN_DIR.
   rm -f "$OUT"
   if [ "$RUN_SUCCEEDED" = true ] && [ -s "$RAW_OUT" ]; then
     _norm="$SCRATCH/normalized.json"

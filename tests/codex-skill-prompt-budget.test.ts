@@ -113,8 +113,6 @@ const SKILL_READ_CAP_BYTES = 36_000
 
 /** Existing files over the read cap. Remove an entry once its file is split; never add one. */
 const OVER_READ_CAP = new Set([
-  "ce-doc-review/references/cross-model-review.md",
-  "ce-doc-review/references/synthesis-and-presentation.md",
   "ce-optimize/references/loop.md",
   "ce-pov/references/cross-model-panel.md",
 ])

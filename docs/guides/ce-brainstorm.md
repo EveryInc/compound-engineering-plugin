@@ -263,7 +263,7 @@ This works on any harness. The host serves the chosen model natively where it ca
 - [`ce-ideate`](./ce-ideate.md): upstream "what's worth exploring" discovery; survivors arrive here with a tagged basis
 - [`ce-pov`](./ce-pov.md): a decisive verdict on a named external candidate, not a new scope
 - [`ce-plan`](./ce-plan.md): enrich the requirements-only unified plan into an implementation-ready plan
-- [`ce-doc-review`](./ce-doc-review.md): persona-based review of the Product Contract in markdown or HTML
+- [`ce-doc-review`](./ce-doc-review.md): independent review of the Product Contract in markdown or HTML
 - [`ce-prototype`](./ce-prototype.md): decide how something should work or feel before committing an approach
 - [`ce-strategy`](./ce-strategy.md): anchor brainstorms to a documented product strategy
 - [`lfg`](./lfg.md): autonomous plan-then-ship from a requirements-only artifact

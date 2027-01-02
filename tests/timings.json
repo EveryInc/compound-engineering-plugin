@@ -13,7 +13,6 @@
     "tests/ce-babysit-pr-snapshot.test.ts": 79788,
     "tests/ce-babysit-pr-watch-bootstrap.test.ts": 290,
     "tests/ce-code-review-mechanics.test.ts": 7335,
-    "tests/ce-code-review-run-log.test.ts": 1668,
     "tests/ce-setup-instruction-file-offers.test.ts": 4,
     "tests/ce-sweep-analyzer-parity.test.ts": 857,
     "tests/ce-test-browser-driver-policy.test.ts": 22,
