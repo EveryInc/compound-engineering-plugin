@@ -1,5 +1,8 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
+import path from "node:path"
 import { Away } from "../helpers/afg-away"
+import { Fork } from "../helpers/afg-fork"
 import { board } from "../helpers/afg-preference"
 import { ago, cleanup, ME } from "../helpers/afg-world"
 
@@ -91,4 +94,14 @@ describe("a clone this account cannot push to", () => {
     expect(w.saved()).toBeNull()
     expect(w.run(["begin", "--answer", "pr"]).json.reasons).toEqual(["fork-not-confirmed"])
   })
+})
+
+test("a run that contributes upstream by settings reads its own history beside what a saved answer left", () => {
+  const w = new Fork()
+  const at = path.join(w.repo, ".git/compound-engineering/afg/ledger.jsonl")
+  mkdirSync(path.dirname(at), { recursive: true })
+  writeFileSync(at, JSON.stringify({ event: "end", at: ago(2), repo: `${ME}/r` }) + "\n")
+  w.begin()
+  expect(w.rules().json.reasons).toBeUndefined()
+  expect(w.job().json.job).toBeString()
 })

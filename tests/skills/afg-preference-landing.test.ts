@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { Asked, TERMS } from "../helpers/afg-preference"
+import { Asked, board, TERMS } from "../helpers/afg-preference"
 import { ago, cleanup, HANDS_OFF, ME } from "../helpers/afg-world"
 
 // When a run may merge its own work under a saved answer: earned in this repository, and on terms a person confirmed.
@@ -127,7 +127,7 @@ describe("the terms", () => {
 
   test.each([
     ["the route", { autonomous_landing: undefined }], ["the method", { autonomous_merge_method: undefined }], ["the checks", { autonomous_checks: undefined }],
-    ["any check", { autonomous_checks: [] }], ["sense", { autonomous_landing: "direct", autonomous_merge_method: "rebase" }], ["only known words", { autonomous_profile: "hands-off" }],
+    ["any check", { autonomous_checks: [] }], ["hosted checks that count", { autonomous_ci: "ignored" }], ["sense", { autonomous_landing: "direct", autonomous_merge_method: "rebase" }], ["only known words", { autonomous_profile: "hands-off" }],
   ])("are refused without %s", (_n, over) => {
     const w = asked()
     expect(w.terms(over).json.reasons).toEqual(["terms-unsound"])
@@ -178,6 +178,12 @@ describe("landing", () => {
     expect(w.gate(11).reasons).not.toContain("landing-rule-changed")
   })
 
+  test("a reviewed pull request that may merge is the run's to finish", () => {
+    const { w } = ready()
+    expect(w.run(["observe"]).json.prs[0].finished).toBe(false)
+    expect(board(w).items.map((i: any) => i.who)).toEqual(["run"])
+  })
+
   test("a rule only ever holds back: approval, red checks and a merge queue still refuse", () => {
     const { w, sha } = ready({ ...TERMS, autonomous_landing_steps: [RULE] }, ["teammate"])
     w.w.prs[11].reviewDecision = "REVIEW_REQUIRED"
@@ -222,6 +228,9 @@ describe("landing", () => {
     w.t("end")
     expect(w.terms({ autonomous_landing: "direct" }).code).toBe(0)
     w.begin()
+    const plan = w.job().job, noted = w.work("noted", { "docs/plans/p.md": "p\n" })
+    w.t("adopt", "--job", plan, "--sha", noted)
+    expect(w.t("direct", "--sha", noted, "--job", plan).json.reasons).toContain("not-the-projects")
     expect(w.t("test", "--sha", head).json.ok).toBe(true)
     expect(w.run(["review", "--token", w.token, "--sha", head], w.reviewJson(head)).json.ok).toBe(true)
     expect(w.t("direct", "--sha", head, "--job", next).json).toEqual({ landed: head })

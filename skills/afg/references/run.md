@@ -9,7 +9,7 @@ Run `begin` before making a branch or worktree so a run that finds the lock leav
 With a person here and `merge` as the saved answer in the policy, run `preference` before `begin`. On `ask: terms`, follow `references/preference.md` first.
 
 - On `locked`, report the `holder` and when the lease `expires`, then stop without a board or digest. The work in flight belongs to the holder. Settle or close this thread only if this run alone uses it. A schedule may reuse one thread, and settling it ends the run that holds the lock.
-- In `mode: contribute`, nothing is published or landed from here: the person chose a prepared branch, or the settings do not authorize this account to land work. Read `references/contribute.md` instead of the rest of this file.
+- In `mode: contribute`, nothing is published or landed from here: the person chose a prepared branch, or the settings do not authorize this account to land work. Work as `references/contribute.md` describes. Of this file, only the lease below still applies, and Under a saved answer when `begin` returned `saved`.
 - In `mode: waiting`, the branch prepared earlier is still there and the person has not used it. Report it and stop.
 - In `mode: blocked`, every landing waits on one parked answer and a run has already come back with nothing. Only when `tell_owner` is true, send the owner that question and its recommendation once through a channel this run may use. Stop without a board or digest. With a person here who wants other work done, use `begin --anyway`.
 - In `mode: report-only`, observe, report the `reason`, and stop.

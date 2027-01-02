@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import path from "node:path"
 import { Away } from "../helpers/afg-away"
 import { board } from "../helpers/afg-preference"
 import { cleanup, HANDS_OFF, ME, WELCOME } from "../helpers/afg-world"
@@ -30,19 +31,26 @@ describe("for the project, from the fork", () => {
     expect(w.job("bugs", "--origin", "external", "--opens-pr").reasons).toEqual(["open-pr-cap"])
   })
 
-  test("nothing merges or is pushed there, whether or not this account could", () => {
-    for (const push of [false, true]) {
-      const w = new Away()
-      w.access(push, [])
-      w.on("pr", ...TO)
-      w.landed(9)
-      const { job, sha } = w.opened(11), at = w.heads()
-      expect(w.land(11, sha).json.reasons).toContain("level-pr")
-      expect(w.t("direct", "--sha", sha, "--job", job).json.reasons).toBeDefined()
-      expect(w.set("merge", ...TO).json.reasons).toBeDefined()
-      expect(w.heads()).toBe(at)
-      expect(w.writes()).toEqual([])
-    }
+  test.each([["cannot", false], ["can", true]])("nothing merges or is pushed there when this account %s push to it", (_n, push) => {
+    const w = new Away()
+    w.access(push, [])
+    w.on("pr", ...TO)
+    w.landed(9)
+    const { job, sha } = w.opened(11), at = w.heads()
+    expect(w.land(11, sha).json.reasons).toContain("level-pr")
+    expect(w.t("direct", "--sha", sha, "--job", job).json.reasons).toBeDefined()
+    expect(w.set("merge", ...TO).json.reasons).toBeDefined()
+    expect(w.heads()).toBe(at)
+    expect(w.writes()).toEqual([])
+  })
+
+  test("the address to push to is shown without the token that origin's carries", () => {
+    const w = new Away("project"), at = `https://${ME}:secret@github.com/`
+    for (const [dir, name] of [["fork/origin.git", `${ME}/r`], ["origin.git", "o/r"]]) w.git(w.repo, "config", "--add", `url.${path.join(w.root, dir!)}.insteadOf`, `${at}${name}.git`)
+    w.git(w.repo, "remote", "set-url", "origin", `${at}o/r.git`)
+    w.on("pr", ...TO)
+    const j = w.made("w11")
+    expect(w.publish(j, "w11").push).toEqual([`https://github.com/${ME}/r.git`, `${j.sha}:refs/heads/w11`])
   })
 
   test("only the pull request that was authorized, from this account's own fork, is adopted", () => {

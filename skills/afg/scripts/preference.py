@@ -164,8 +164,9 @@ def not_ours(core, repo):
     at = store.places(repo.main, None)[0]
     if not at or not os.path.lexists(at):
         return None
-    listed = core.git("ls-files", "--", store.CHECKOUT, cwd=repo.main).stdout.strip()
-    if listed:
+    # A submodule or a link on the way there brings its own content.
+    listed = [store.opens_as(n) for n in core.git("ls-files", "-z", cwd=repo.main).stdout.split("\0") if n]
+    if any((n + "/").startswith(store.CHECKOUT + "/") or store.CHECKOUT.startswith(n + "/") for n in listed):
         return f"{store.CHECKOUT} holds tracked files"
     links = [at, *(os.path.join(at, n) for n in os.listdir(at))] if os.path.isdir(at) else [at]
     link = next((p for p in links if os.path.islink(p)), None)
@@ -464,6 +465,8 @@ def cmd_publish(core, a, repo):
         return core.deny("branch-invalid")
     if not core.SHA.match(a.sha):
         return core.deny("sha-invalid")
+    if core.level_for(policy, job["motion"], repo.login, core.landed_count(repo, rows, job["motion"])) == "report":
+        return core.deny("level-report")
     target, push = facts(core, repo, answer["target"]), facts(core, repo, answer["push"])
     reasons, opened = [], [r for r in rows if r["event"] == "adopt" and r["job"] == a.job and r.get("pr")]
     if not can_push(push):
@@ -505,7 +508,8 @@ def cmd_publish(core, a, repo):
         core.require_lease(repo, a.token)
         core.append(repo, "publish", job=a.job, sha=a.sha, to=answer["push"], branch=a.branch, base=repo.onto, opens=a.pr is None, pr=a.pr,
                     after=max([p["number"] for p in latest], default=0))
-    return core.emit({"authorized": a.sha, "push": [repo.push_to, f"{a.sha}:refs/heads/{a.branch}"], "repository": repo.name, "base": repo.onto,
+    # An address may carry origin's token, which git's own credentials replace.
+    return core.emit({"authorized": a.sha, "push": [re.sub(r"^(https?://)[^/@]*@", r"\1", repo.push_to), f"{a.sha}:refs/heads/{a.branch}"], "repository": repo.name, "base": repo.onto,
                       "pr": a.pr})
 
 
@@ -547,6 +551,12 @@ def quoted(core, repo, rule, file):
     return found.returncode == 0 and len(words(rule)) >= 10 and words(rule) in words(found.stdout)
 
 
+def said(core, repo, number, text):
+    """Whether this account already left this comment, as when a run stopped before it could record it."""
+    return any(core.canonical(c["user"]) == repo.login and (c.get("body") or "").strip() == text
+               for c in core.gh_list(repo.name, "issues", number, "comments"))
+
+
 def cmd_claim(core, a, repo):
     """Claim an issue the way the project asks before work on it starts. The one thing a run does to an issue it did not open."""
     policy, rows = core.load_policy(repo), core.ledger(repo)
@@ -574,7 +584,7 @@ def cmd_claim(core, a, repo):
             after = core.gh_json("api", f"repos/{repo.name}/issues/{number}")
             if repo.login not in [core.canonical(x) for x in after.get("assignees") or []]:
                 return core.deny("not-confirmed-claimed")
-        else:
+        elif not said(core, repo, number, a.comment.strip()):
             core.gh("issue", "comment", number, "-R", repo.name, "--body", a.comment.strip())
         core.append(repo, "claim", issue=int(number), job=a.job, rule=a.rule, how="assign" if a.assign else "comment")
     return core.emit({"claimed": int(number)})
@@ -710,7 +720,7 @@ def agree(core, a, repo, path):
         answer["terms_declined"] = True
     else:
         try:
-            terms = json.load(core.sys.stdin)
+            terms = json.loads(core.sys.stdin.buffer.read())
         except ValueError:
             return core.deny("terms-unreadable")
         problem = unsound(terms)
@@ -758,6 +768,16 @@ def entry(core, repo, policy):
     return refuses(target) if answer["answer"] == "pr" else None
 
 
+def squashed(core, tip, sha):
+    """Whether a person landed this commit in another shape: at the tip, or at an earlier commit that the files have moved on from."""
+    base = core.git("merge-base", tip, sha, check=False).stdout.strip()
+    if not base:
+        return False
+    files = [n for n in core.git("diff", "--name-only", "--no-renames", "-z", base, sha).stdout.split("\0") if n]
+    since = core.git("rev-list", "--first-parent", f"{base}..{tip}", "--", *files).stdout.split()
+    return any(merges_to(core, c, sha, c) for c in [tip, *since])
+
+
 def finished(core, repo, rows):
     """The prepared branch that waits for the person, or None once it is landed, removed or ended."""
     over = {r["job"] for r in rows if r["event"] == "job-end"}
@@ -768,8 +788,7 @@ def finished(core, repo, rows):
         refs = core.git("for-each-ref", "--format=%(refname:short)", "--contains", r["sha"], "refs/heads", check=False).stdout.split()
         if not refs:
             continue
-        if merges_to(core, repo.tip(), r["sha"], repo.tip()):
-            # A person landed it in another shape.
+        if squashed(core, repo.tip(), r["sha"]):
             continue
         return {"job": r["job"], "sha": r["sha"], "branches": refs, "what": (core.job_of(rows, r["job"]) or {}).get("what")}
     return None

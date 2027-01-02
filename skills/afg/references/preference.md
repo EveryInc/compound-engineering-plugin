@@ -10,11 +10,13 @@
 
 ## The one question
 
-With `ask: preference`, look first, still writing nothing and running none of the project's code. Read its contribution and landing rules, its instructions and its open work, and find one real candidate that they let this account do. Where the project has a contract, `contract.py who --for <repository>` says what is open to this account.
+With `ask: preference`, look first, still writing nothing and running none of the project's code. Read its contribution and landing rules, its instructions and its open work, and find one real candidate in that open work that they let this account do. Where the project has a contract, `contract.py who --for <repository>` says what is open to this account.
 
 Then tell the person in a few sentences what you found, name the candidate, and ask once through the host's question tool, as `references/welcome.md` describes. The options are the returned choices, the recommended one first with its reason, each in words that keep everything `means` says. Where nothing is recommended, say what could not be read. A rule of the project that narrows a choice belongs in the question, such as a merge queue, or an issue wanted first, which the person opens from your draft. A choice the rules refuse is not offered: a project that takes no outside pull requests leaves a prepared branch or an issue drafted for the person. Ask nothing that could be read, and start no work before the answer.
 
 Save it with `preference --set <answer> --to <repository>`, adding `--whole-repository` only when the chosen one carries `whole_repository`. This also finds or makes the fork that a choice speaks of. When it answers `not-saved`, `this_run` is the `begin` command that uses the answer for one run only. Then follow `references/run.md` with the candidate as the first job.
+
+With `ask: null` and settings that name no profile, the settings come first and no answer starts a run. Where `contract.py who` says `welcome`, work as `references/contribute.md` describes; otherwise a person here finishes the settings with `references/welcome.md`, and with nobody here, report it and stop.
 
 ## Merge terms
 

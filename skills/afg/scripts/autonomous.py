@@ -902,11 +902,12 @@ def ledger(repo):
                 rows.append(row)
     except FileNotFoundError:
         pass
-    return about(rows, repo.home[0], repo.name) if repo.away or any("repo" in r for r in rows) else rows
+    # Contributing upstream by settings writes rows without a name, and there they are the parent's.
+    return about(rows, repo.name if repo.upstream else repo.home[0], repo.name) if repo.away or any("repo" in r for r in rows) else rows
 
 
 def about(rows, home, name):
-    """What the history holds about one repository. A checkout can have worked for a fork and for its parent, and a row without a name is origin's."""
+    """What the history holds about one repository. A checkout can have worked for a fork and for its parent, and a row without a name is `home`'s."""
     return [r for r in rows if r.get("repo", home.lower()) == name.lower()]
 
 
@@ -2166,6 +2167,18 @@ def held_by(sha):
     return {"trees": [w["worktree"] for w in worktrees() if w.get("HEAD") == sha], "refs": refs}
 
 
+def on_github(repo, number, sha):
+    """Whether this pull request still holds the commit. A branch can be rewritten after it was adopted."""
+    try:
+        head = pr_view(repo, number)["headRefOid"]
+        if head == sha:
+            return True
+        repo.fetch_pr(number, head)
+        return git("merge-base", "--is-ancestor", sha, head, check=False).returncode == 0
+    except UNREADABLE:
+        return False
+
+
 def cmd_clean(a, repo):
     """Remove what landed work, and a commit GitHub now holds, left behind here. Uncommitted work, parked branches and other people's worktrees stay."""
     with locked(repo):
@@ -2175,9 +2188,10 @@ def cmd_clean(a, repo):
     done = {r["job"] for r in rows if r["event"] == "adopt" and job_landed(rows, r["job"])}
     kept = {k.partition(":")[2] for k in parked(rows) if k.startswith("commit:")}
     # Recorded as a commit and then as the head of its pull request, as under a saved answer.
-    published = {(r["job"], r["head"]) for r in rows if r["event"] == "adopt" and r.get("pr")}
+    sent = {(r["job"], r["head"]): r["pr"] for r in rows if r["event"] == "adopt" and r.get("pr")}
     mine = [r for r in rows if r["event"] == "adopt" and r.get("sha") and r["sha"] not in kept
-            and (r["job"] in done or (r["job"], r["sha"]) in published)]
+            and (r["job"] in done or (r["job"], r["sha"]) in sent and any(held_by(r["sha"]).values())
+                 and on_github(repo, sent[r["job"], r["sha"]], r["sha"]))]
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
     paths, left, here = [], [], os.path.realpath(os.getcwd())

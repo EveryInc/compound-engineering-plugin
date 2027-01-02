@@ -30,19 +30,27 @@ describe("beside a settings file", () => {
     expect(w.policy()).toMatchObject({ active: true, source: "saved answer" })
   })
 
-  test("open pull requests caps a committed hands-off file, tightened locally or not", () => {
-    for (const local of [undefined, "autonomous_profile: balanced\n"]) {
-      const w = shared(HANDS_OFF, local)
-      const before = w.policy()
-      expect(before.levels.bugs).not.toBe("pr")
-      w.set("pr")
-      const after = w.policy()
-      expect(after.levels).toEqual({ "main-red": "pr", bugs: "pr", backlog: "pr", stack: "pr" })
-      const { saved, levels, ...rest } = after
-      const { levels: _, ...was } = before
-      expect(rest).toEqual(was)
-      expect(saved.answer).toBe("pr")
-    }
+  test.each([["as committed", undefined], ["tightened locally", "autonomous_profile: balanced\n"]])("open pull requests caps a hands-off file %s", (_n, local) => {
+    const w = shared(HANDS_OFF, local)
+    const before = w.policy()
+    expect(before.levels.bugs).not.toBe("pr")
+    w.set("pr")
+    const after = w.policy()
+    expect(after.levels).toEqual({ "main-red": "pr", bugs: "pr", backlog: "pr", stack: "pr" })
+    const { saved, levels, ...rest } = after
+    const { levels: _, ...was } = before
+    expect(rest).toEqual(was)
+    expect(saved.answer).toBe("pr")
+  })
+
+  test("work of a kind the file only lets runs report is not published", () => {
+    const w = shared(HANDS_OFF + "autonomous_overrides:\n  - { motion: stack, max: report }\n")
+    w.set("pr")
+    w.begin()
+    const job = w.job().job
+    const sha = w.work("fix")
+    expect(w.t("adopt", "--job", job, "--sha", sha).json.reasons).toBeUndefined()
+    expect(w.publish({ job, sha }, "fix").reasons).toEqual(["level-report"])
   })
 
   test("it caps work that lands straight on the default branch, which stays unpublished", () => {

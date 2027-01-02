@@ -6,7 +6,6 @@ import { cleanup, HANDS_OFF, ME } from "../helpers/afg-world"
 setDefaultTimeout(60_000)
 afterAll(cleanup)
 
-
 describe("publishing", () => {
   test("one push is allowed for one commit, branch and base, and only its pull request is then the run's own", () => {
     const w = begun()
@@ -25,21 +24,56 @@ describe("publishing", () => {
     expect(w.status()).toBe("")
   })
 
+  /** A recorded commit in a worktree of its own, and its open pull request unless it waits. */
+  const inTree = (w: Asked, name: string, pr?: number) => {
+    const j = w.made(name, { [`${name}.rb`]: "x\n" })
+    w.git(w.repo, "worktree", "add", "-q", `${w.root}/${name}`, name)
+    w.t("adopt", "--job", j.job, "--sha", j.sha)
+    if (!pr) return
+    w.publish(j, name)
+    w.open(pr, j.sha, name)
+    expect(w.t("adopt", "--job", j.job, "--pr", `${pr}`, "--head", j.sha).json.reasons).toBeUndefined()
+  }
+
   test("once its pull request holds a commit, the worktree and branch it was made in go, and unpublished work stays", () => {
     const w = begun()
-    const made = (name: string) => {
-      const j = w.made(name, { [`${name}.rb`]: "x\n" })
-      w.git(w.repo, "worktree", "add", "-q", `${w.root}/${name}`, name)
-      w.t("adopt", "--job", j.job, "--sha", j.sha)
-      return j
-    }
-    const sent = made("sent")
-    w.publish(sent, "sent")
-    w.open(5, sent.sha, "sent")
-    expect(w.t("adopt", "--job", sent.job, "--pr", "5", "--head", sent.sha).json.reasons).toBeUndefined()
-    made("waits")
+    inTree(w, "sent", 5)
+    inTree(w, "waits")
     expect(w.t("clean").json).toMatchObject({ removed: [`${w.root}/sent`, "refs/heads/sent"], left: [] })
     expect(w.git(w.repo, "branch", "--format=%(refname:short)").split("\n")).toEqual(["main", "waits"])
+  })
+
+  test("a commit its pull request no longer holds stays, with its worktree", () => {
+    const w = begun()
+    inTree(w, "sent", 5)
+    const theirs = w.work("rewritten", { "other.rb": "o\n" })
+    w.git(w.repo, "push", "-q", "-f", "origin", `${theirs}:refs/heads/sent`, `${theirs}:refs/pull/5/head`)
+    w.w.prs[5].headRefOid = theirs
+    w.save()
+    expect(w.t("clean").json.removed).toEqual([])
+  })
+
+  test("one job opens one pull request", () => {
+    const w = begun()
+    const { job } = w.opened(11)
+    const sha = w.work("second", { "2.rb": "2\n" })
+    w.t("adopt", "--job", job, "--sha", sha)
+    expect(w.publish({ job, sha }, "second").reasons).toContain("job-already-used")
+  })
+
+  test.each([["exactly its two parents", false, undefined], ["a change of its own", true, ["not-authorized"]]])("a branch brought up to date by a merge that holds %s", (_n, more, reasons) => {
+    const w = begun()
+    const { job, sha } = w.opened(11)
+    w.add({ event: "update", pr: 11, head: sha })
+    w.write("app.rb", "theirs\n")
+    const main = w.push("app.rb")
+    w.git(w.repo, "checkout", "-q", "--detach", sha)
+    w.git(w.repo, "merge", "-q", "--no-commit", "--no-ff", main)
+    if (more) w.write("app.rb", "slipped in\n")
+    const head = w.commit("up to date", ["app.rb"])
+    w.git(w.repo, "checkout", "-q", "main")
+    w.open(11, head, "w11")
+    expect(w.t("adopt", "--job", job, "--pr", "11", "--head", head).json.reasons).toEqual(reasons)
   })
 
   test("a pull request nobody asked about first is never the run's own", () => {

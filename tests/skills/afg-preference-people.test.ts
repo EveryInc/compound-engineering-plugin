@@ -43,16 +43,14 @@ describe("other people's work", () => {
     expect(seen.prs.map((p: any) => [p.number, p.for_this_run])).toEqual([[8, false]])
   })
 
-  test("running the whole repository reaches them until another account may push, which the person hears once", () => {
+  test.each([["another account may push", ["teammate"]], ["nobody can tell who may push", null]])("running the whole repository reaches them until %s, which the person hears once", (_n, others) => {
     const w = begun("merge", [], null, "--whole-repository")
     w.pr(8, { "b.rb": "b\n" }, { login: "someone" })
     expect(w.run(["observe"]).json.prs[0].for_this_run).toBeUndefined()
     expect(w.job("backlog", "--origin", "pr:8").job).toBeString()
-    for (const others of [["teammate"], null]) {
-      w.access(true, others ?? [])
-      if (!others) { delete w.w.collaborators; w.save() }
-      expect(w.job("backlog", "--origin", "pr:8").reasons).toEqual(["not-yours"])
-    }
+    w.access(true, others ?? [])
+    if (!others) { delete w.w.collaborators; w.save() }
+    expect(w.job("backlog", "--origin", "pr:8").reasons).toEqual(["not-yours"])
     w.t("end")
     const first = w.run(["begin"]).json
     expect([first.whole_repository, typeof first.tell_owner]).toEqual([false, "string"])
@@ -68,13 +66,11 @@ describe("other people's work", () => {
     expect(w.job("backlog", "--origin", "pr:8").reasons).toEqual(["not-yours"])
   })
 
-  test("nobody else's pull request lands under any answer", () => {
-    for (const [answer, team] of [["merge", null], ["pr", HANDS_OFF]] as const) {
-      const w = begun(answer, [], team, ...(answer === "merge" ? ["--whole-repository"] : []))
-      const head = w.pr(8, { "package.json": '{\n  "dependencies": { "left": "1.2.1" }\n}\n' })
-      expect(w.land(8, head).json.reasons).toContain(team ? "level-pr" : "author-not-trusted")
-      expect(w.writes()).toEqual([])
-    }
+  test.each([["merge", null, "author-not-trusted"], ["pr", HANDS_OFF, "level-pr"]] as const)("nobody else's pull request lands under %s", (answer, team, reason) => {
+    const w = begun(answer, [], team, ...(answer === "merge" ? ["--whole-repository"] : []))
+    const head = w.pr(8, { "package.json": '{\n  "dependencies": { "left": "1.2.1" }\n}\n' })
+    expect(w.land(8, head).json.reasons).toContain(reason)
+    expect(w.writes()).toEqual([])
   })
 
   test("AFG takes back its own pull request, except where the file forbids closing", () => {
@@ -107,6 +103,14 @@ describe("claiming an issue", () => {
     expect(claim(w, job, RULE, "--assign")).toEqual({ claimed: 1 })
     expect(claim(w, job, RULE, "--comment", "I would like to work on this.").reasons).toEqual(["already-claimed"])
     expect(w.writes().length).toBe(1)
+  })
+
+  test("is not made twice when a run stopped before it could record its comment", () => {
+    const { w, job } = ready()
+    w.w.comments[1] = [{ user: { login: ME }, body: "I would like to work on this.\n" }]
+    w.save()
+    expect(claim(w, job, RULE, "--comment", "I would like to work on this.")).toEqual({ claimed: 1 })
+    expect(w.writes()).toEqual([])
   })
 
   test("is not taken as done when GitHub did not assign the issue", () => {

@@ -3,6 +3,7 @@
 History is `ledger.jsonl` or `state.json`. It stays where it was begun, whatever the settings become later.
 """
 import os
+import unicodedata
 
 CHECKOUT = ".context/compound-engineering/afg"
 SHARED = "compound-engineering/afg"
@@ -11,6 +12,11 @@ HISTORY = ("ledger.jsonl", "state.json")
 
 class TwoHistories(OSError):
     pass
+
+
+def opens_as(name):
+    """What a file system that folds names would open it as."""
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold())
 
 
 def places(main, common):

@@ -88,6 +88,9 @@ describe("an answer", () => {
     w.git(w.repo, "merge", "-q", "--squash", "fix")
     w.git(w.repo, "commit", "-q", "-m", "squashed")
     w.git(w.repo, "push", "-q", "origin", "main")
+    // Somebody works on the same file before the next run looks.
+    w.write("app.rb", "later\n")
+    w.push("app.rb")
     expect(w.run(["begin"]).json.mode).toBe("contribute")
   })
 
@@ -130,10 +133,16 @@ describe("an answer", () => {
     const text = w.saved()!
     writeFileSync(w.file, text.replace(`"${ME}"`, '"someone"'))
     expect([w.policy(), w.show().ask]).toEqual([NOTHING, "preference"])
-    for (const bad of ["", "answer: everything\n", text + "answer: merge\n", text.replace("o/r", "../r"), text + "surprise: 1\n"]) {
-      writeFileSync(w.file, bad)
-      expect([w.policy(), w.show().ask]).toEqual([NOTHING, "preference"])
-    }
+  })
+
+  test.each<[string, (text: string) => string]>([
+    ["an empty file", () => ""], ["an unknown answer", () => "answer: everything\n"], ["two answers", (t) => t + "answer: merge\n"],
+    ["a path for a name", (t) => t.replace("o/r", "../r")], ["an unknown field", (t) => t + "surprise: 1\n"],
+  ])("that is %s is no answer", (_n, spoil) => {
+    const w = shared()
+    w.set("pr")
+    writeFileSync(w.file, spoil(w.saved()!))
+    expect([w.policy(), w.show().ask]).toEqual([NOTHING, "preference"])
   })
 
   test.each(["https://github.com/O/R.git", "ssh://git@ssh.github.com:443/o/r.git", "git@github.com:o/r.git"])("is one for every spelling of origin: %s", (url) => {
@@ -186,6 +195,17 @@ test("history that came with the clone, or is a link, is refused under an answer
   mkdirSync(path.join(other.repo, ".context/compound-engineering"), { recursive: true })
   symlinkSync(path.join(other.root, "elsewhere"), path.join(other.repo, ".context/compound-engineering/afg"))
   expect(other.policy()).toMatchObject({ active: false, reason: "history-tracked" })
+})
+
+test.each([
+  ["under another spelling", "100644", ".Context/Compound-Engineering/afg/ledger.jsonl"], ["in a submodule", "160000", ".context/compound-engineering"],
+])("history that came with the clone %s is refused too", (_n, mode, name) => {
+  const w = shared()
+  w.set("pr")
+  mkdirSync(path.dirname(store(w)), { recursive: true })
+  const id = mode === "160000" ? w.head() : w.git(w.repo, "rev-parse", "HEAD:app.rb")
+  w.git(w.repo, "update-index", "--add", "--cacheinfo", `${mode},${id},${name}`)
+  expect(w.policy()).toMatchObject({ active: false, reason: "history-tracked" })
 })
 
 test("a project's own check cannot write the real answer", () => {
